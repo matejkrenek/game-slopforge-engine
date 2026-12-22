@@ -16,6 +16,7 @@ import { ENEMY, STEPS } from './sound/pairing.js';
 import { SONGS, SITUATIONS } from './sound/music.js';
 import { BASE, ENEMIES, addWorlds } from './world/rules.js';
 import { SPRITES } from './2d/sprites.js';
+import { KINDS as PART_KINDS, MARKS } from './2d/modular.js';
 import { EFFECTS } from './2d/particles.js';
 import { PROJECT } from './project.js';
 
@@ -30,6 +31,8 @@ export function extend(game) {
   models.push(...(game.models ?? []).map(complete));        // models and items, format in README.md
   SPRITES.push(...(game.sprites ?? []));                    // 2D games: sprites and particle effects, format in README.md. An effect with the id of a default one replaces it
   for (const e of game.effects ?? []) { const i = EFFECTS.findIndex(x => x.id === e.id); if (i < 0) EFFECTS.push(e); else EFFECTS[i] = e; }
+  Object.assign(PART_KINDS, game.parts?.kinds);             // 2D games: kinds of parts and names of places on them, see 2d/modular.js
+  Object.assign(MARKS, game.parts?.marks);
   VIEWS.push(...(game.views ?? []));                        // the game's own views in the bar: { id, name, icon, root, load }
   cutscenes.unshift(...(game.cutscenes ?? []));             // default cutscenes
   Object.assign(SETS, game.sets);                           // gear sets and their material when hit

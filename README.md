@@ -85,10 +85,8 @@ stage.start('hud');
 - **Controls** (`2d/input.js`): `input.move` (keys, left stick, finger on the left half), `input.aim` (right stick, finger on the right, null = aim at `input.pointer`), `input.down(action)`, `input.hit(action)`, `input.wheel`
 - **Sound** (`sound/effects.js`): `sfx.play(id, { x, y, vol, rate })` by position, `sfx.loop(id, ...)` with `set` and `stop` for engines and lasers. Loops are silent while the game is paused and end with `stage.stop()`
 
-### Polygons and modular things
-`solid(shapes, palette)` makes a body from flat polygons with bevelled edges, `g.solid(body, x, y, { rot, scale, flash })` draws it with light from the upper left at any angle, `paintSolid(ctx, body)` to a 2D canvas (icons). Use the smooth look, `createStage2d(el, { look: 'smooth' })`, edges are smoothed there. Format of shapes is in `2d/polygons.js`.
-
-`assemble(root, fitted, find)` puts a thing together from parts that fit into sockets, a part can bring more sockets. It returns the shapes for `solid`, all sockets and named points (muzzles, exhausts) in place. Format in `2d/modular.js`.
+### Things put together from sprites
+A sprite with `part` (its kind) is a part with a `joint`, and may have `sockets` for other parts and `marks` (muzzles and so on), format in `2d/modular.js`. Kinds and marks come from `extend({ parts: { kinds: { wing: 'Wing' }, marks: { muzzle: 'Muzzle' } } })`. In the Sprites view a part gets its kind, sockets and marks by clicking, so parts drawn by hand work like the default ones: `partsOf('wing')` lists them all. `compose(root, fitted)` draws the whole into one picture, `makeSprite(wholeSprite(id, name, root, fitted))` makes it a sprite for `g.sprite`.
 
 ### Sprites
 `extend({ sprites: [...] })`. One of:
@@ -96,7 +94,7 @@ stage.start('hud');
 - `{ id, name, w, h, frames: 4, draw(ctx, w, h, frame) {} }` drawn by code on a 2D canvas
 - `{ id, name, src, w, h, first, frames }` a sheet of equally large pictures
 
-Common: `turns: 32` prepares turned pictures, so that pixels and the outline stay whole at any angle (without it the picture is turned by the graphics card), `outline: true` or a colour, `once: true` stops on the last frame, `points: { muzzle: [x, y] }` places measured from the middle (`pointOf(id, 'muzzle', x, y, rot)`), `soft: true` keeps half transparent pixels. Sprites work as images in the UI too: `icon: 'model:<sprite id>'`.
+Common: `folder` in the editor's list, `turns: 32` prepares turned pictures, so that pixels and the outline stay whole at any angle (without it the picture is turned by the graphics card), `outline: true` or a colour, `once: true` stops on the last frame, `points: { muzzle: [x, y] }` places measured from the middle (`pointOf(id, 'muzzle', x, y, rot)`), `soft: true` keeps half transparent pixels. Sprites work as images in the UI too: `icon: 'model:<sprite id>'`.
 
 ### Particle effects
 `extend({ effects: [{ id, name, parts: [...] }] })`, values of a part are described at `PART` in `2d/particles.js`, where the default effects are too (`explosion`, `sparks`, `smoke`, `trail`, `shockwave`, `debris`). `particles.play(id, x, y, { angle, vx, vy, scale, tint })` once, `particles.stream(id, x, y, dt, ...)` every step while it lasts, `particles.say(text, x, y, { color })` flying numbers, drawn by `particles.drawText(g)`.

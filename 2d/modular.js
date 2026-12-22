@@ -1,31 +1,52 @@
-// Things put together from parts: a part has sockets, another part fits into each of them and may bring sockets of its own, to any depth.
-// Part:   { id, name, slot: what kind it is, shapes: see polygons.js, sockets: [socket], points: { name: [[x, y], …] } }. The origin of a part is where it is attached
-// Socket: { id, name, slot: a kind or a list of kinds, at: [x, y], rot, scale, both: one on each side (ids get -r and -l), under: drawn below its owner }
+// Things put together from sprites: a part has sockets, another part fits into each of them and may bring sockets of its own, to any depth.
+// A sprite is a part when it has `part`, its kind. Parts are drawn nose up, those with a side as the right one. All places are pixels [x, y] of the drawing:
+//   joint: where it is attached
+//   sockets: [{ id, name, kinds: [kind], at, both: one on each side (ids get -r and -l), under: drawn below its owner }]
+//   marks: [{ name, at }] places the game asks for, such as muzzles
 // Fitted: { path: id of a part }, path = ids of sockets from the root, 'wing-l/tip'
-const mul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
-const to = (m, [x, y]) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
-const slots = s => [].concat(s.slot);
-export const fits = (part, socket) => slots(socket).includes(part.slot);
+import { canvasOf } from '../ui/pixels.js';
+import { allSprites, edgeOf, picture, spriteOf } from './sprites.js';
+
+export const KINDS = {}, MARKS = {};   // id: name, added by extend({ parts: { kinds, marks } })
+export const partsOf = kind => allSprites().filter(s => s.part === kind);
+export const middleOf = s => [(s.w - 1) >> 1, (s.h - 1) >> 1];
+export const fits = (part, socket) => socket.kinds.includes(part.part);
 // The same socket on the other side, or null
 export const twin = path => /-[lr](?=\/|$)/.test(path) ? path.replace(/-([lr])(?=\/|$)/, (_, s) => s === 'l' ? '-r' : '-l') : null;
 
-// find(id) returns a part. Result: shapes of the whole, sockets [{ path, name, slot, x, y, part }], points { name: [{ x, y, rot, scale, path, part, from: the point as written in the part }] }; rot 0 = the way the root points
-export function assemble(root, fitted, find) {
-  const shapes = [], sockets = [], points = {};
-  (function add(part, m, path) {
-    const own = (part.sockets ?? []).flatMap(s => {
-      const a = s.rot ?? 0, k = s.scale ?? 1, n = [Math.cos(a) * k, Math.sin(a) * k, -Math.sin(a) * k, Math.cos(a) * k, ...s.at];
-      return s.both ? [[s, '-r', n], [s, '-l', mul([-1, 0, 0, 1, 0, 0], n)]] : [[s, '', n]];
-    }).map(([s, side, n]) => {
-      const at = mul(m, n), where = (path && path + '/') + s.id + side, it = find(fitted[where]), fit = it && fits(it, s) ? it : null;
-      sockets.push({ path: where, name: s.name ?? s.id, slot: slots(s), x: at[4], y: at[5], part: fit?.id ?? null });
-      return { s, at, where, fit };
+// root = sprite. Result in pixels of the root's drawing: pieces [{ part, x, y (left top corner), flip, path }] from the lowest, sockets [{ path, name, kinds, x, y, part }], marks [{ name, x, y, flip, path }]
+export function assemble(root, fitted) {
+  const pieces = [], sockets = [], marks = [];
+  (function add(part, left, top, flip, path, depth) {
+    const at = ([x, y]) => [left + (flip ? part.w - 1 - x : x), top + y];
+    const own = (part.sockets ?? []).flatMap(s => s.both ? [[s, '-r', s.at, flip], [s, '-l', [part.w - 1 - s.at[0], s.at[1]], !flip]] : [[s, '', s.at, flip]]).map(([s, side, place, turned]) => {
+      const [x, y] = at(place), where = (path && path + '/') + s.id + side, it = fitted[where] && spriteOf(fitted[where]), fit = it && fits(it, s) && depth < 6 ? it : null;
+      sockets.push({ path: where, name: s.name ?? s.id, kinds: s.kinds, x, y, part: fit?.id ?? null });
+      return { s, x, y, where, fit, turned };
     });
-    const fill = under => { for (const o of own) if (o.fit && !!o.s.under === under) add(o.fit, o.at, o.where); };
+    const fill = under => { for (const o of own) if (o.fit && !!o.s.under === under) { const [jx, jy] = o.fit.joint ?? middleOf(o.fit); add(o.fit, o.x - (o.turned ? o.fit.w - 1 - jx : jx), o.y - jy, o.turned, o.where, depth + 1); } };
     fill(true);
-    for (const s of part.shapes) for (const p of s.both ? [s.p, s.p.map(([x, y]) => [-x, y])] : [s.p]) shapes.push({ ...s, both: false, p: p.map(q => to(m, q)) });
-    for (const [name, list] of Object.entries(part.points ?? {})) for (const q of list) { const [x, y] = to(m, q); (points[name] ??= []).push({ x, y, from: q, rot: Math.atan2(m[1], m[0]) + (m[0] * m[3] - m[1] * m[2] < 0 ? Math.PI : 0), scale: Math.hypot(m[0], m[1]), path, part: part.id }); }
+    pieces.push({ part, x: left, y: top, flip, path });
+    for (const m of part.marks ?? []) { const [x, y] = at(m.at); marks.push({ name: m.name, x, y, flip, path }); }
     fill(false);
-  })(root, [1, 0, 0, 1, 0, 0], '');
-  return { shapes, sockets, points };
+  })(root, 0, 0, false, '', 0);
+  return { pieces, sockets, marks };
+}
+// The whole in one picture, nose up, the middle of the root in its middle. x, y = where the root's corner is in it
+export function compose(root, fitted) {
+  const all = assemble(root, fitted), [mx, my] = middleOf(root);
+  let rx = 1, ry = 1;
+  for (const { part, x, y } of all.pieces) { rx = Math.max(rx, mx - x + 1, x + part.w - mx); ry = Math.max(ry, my - y + 1, y + part.h - my); }
+  const canvas = canvasOf(rx * 2 + 1, ry * 2 + 1), g = canvas.getContext('2d'), dx = rx - mx, dy = ry - my;
+  for (const { part, x, y, flip } of all.pieces) {
+    const img = picture({ ...part, turns: 0 }), e = edgeOf(part) ? 1 : 0;
+    g.setTransform(flip ? -1 : 1, 0, 0, 1, x + dx + (flip ? part.w : 0), y + dy);
+    g.drawImage(img, -e, -e);
+  }
+  return { ...all, canvas, x: dx, y: dy };
+}
+// The whole as a sprite of the game: nose to the right like all sprites. Register it with makeSprite(). marks are measured from its middle
+export function wholeSprite(id, name, root, fitted, { turns = 64 } = {}) {
+  const { canvas, marks } = compose(root, fitted), [mx, my] = middleOf(root), w = canvas.height, h = canvas.width;
+  return { id, name, w, h, turns, hidden: true, draw(g) { g.translate(w, 0); g.rotate(Math.PI / 2); g.drawImage(canvas, 0, 0); }, marks: marks.map(m => ({ name: m.name, x: my - m.y, y: m.x - mx })) };
 }

@@ -1,9 +1,8 @@
 // Drawing of a 2D game: WebGL2, one draw call per layer, tens of thousands of sprites and shapes per frame. Coordinates are game pixels, y goes down
 import { canvasOf, drawText, FONTS, measure } from '../ui/pixels.js';
-import { shade } from './polygons.js';
 import { edgeOf, frameCount, onSprite, picture, spriteOf } from './sprites.js';
 
-const WORDS = 16, SHAPE = { sprite: 0, rect: 1, disc: 2, ring: 3, glow: 4, triangle: 5 }, TAU = Math.PI * 2;
+const WORDS = 16, SHAPE = { sprite: 0, rect: 1, disc: 2, ring: 3, glow: 4 }, TAU = Math.PI * 2;
 const VERT = `#version 300 es
 layout(location=0) in vec4 box; layout(location=1) in vec4 turn; layout(location=2) in vec4 uv; layout(location=3) in vec4 tint; layout(location=4) in vec4 flash; layout(location=5) in vec2 more;
 uniform vec2 view, cam, texSize; uniform float zoom, px, snap;
@@ -14,7 +13,6 @@ void main() {
   if (snap > 0.5) { vec2 odd = turn.y == 0.0 ? abs(full) * 0.5 : vec2(0.0); mid = floor(mid - odd + 0.5) + odd; }
   vec2 p = v * full;
   p = vec2(p.x * turn.x - p.y * turn.y, p.x * turn.y + p.y * turn.x) + mid;
-  if (turn.z > 4.5) p = ((gl_VertexID == 0 ? box.xy : gl_VertexID == 1 ? box.zw : uv.xy) - cam) * zoom + half_;   // a triangle: three points instead of a box
   gl_Position = vec4(p.x / half_.x - 1.0, 1.0 - p.y / half_.y, 0.0, 1.0);
   at = v * 2.0; tex = (uv.xy + corner * uv.zw) / texSize; color = tint; white = flash; arc = uv; kind = vec4(turn.zw, more); size = full * px;
 }`;
@@ -27,7 +25,7 @@ float bayer(ivec2 p) { int x = p.x & 3, y = p.y & 3, v = x ^ y; return float(((v
 void main() {
   vec4 c = vec4(1.0);
   if (kind.x < 0.5) c = texture(atlas, tex);
-  else if (kind.x > 1.5 && kind.x < 4.5) {
+  else if (kind.x > 1.5) {
     float d = length(at), soft = snap > 0.5 ? 0.0001 : 3.0 / max(size.x, 1.0);
     if (kind.x > 3.5) { float a = pow(max(0.0, 1.0 - d), 2.0); c.a = snap > 0.5 ? floor(a * 7.0 + bayer(ivec2(gl_FragCoord.xy))) / 7.0 : a; }
     else {
@@ -73,7 +71,7 @@ export function createGraphics(canvas, camera, { look = 'pixel', background = '#
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, powerPreference: 'high-performance' });
   if (!gl) throw new Error('WebGL2 is not available');
   const pixel = look === 'pixel', max = Math.min(8192, gl.getParameter(gl.MAX_TEXTURE_SIZE)), SIDE = 2048;
-  let programs, quad, buffer, multi = null, room = 0, atlas, targets = [], W = 1, H = 1, density = 1;
+  let programs, quad, buffer, room = 0, atlas, targets = [], W = 1, H = 1, density = 1;
 
   // --- Atlas: every picture is drawn once, on its first use, and stays in one texture
   let shelves = [], bottom = 0, deep = SIDE, entries = new Map(), glyphs = new Map(), placed = [], full = false;
@@ -142,7 +140,7 @@ export function createGraphics(canvas, camera, { look = 'pixel', background = '#
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     atlas = null;
     upload();
-    targets = []; multi = null;
+    targets = [];
     if (W > 1) makeTargets();
   }
   const target = (w, h) => { const t = texture(w, h, true), f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); return { t, f, w, h }; };
@@ -150,14 +148,6 @@ export function createGraphics(canvas, camera, { look = 'pixel', background = '#
     for (const t of targets) { gl.deleteTexture(t.t); gl.deleteFramebuffer(t.f); }
     const small = pixel ? 2 : 4, w = Math.max(1, canvas.width / small | 0), h = Math.max(1, canvas.height / small | 0);
     targets = [target(canvas.width, canvas.height), target(w, h), target(w, h)];
-    if (pixel) return;
-    // The smooth look: edges of everything are smoothed by the graphics card
-    if (multi) { gl.deleteFramebuffer(multi.f); gl.deleteRenderbuffer(multi.b); }
-    multi = { f: gl.createFramebuffer(), b: gl.createRenderbuffer() };
-    gl.bindRenderbuffer(gl.RENDERBUFFER, multi.b);
-    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, Math.min(4, gl.getParameter(gl.MAX_SAMPLES)), gl.RGBA8, canvas.width, canvas.height);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, multi.f);
-    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, multi.b);
   }
   canvas.addEventListener('webglcontextlost', e => e.preventDefault());
   canvas.addEventListener('webglcontextrestored', setup);
@@ -211,15 +201,6 @@ export function createGraphics(canvas, camera, { look = 'pixel', background = '#
     ring(x, y, r, color, { width = 1, alpha = 1, add = 0, from = 0, sweep = 7 } = NONE) { push(x, y, r * 2, r * 2, 1, 0, 3, Math.min(1, width / Math.max(r, 0.01)), from, sweep, 0, 0, pack(color, alpha), 0, add); },
     // Soft light, adds up by default
     glow(x, y, r, color, { alpha = 1, add = 1 } = NONE) { push(x, y, r * 2, r * 2, 1, 0, 4, 0, 0, 0, 0, 0, pack(color, alpha), 0, add); },
-    triangle(ax, ay, bx, by, cx, cy, color, { alpha = 1, add = 0 } = NONE) { push(ax, ay, bx, by, 1, 0, 5, 0, cx, cy, 0, 0, pack(color, alpha), 0, add); },
-    // A body from polygons, see polygons.js. o: { rot, scale, alpha, flash 0 to 1, flashColor }
-    solid(body, x, y, { rot = 0, scale = 1, alpha = 1, flash = 0, flashColor = '#ffffff' } = NONE) {
-      const u = Math.cos(rot) * scale, v = Math.sin(rot) * scale, white = flash > 0 ? pack(flashColor, flash) : 0, a = Math.round(alpha * 255) << 24;
-      for (const f of body.facets) {
-        const [r, gr, b] = shade(f, rot), tint = (r | gr << 8 | b << 16 | a) >>> 0, t = f.tris;
-        for (let i = 0; i < t.length; i += 6) push(x + t[i] * u - t[i + 1] * v, y + t[i] * v + t[i + 1] * u, x + t[i + 2] * u - t[i + 3] * v, y + t[i + 2] * v + t[i + 3] * u, 1, 0, 5, 0, x + t[i + 4] * u - t[i + 5] * v, y + t[i + 4] * v + t[i + 5] * u, 0, 0, tint, white, 0);
-      }
-    },
     // Text in the world, x, y = its middle line. Fonts and edges as in the UI
     text(text, x, y, { font = 'text', color = '#ffffff', align = 0.5, alpha = 1, edge = 'outline', scale = 1 } = NONE) {
       text = String(text);
@@ -247,8 +228,8 @@ export function createGraphics(canvas, camera, { look = 'pixel', background = '#
     begin() { if (full) { wipe(); } for (const l of order) l.n = 0; now = order[0]; if (!now) g.layer('main'); },
     end() {
       const soft = g.bloom > 0, { at, p } = programs.main;
-      const plain = pixel && !soft && !(g.fade[1] > 0);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, plain ? null : (multi ?? targets[0]).f);
+      const plain = !soft && !(g.fade[1] > 0);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, plain ? null : targets[0].f);
       gl.viewport(0, 0, canvas.width, canvas.height);
       const [r, gr, b] = [1, 3, 5].map(i => parseInt(g.background.slice(i, i + 2), 16) / 255);
       gl.clearColor(r, gr, b, 1);
@@ -276,10 +257,6 @@ export function createGraphics(canvas, camera, { look = 'pixel', background = '#
         gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, l.n);
       }
       if (plain) return;
-      if (multi) {
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, multi.f); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, targets[0].f);
-        gl.blitFramebuffer(0, 0, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-      }
       gl.disable(gl.BLEND);
       const pass = (prog, to, image, set) => { gl.bindFramebuffer(gl.FRAMEBUFFER, to?.f ?? null); gl.viewport(0, 0, to?.w ?? canvas.width, to?.h ?? canvas.height); gl.useProgram(prog.p); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, image.t); gl.uniform1i(prog.at.image, 0); set(prog.at); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); };
       gl.bindVertexArray(null);
