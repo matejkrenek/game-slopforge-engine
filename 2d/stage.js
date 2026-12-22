@@ -9,6 +9,7 @@ import { COMMANDS, sampleData } from '../ui/data.js';
 import { ELEMENTS } from '../ui/elements.js';
 import { SCREENS, VERSION } from '../ui/screens.js';
 import { SKIN, SKINS, loadFonts } from '../ui/pixels.js';
+import { PROJECT } from '../project.js';
 import { createLoop } from './loop.js';
 import { createCamera } from './camera.js';
 import { createGraphics } from './graphics.js';
@@ -48,7 +49,7 @@ export function createStage2d(host, options) {
     get screens() { return screens; }, theme: { skin: SKIN }, data, models,
     render: (id, size, ...rest) => spriteOf(id) ? spriteIcon(id, size) : options.render?.(id, size, ...rest) ?? null,
     nameOf: id => (models.find(m => m.id === id) ?? spriteOf(id))?.name,
-    onSound: uiSounds.on, onUse: use, sound: { play: uiSounds.play, stop: uiSounds.stop, prepare: uiSounds.prepareIds }
+    onSound: uiSounds.on, onUse: use, sound: { play: uiSounds.play, stop: uiSounds.stop, prepare: uiSounds.prepareIds, volume: uiSounds.volume }
   };
   const ui = createUI(uiHost);
   // Screens from the UI view including the user's edits
@@ -133,8 +134,8 @@ export function createStage2d(host, options) {
     if (!loop.running || e.ctrlKey || e.metaKey || e.altKey || e.key === 'Tab' || e.target.matches?.('input,textarea,select')) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    if (e.repeat) return;
     const playing = isLive();
+    if (e.repeat && (playing || !e.key.startsWith('Arrow'))) return;
     if (playing) { input.press(e.code); input.way = 'mouse'; if (/^Arrow|^Enter$/.test(e.key)) return; }
     ui.key(/^Digit\d$/.test(e.code) ? e.code[5] : e.key);   // on a Czech keyboard digits need Shift
   }, { capture: true });
@@ -147,9 +148,12 @@ export function createStage2d(host, options) {
   function resize() {
     const w = host.clientWidth, h = host.clientHeight, dpr = devicePixelRatio || 1;
     if (!w || !h) return;
-    const fit = tall => Math.max(1, Math.min(Math.round(h * dpr / tall), Math.floor(w * dpr / (w < h ? tall : tall * 1.55)) || 1)), k = fit(HEIGHT), z = fit(height);
+    const fit = tall => Math.max(1, Math.min(Math.round(h * dpr / tall), Math.floor(w * dpr / (w < h ? tall : tall * 1.55)) || 1)), z = fit(height), smooth = PROJECT.ui === 'smooth';
+    const k = smooth ? Math.max(1, Math.min(h * dpr / HEIGHT, w * dpr / (w < h ? HEIGHT : HEIGHT * 1.55))) : fit(HEIGHT);   // the smooth UI does not need whole multiples
     W = Math.ceil(w * dpr / k); H = Math.ceil(h * dpr / k);
-    paper.width = W; paper.height = H;
+    const sharp = smooth ? k : 1;
+    paper.width = Math.round(W * sharp); paper.height = Math.round(H * sharp);
+    ctx.setTransform(sharp, 0, 0, sharp, 0, 0);
     Object.assign(paper.style, { width: W * k / dpr + 'px', height: H * k / dpr + 'px' });
     const vw = Math.ceil(w * dpr / z), vh = Math.ceil(h * dpr / z);
     gfx.resize(vw, vh, look === 'pixel' ? 1 : z);

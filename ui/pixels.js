@@ -1,5 +1,7 @@
 // Drawing the game UI in true pixel art: fonts, frames, dithering, icons. Measures are in game pixels (the screen is 270 high)
+// (projects with the smooth look draw at full resolution instead, see `ui` in project.js)
 // The whole UI is drawn in one 1:1 grid (see runtime.js) and enlarged only when finished. So nothing here is smoothed, rotated or scaled
+import { PROJECT } from '../project.js';
 export const canvasOf = (w, h) => Object.assign(document.createElement('canvas'), { width: Math.max(1, w), height: Math.max(1, h) });
 const hash = (x, y) => { let h = Math.imul(x, 374761393) + Math.imul(y, 668265263); h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
 const rgb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
@@ -45,7 +47,8 @@ export function disc(g, cx, cy, rx, ry, color) {
 }
 
 // --- Fonts. size = the size at which one square of the font falls exactly on one pixel; do not change. cap = height of capitals ---
-// Headings use our own carved font (RUNES), it can be drawn at any height
+// Headings use our own carved font (RUNES), it can be drawn at any height.
+// A project replaces fonts with extend({ fonts: { text: { name, family, weight, size, cap, line, spacing } } }), spacing = extra px between letters. The page has to load the family
 export const FONTS = {
   small: { name: 'Label', family: 'Jersey 10', size: 56 / 3, cap: 10, line: 14 },
   text: { name: 'Normal', family: 'Jersey 10', size: 56 / 3, cap: 10, line: 14 },
@@ -124,7 +127,7 @@ function inked(text, font, color, edge, cap) {
     for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (body(x + i, y + j)) return INK;
   });
 }
-const fontOf = k => `${FONTS[k].size}px "${FONTS[k].family}", monospace`;
+const fontOf = k => `${FONTS[k].weight ?? 400} ${FONTS[k].size}px "${FONTS[k].family}", monospace`;
 const known = k => FONTS[k] ? k : 'text';
 const widths = new Map();
 export const loadFonts = () => Promise.all(Object.keys(FONTS).filter(k => FONTS[k].family).map(k => document.fonts.load(fontOf(k), 'a\u011b\u0161\u017d1'))).catch(e => console.error(e)).then(() => { widths.clear(); kept.clear(); });
@@ -133,7 +136,7 @@ export function measure(text, font) {
   font = known(font);
   if (!FONTS[font].family) return runesWide(text, FONTS[font].cap);
   const key = font + text;
-  if (!widths.has(key)) { if (widths.size > 2000) widths.clear(); ruler.font = fontOf(font); widths.set(key, ruler.measureText(String(text)).width); }
+  if (!widths.has(key)) { if (widths.size > 2000) widths.clear(); ruler.font = fontOf(font); widths.set(key, ruler.measureText(String(text)).width + (FONTS[font].spacing ?? 0) * String(text).length); }
   return widths.get(key);
 }
 export function wrap(text, font, width) {
@@ -156,7 +159,14 @@ export function drawText(g, text, x, y, w, h, { font = 'text', color = '#ffffff'
   for (const line of lines) {
     if (line.trim()) {
       const wide = measure(line, font), tx = x + (w - wide) * align, base = top + (f.line + f.cap) / 2;
-      if (f.family) {
+      if (f.family && PROJECT.ui === 'smooth') {
+        // Straight from the font at the resolution of the screen
+        g.font = fontOf(font); g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+        const put = (dx, dy, how = 'fillText') => { if (!f.spacing) return g[how](line, tx + dx, base + dy); let at = tx + dx; for (const ch of line) { g[how](ch, at, base + dy); at += measure(ch, font); } };
+        if (edge === 'outline') { g.strokeStyle = INK; g.lineWidth = 3; g.lineJoin = 'round'; put(0, 0, 'strokeText'); }
+        if (edge === 'shadow') { g.fillStyle = INK; put(0.7, 0.7); }
+        g.fillStyle = color; put(0, 0);
+      } else if (f.family) {
         const img = keep(['t', font, color, edge, line].join('|'), () => inked(line, font, color, edge));
         g.drawImage(img, Math.round(tx) - 3, Math.round(base) - f.cap - 8);
       } else {

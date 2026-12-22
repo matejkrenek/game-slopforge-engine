@@ -1,9 +1,10 @@
 // Sprites view: sprites and particle effects of a 2D game. List on the left, drawing board or a live effect in the middle, properties on the right
-import { icon, row } from '../lib/library.js';
+import { createFolders, showMenu } from '../lib/library.js';
 import { canvasOf } from '../ui/pixels.js';
-import { artStatus, openArt } from './art.js';
+import { artFolders, artStatus, openArt } from './art.js';
 import { createCamera } from './camera.js';
 import { createGraphics } from './graphics.js';
+import { KINDS, MARKS, middleOf } from './modular.js';
 import { PART, SHAPES, allEffects, createParticles, defaultEffect, effectOf } from './particles.js';
 import { CODE, allSprites, defaultSprite, drawFrame, frameCount, picture, spriteOf } from './sprites.js';
 
@@ -13,7 +14,7 @@ const HTML = `
   <div class="ik-board" id="p-board"><canvas aria-label="Drawing board"></canvas></div><div class="ik-colors" id="p-colors"></div>
   <div id="p-stage"></div><div id="p-strip"></div></main>
 <aside class="side" aria-label="Properties"><div class="head"><input id="p-name" type="text" maxlength="40" aria-label="Name"></div><canvas id="p-show" width="260" height="130"></canvas><div id="p-props"></div><div id="p-foot" class="foot"></div></aside>`;
-const TOOLS = [['pen', 'Pencil', 'B'], ['rub', 'Eraser', 'E'], ['fill', 'Fill', 'G'], ['pick', 'Eyedropper', 'I'], ['move', 'Move', 'M']], MAX = 128, EMPTY = '.';
+const TOOLS = [['pen', 'Pencil', 'B'], ['rub', 'Eraser', 'E'], ['fill', 'Fill', 'G'], ['pick', 'Eyedropper', 'I'], ['move', 'Move', 'M']], SPOT = ['spot', 'Points', 'P'], MAX = 128, EMPTY = '.';
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const button = (text, click, props) => { const b = el('button', { type: 'button', textContent: text, ...props }); b.addEventListener('click', click); return b; };
 const newId = k => k + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
@@ -25,14 +26,14 @@ function toEdit(s) {
   for (let step = 1; ; step *= 2) {   // too many colours: similar ones are joined
     const colors = [], known = new Map(), near = v => Math.min(255, Math.round(v / step) * step).toString(16).padStart(2, '0');
     const frames = data.map(d => { let t = ''; for (let i = 0; i < d.length; i += 4) { if (d[i + 3] < 100) { t += EMPTY; continue; } const c = '#' + near(d[i]) + near(d[i + 1]) + near(d[i + 2]); if (!known.has(c)) { known.set(c, colors.length); colors.push(c); } t += CODE[known.get(c)] ?? '?'; } return t; });
-    if (colors.length <= 48) { const { turns, outline, points, once, icon, soft } = s; return JSON.parse(JSON.stringify({ kind: 'sprite', id: s.id, name: s.name ?? s.id, w, h, fps: s.fps ?? 8, frames, colors, turns, outline, points, once, icon, soft })); }
+    if (colors.length <= 48) { const { turns, outline, points, once, icon, soft, folder, part, joint, sockets, marks } = s; return JSON.parse(JSON.stringify({ kind: 'sprite', id: s.id, name: s.name ?? s.id, w, h, fps: s.fps ?? 8, frames, colors, turns, outline, points, once, icon, soft, folder, part, joint, sockets, marks })); }
   }
 }
 
 export function createSpritesView(root, onHash) {
   root.innerHTML = HTML;
   const $ = id => root.querySelector('#p-' + id), board = $('board').firstChild, g = board.getContext('2d');
-  let tab = 'sprites', cur = null, frame = 0, tool = 'pen', color = '#ffffff', undo = [], timer = null, active = false, drag = null, hover = null, mirror = false, clock = 0, last = 0, part = 0, live = null, wait = 0, steady = false, raf = 0;
+  let tab = 'sprites', cur = null, frame = 0, tool = 'pen', color = '#ffffff', undo = [], timer = null, active = false, drag = null, hover = null, mirror = false, clock = 0, last = 0, part = 0, live = null, wait = 0, steady = false, raf = 0, spot = 'joint';
   const store = openArt(() => { if (!active) return; if (cur && !timer && !drag) { const now = source(cur.id); if (!now) return open(first()); if (tab === 'effects' && JSON.stringify(now) !== JSON.stringify(cur)) { cur = structuredClone(now); part = Math.min(part, cur.parts.length - 1); panel(); } else if (now.kind === 'sprite' && JSON.stringify(now) !== JSON.stringify(cur)) { cur = toEdit(now); frame = Math.min(frame, cur.frames.length - 1); panel(); paint(); } } list(); state(); });
   const source = id => tab === 'sprites' ? spriteOf(id) : effectOf(id), base = id => tab === 'sprites' ? defaultSprite(id) : defaultEffect(id);
   const all = () => tab === 'sprites' ? allSprites().filter(s => !s.hidden) : allEffects(), first = () => all()[0]?.id;
@@ -42,37 +43,42 @@ export function createSpritesView(root, onHash) {
   const later = () => { clearTimeout(timer); timer = setTimeout(flush, 400); };
   const mark = () => { undo.push(JSON.stringify(cur)); if (undo.length > 80) undo.shift(); };
   const change = fn => { mark(); fn(); later(); panel(); paint(); };
-  function back() { if (!undo.length) return; cur = JSON.parse(undo.pop()); if (tab === 'sprites') frame = Math.min(frame, cur.frames.length - 1); else part = Math.min(part, cur.parts.length - 1); later(); panel(); paint(); }
+  function back() { if (!undo.length) return; cur = JSON.parse(undo.pop()); if (tab === 'sprites' && !placeOf(spot)) spot = 'joint'; if (tab === 'sprites') frame = Math.min(frame, cur.frames.length - 1); else part = Math.min(part, cur.parts.length - 1); later(); panel(); paint(); }
   function open(id) {
     flush();
     const s = source(id) ?? source(first());
-    undo = []; frame = part = 0; hover = null;
+    undo = []; frame = part = 0; hover = null; spot = 'joint';
+    if (tool === 'spot') tool = 'pen';
     cur = !s ? null : tab === 'sprites' ? toEdit(s) : structuredClone(s);
     if (cur && tab === 'sprites') color = cur.colors[0] ?? color;
     live?.particles.clear(); wait = 0;
     list(); tools(); panel(); paint();
     if (cur && active) onHash(tab + '-' + cur.id);
   }
-  function add(copy) {
+  function add(copy, place, kind) {
     flush();
-    const id = newId(tab === 'sprites' ? 'sp' : 'ef'), blank = tab === 'sprites' ? { kind: 'sprite', name: 'New sprite', w: 16, h: 16, fps: 8, frames: [EMPTY.repeat(256)], colors: ['#ffffff'], turns: 0, outline: true } : { kind: 'effect', name: 'New effect', parts: [{ ...PART }] };
-    store[tab].save({ ...(copy ? { ...structuredClone(cur), name: cur.name + ' 2' } : blank), kind: tab === 'sprites' ? 'sprite' : 'effect', id });
+    const id = newId(tab === 'sprites' ? 'sp' : 'ef'), as = kind && { part: kind, name: 'New ' + KINDS[kind].toLowerCase(), folder: all().find(s => s.part === kind)?.folder, w: 17, h: 17, frames: [EMPTY.repeat(289)], joint: [8, 8] }, blank = tab === 'sprites' ? { kind: 'sprite', name: 'New sprite', w: 16, h: 16, fps: 8, frames: [EMPTY.repeat(256)], colors: ['#ffffff'], turns: 0, outline: true, ...as } : { kind: 'effect', name: 'New effect', parts: [{ ...PART }] };
+    store[tab].save({ ...(copy ? { ...structuredClone(copy), name: (copy.name ?? copy.id) + ' 2' } : blank), kind: tab === 'sprites' ? 'sprite' : 'effect', id });
+    place?.(id);
     open(id);
     $('name').select();
   }
   function reset() { clearTimeout(timer); timer = null; const id = cur.id; store[tab].remove(id); open(base(id) ? id : first()); }
 
   // --- Lists and tools
+  const folders = createFolders({ save: d => store[tab].save(d), redraw: () => list(), box: $('list'), foot: $('add') });
   function list() {
     for (const t of ['sprites', 'effects']) $('tab-' + t).setAttribute('aria-pressed', t === tab);
-    $('list').replaceChildren(...all().map(s => row(s.name ?? s.id, s.id === cur?.id, () => open(s.id))));
-    $('add').replaceChildren(...[['New', () => add(false)], ['Copy', () => add(true)]].map(([t, fn]) => { const b = button('', fn); b.append(icon(t === 'New' ? 'plus' : 'copy'), t); return b; }));
+    const base = {};
+    for (const s of all()) if (s.folder) (base[s.folder] ??= []).push(s.id);
+    folders.draw({ id: tab, folders: { [tab]: base } }, tab, artFolders[tab], all().map(s => ({ key: s.id, name: (s.id === cur?.id ? cur.name : s.name) ?? s.id, folder: s.folder, on: s.id === cur?.id, open: () => open(s.id), more: [['Duplicate', () => add(s.id === cur?.id ? cur : tab === 'sprites' ? toEdit(s) : s)]] })),
+      { label: 'New', make: place => { const kinds = tab === 'sprites' ? Object.entries(KINDS) : []; if (kinds.length) showMenu($('add'), [['Picture', () => add(null, place)], 'Part', ...kinds.map(([k, name]) => [name, () => add(null, place, k)])]); else add(null, place); } });
   }
   function tools() {
     const sprites = tab === 'sprites', mk = (name, on, click, title = name) => { const b = button(name, click, { title }); b.setAttribute('aria-pressed', on); return b; };
     $('board').hidden = $('colors').hidden = $('strip').hidden = $('show').hidden = !sprites;
-    $('stage').hidden = sprites;
-    $('tools').replaceChildren(...(sprites ? [...TOOLS.map(([id, name, key]) => mk(name, id === tool, () => { tool = id; tools(); }, `${name} (${key})`)), mk('Mirror', mirror, () => { mirror = !mirror; tools(); }, 'Draws on both halves, top and bottom')]
+    $('stage').hidden = sprites || !cur;
+    $('tools').replaceChildren(...(sprites ? [...[...TOOLS, ...(cur?.part ? [SPOT] : [])].map(([id, name, key]) => mk(name, id === tool, () => { tool = id; tools(); }, `${name} (${key})`)), mk('Mirror', mirror, () => { mirror = !mirror; tools(); }, 'Draws on both halves')]
       : [mk('Burst', !steady, () => { steady = false; wait = 0; tools(); }), mk('Lasting', steady, () => { steady = true; tools(); })]), button('Undo', back, { title: 'Undo (Ctrl+Z)' }));
   }
 
@@ -83,7 +89,7 @@ export function createSpritesView(root, onHash) {
     const i = y * cur.w + x, f = cur.frames[frame];
     if (f[i] !== ch) cur.frames[frame] = f.slice(0, i) + ch + f.slice(i + 1);
   }
-  const dot = (x, y, ch) => { put(x, y, ch); if (mirror) put(x, cur.h - 1 - y, ch); };
+  const dot = (x, y, ch) => { put(x, y, ch); if (mirror) { if (cur.part) put(cur.w - 1 - x, y, ch); else put(x, cur.h - 1 - y, ch); } };   // parts are drawn nose up
   function flood(x, y, ch) {
     const from = cur.frames[frame][y * cur.w + x], a = [...cur.frames[frame]], stack = [[x, y]];
     if (from === ch) return;
@@ -102,8 +108,27 @@ export function createSpritesView(root, onHash) {
       g.fillRect(x * k, y * k, k, k);
       if (!c && was && was[i] !== EMPTY) { g.fillStyle = '#ffffff1c'; g.fillRect(x * k, y * k, k, k); }   // the previous frame shines through
     }
-    if (hover && tool !== 'move') { g.strokeStyle = '#fff'; g.lineWidth = 2; g.strokeRect(hover[0] * k + 1, hover[1] * k + 1, k - 2, k - 2); }
+    if (cur.part) spots(k);
+    if (hover && tool !== 'move' && tool !== 'spot') { g.strokeStyle = '#fff'; g.lineWidth = 2; g.strokeRect(hover[0] * k + 1, hover[1] * k + 1, k - 2, k - 2); }
     colors(); strip();
+  }
+  // --- Places on a part: its joint, sockets for other parts and marks
+  const placeOf = key => key === 'joint' ? cur.joint ??= middleOf(cur) : (key[0] === 's' ? cur.sockets : cur.marks)?.[+key.slice(1)]?.at;
+  const places = () => ['joint', ...(cur.sockets ?? []).map((_, i) => 's' + i), ...(cur.marks ?? []).map((_, i) => 'm' + i)];
+  function spots(k) {
+    const put = ([x, y], key, ghost) => {
+      const u = (x + 0.5) * k, v = (y + 0.5) * k, r = Math.max(5, k * 0.6);
+      g.globalAlpha = ghost ? 0.45 : 1;
+      for (const [color, width] of [['#000', 5], [key === spot ? '#fff' : key === 'joint' ? '#ffd24a' : key[0] === 's' ? '#6ad4ff' : '#ff8a4a', 2]]) {
+        g.strokeStyle = color; g.lineWidth = width; g.beginPath();
+        if (key === 'joint') { g.moveTo(u - r, v); g.lineTo(u + r, v); g.moveTo(u, v - r); g.lineTo(u, v + r); }
+        else if (key[0] === 's') g.arc(u, v, r, 0, 7);
+        else { g.moveTo(u, v - r); g.lineTo(u + r, v + r); g.lineTo(u - r, v + r); g.closePath(); }
+        g.stroke();
+      }
+      g.globalAlpha = 1;
+    };
+    for (const key of places()) { const at = placeOf(key); if (cur.sockets?.[key.slice(1)]?.both && key[0] === 's') put([cur.w - 1 - at[0], at[1]], key, true); put(at, key); }
   }
   function colors() {
     const sign = cur.id + cur.colors + color, box = $('colors');
@@ -136,6 +161,12 @@ export function createSpritesView(root, onHash) {
     if (tool === 'pick') { if (c) { color = c; tool = 'pen'; tools(); colors(); } return; }
     mark();
     board.setPointerCapture(e.pointerId);
+    if (tool === 'spot') {   // takes the nearest one, or moves the chosen one here
+      const near = places().map(key => [key, Math.hypot(placeOf(key)[0] - x, placeOf(key)[1] - y)]).sort((a, b) => a[1] - b[1])[0];
+      if (near[1] < 1.6) spot = near[0]; else placeOf(spot).splice(0, 2, Math.max(0, Math.min(cur.w - 1, x)), Math.max(0, Math.min(cur.h - 1, y)));
+      drag = { spot };
+      panel(); return paint();
+    }
     drag = { x, y, frame: cur.frames[frame] };
     if (tool === 'fill') flood(x, y, charOf(color)); else if (tool !== 'move') dot(x, y, tool === 'rub' ? EMPTY : charOf(color));
     paint();
@@ -143,7 +174,8 @@ export function createSpritesView(root, onHash) {
   board.addEventListener('pointermove', e => {
     if (!cur) return;
     const [x, y] = hover = cellAt(e);
-    if (drag && tool === 'move') cur.frames[frame] = shifted(drag.frame, x - drag.x, y - drag.y);
+    if (drag?.spot) placeOf(spot).splice(0, 2, Math.max(0, Math.min(cur.w - 1, x)), Math.max(0, Math.min(cur.h - 1, y)));
+    else if (drag && tool === 'move') cur.frames[frame] = shifted(drag.frame, x - drag.x, y - drag.y);
     else if (drag && tool !== 'fill') {   // a stroke without gaps even when moving fast
       const n = Math.max(Math.abs(x - drag.x), Math.abs(y - drag.y), 1), ch = tool === 'rub' ? EMPTY : charOf(color);
       for (let i = 0; i <= n; i++) dot(Math.round(drag.x + (x - drag.x) * i / n), Math.round(drag.y + (y - drag.y) * i / n), ch);
@@ -169,20 +201,22 @@ export function createSpritesView(root, onHash) {
   function sized(w, h) {   // the drawing stays in the middle
     const dx = Math.floor((w - cur.w) / 2), dy = Math.floor((h - cur.h) / 2);
     cur.frames = cur.frames.map(f => Array.from({ length: w * h }, (_, i) => { const x = i % w - dx, y = Math.floor(i / w) - dy; return x >= 0 && y >= 0 && x < cur.w && y < cur.h ? f[y * cur.w + x] : EMPTY; }).join(''));
+    if (cur.part) for (const key of places()) { const at = placeOf(key); at[0] = Math.max(0, Math.min(w - 1, at[0] + dx)); at[1] = Math.max(0, Math.min(h - 1, at[1] + dy)); }
     cur.w = w; cur.h = h;
   }
   const state = () => { const s = $('foot').querySelector('span'); if (!s) return; s.textContent = artStatus(); s.previousSibling.disabled = !!base(cur.id) && !timer && source(cur.id) === base(cur.id); };
   function panel() {
-    if (!cur) return $('props').replaceChildren();
+    $('name').disabled = !cur;
+    if (!cur) { $('name').value = ''; $('props').replaceChildren(); return $('foot').replaceChildren(); }
     if (document.activeElement !== $('name')) $('name').value = cur.name ?? cur.id;
     $('foot').replaceChildren(button(base(cur.id) ? 'Restore original' : 'Delete', reset), el('span'));
     state();
     if (tab === 'sprites') {
       const size = (name, k) => { const i = el('input', { type: 'number', min: 1, max: MAX, value: cur[k] }); i.addEventListener('change', () => { const v = Math.max(1, Math.min(MAX, Math.round(+i.value) || cur[k])); change(() => k === 'w' ? sized(v, cur.h) : sized(cur.w, v)); }); return el('label', { className: 'slot' }, name, i); };
       $('props').replaceChildren(size('Width', 'w'), size('Height', 'h'),
-        select('Turning', [[0, 'By the graphics card'], [8, '8 pictures'], [16, '16 pictures'], [24, '24 pictures'], [32, '32 pictures'], [64, '64 pictures']], cur.turns ?? 0, v => { cur.turns = +v; }),
+        ...(cur.part ? [] : [select('Turning', [[0, 'By the graphics card'], [8, '8 pictures'], [16, '16 pictures'], [24, '24 pictures'], [32, '32 pictures'], [64, '64 pictures']], cur.turns ?? 0, v => { cur.turns = +v; })]),
         select('Outline', [['', 'None'], ['1', 'Dark']], cur.outline ? '1' : '', v => { cur.outline = v ? (cur.outline || true) : false; }),
-        ...(cur.frames.length > 1 ? [slider('Frames per second', cur.fps, 1, 30, 1, v => { cur.fps = v; }), select('Animation', [['', 'Repeats'], ['1', 'Stops at the end']], cur.once ? '1' : '', v => { cur.once = !!v; })] : []));
+        ...(cur.frames.length > 1 ? [slider('Frames per second', cur.fps, 1, 30, 1, v => { cur.fps = v; }), select('Animation', [['', 'Repeats'], ['1', 'Stops at the end']], cur.once ? '1' : '', v => { cur.once = !!v; })] : []), ...(Object.keys(KINDS).length ? asPart() : []));
       return;
     }
     const p = { ...PART, ...cur.parts[part] }, set = (k, v) => { cur.parts[part] = { ...cur.parts[part], [k]: v }; }, pair = (name, k, max, step) => ['from', 'to'].map((w, i) => slider(`${name} ${k === 'size' || k === 'alpha' ? ['at start', 'at end'][i] : w}`, p[k][i], 0, max, step, v => { const a = [...({ ...PART, ...cur.parts[part] })[k]]; a[i] = v; set(k, a); }));
@@ -199,10 +233,27 @@ export function createSpritesView(root, onHash) {
       el('h2', { textContent: 'Movement' }), ...pair('Speed', 'speed', 500, 5), one('Direction', 'dir', -180, 180, 1), one('Spread', 'spread', 0, 360, 1), one('Slowing down', 'drag', 0, 10, 0.1), one('Gravity', 'gravity', -400, 400, 5), one('Area', 'area', 0, 100, 1), one('Speed of the source', 'inherit', 0, 1, 0.05), one('Turns per second', 'spin', -5, 5, 0.1));
   }
 
+  // What the sprite is in a thing put together from parts
+  function asPart() {
+    const kind = select('Part', [['', 'No'], ...Object.entries(KINDS)], cur.part ?? '', v => { if (v) { cur.part = v; cur.joint ??= middleOf(cur); } else { delete cur.part; if (tool === 'spot') tool = 'pen'; } tools(); });
+    if (!cur.part) return [kind];
+    const check = (name, on, set) => { const i = el('input', { type: 'checkbox', checked: on }); i.addEventListener('change', () => change(() => set(i.checked))); return el('label', { className: 'p-check' }, i, name); };
+    const line = (key, name) => { const b = button(name, () => { spot = key; tool = 'spot'; tools(); panel(); paint(); }); b.setAttribute('aria-pressed', key === spot); return b; };
+    const remove = (list, i) => button('Delete', () => change(() => { list.splice(i, 1); spot = 'joint'; }), { className: 'p-drop' });
+    const more = (list, item, key) => button('Add', () => { change(() => { (cur[list] ??= []).push(item()); spot = key + (cur[list].length - 1); tool = 'spot'; }); tools(); });
+    const s = spot[0] === 's' && cur.sockets?.[+spot.slice(1)], m = spot[0] === 'm' && cur.marks?.[+spot.slice(1)], title = el('input', { type: 'text', value: s?.name ?? '', maxLength: 30 });
+    title.addEventListener('change', () => { if (title.value.trim()) change(() => { s.name = title.value.trim(); }); });
+    return [kind, el('div', { className: 'p-spots' }, line('joint', 'Joint, attached here')),
+      el('h2', { textContent: 'Sockets' }), el('div', { className: 'p-spots' }, ...(cur.sockets ?? []).map((x, i) => line('s' + i, x.name ?? x.id)), more('sockets', () => ({ id: newId('k'), name: 'Socket', kinds: [Object.keys(KINDS)[0]], at: middleOf(cur), under: false, both: false }), 's')),
+      ...(s ? [el('div', { className: 'p-spot' }, el('label', { className: 'slot' }, 'Name', title), ...Object.entries(KINDS).map(([k, name]) => check(name, s.kinds.includes(k), on => { s.kinds = Object.keys(KINDS).filter(x => x === k ? on : s.kinds.includes(x)); })), el('hr'), check('On both sides', s.both, on => { s.both = on; }), check('Below this part', s.under, on => { s.under = on; }), remove(cur.sockets, +spot.slice(1)))] : []),
+      ...(Object.keys(MARKS).length ? [el('h2', { textContent: 'Marks' }), el('div', { className: 'p-spots' }, ...(cur.marks ?? []).map((x, i) => line('m' + i, MARKS[x.name] ?? x.name)), more('marks', () => ({ name: Object.keys(MARKS)[0], at: middleOf(cur) }), 'm'))] : []),
+      ...(m ? [el('div', { className: 'p-spot' }, select('Mark', Object.entries(MARKS), m.name, v => { m.name = v; }), remove(cur.marks, +spot.slice(1)))] : [])];
+  }
+
   // --- Live pictures: the sprite turning and moving, the effect playing
   function tick(now) {
     raf = requestAnimationFrame(tick);
-    const dt = Math.min(0.05, (now - last) / 1000 || 0);
+    const dt = Math.max(0, Math.min(0.05, (now - last) / 1000 || 0));
     last = now; clock += dt;
     if (!cur) return;
     if (tab === 'sprites') {
@@ -235,7 +286,7 @@ export function createSpritesView(root, onHash) {
   $('name').addEventListener('change', () => { const v = $('name').value.trim(); if (v) change(() => { cur.name = v; }); });
   addEventListener('keydown', e => {
     if (!active || e.target.matches?.('input[type=text],input[type=number]')) return;
-    const k = e.key.toLowerCase(), t = TOOLS.find(x => x[2].toLowerCase() === k), mod = e.ctrlKey || e.metaKey;
+    const k = e.key.toLowerCase(), t = [...TOOLS, ...(cur?.part ? [SPOT] : [])].find(x => x[2].toLowerCase() === k), mod = e.ctrlKey || e.metaKey;
     if (mod && k === 'z') back(); else if (!mod && t && tab === 'sprites') { tool = t[0]; tools(); } else if (tab === 'sprites' && cur && (k === ',' || k === '.')) { frame = (frame + (k === ',' ? -1 : 1) + cur.frames.length) % cur.frames.length; paint(); } else return;
     e.preventDefault();
     e.stopPropagation();

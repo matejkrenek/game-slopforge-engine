@@ -2,10 +2,12 @@
 import { canvasOf, INK } from '../ui/pixels.js';
 
 export const SPRITES = [];
-const edits = new Map(), base = new Map(), listeners = new Set();
+const made = new Map(), edits = new Map(), base = new Map(), listeners = new Set();
 let loads = new Map();
-export const spriteOf = id => edits.get(id) ?? base.get(id) ?? base.set(id, SPRITES.find(s => s.id === id)).get(id);
+export const spriteOf = id => edits.get(id) ?? made.get(id) ?? base.get(id) ?? base.set(id, SPRITES.find(s => s.id === id)).get(id);
 export const defaultSprite = id => SPRITES.find(s => s.id === id);
+// A sprite made while the game runs, or its new version
+export function makeSprite(s) { made.set(s.id, s); changed(s.id); }
 // Edits from the sprite editor win over the defaults
 export function setEdits(list) {
   const before = new Map(edits);

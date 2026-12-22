@@ -63,7 +63,7 @@ Instead of `build` and `anims`:
 `lib/impact.js` presses the shape of a weapon or spell into any model and leaves a mark. Materials are recognized (`MATERIALS`, `HOWS`). An item can say how it hits: `hit: { move: 'swing' | 'thrust' | 'shot', spell: 'fire' | 'lightning' | 'rock' }`. From code: `viewer.impact.strike({ item | spell, point, normal, mesh, power })`. The impact fires the window event `impact`. The work is split over frames while the weapon flies, add nothing heavy to the moment of impact.
 
 ## 2D games
-Smallest example: `demo/bugs.js`. Sound, music, UI, saved edits and the editors are the same as in 3D. A 2D game hides the views it does not use: `extend({ project: { hide: ['model', 'world', 'cutscenes'] } })`.
+Smallest example: `demo/bugs.js`. Sound, music, UI, saved edits and the editors are the same as in 3D. A 2D game hides the views it does not use: `extend({ project: { hide: ['model', 'world', 'cutscenes'] } })`. With `empty: true` it also starts without the engine's own sounds and particle effects.
 
 ```js
 const ships = createPool(), grid = createGrid(64);
@@ -85,13 +85,16 @@ stage.start('hud');
 - **Controls** (`2d/input.js`): `input.move` (keys, left stick, finger on the left half), `input.aim` (right stick, finger on the right, null = aim at `input.pointer`), `input.down(action)`, `input.hit(action)`, `input.wheel`
 - **Sound** (`sound/effects.js`): `sfx.play(id, { x, y, vol, rate })` by position, `sfx.loop(id, ...)` with `set` and `stop` for engines and lasers. Loops are silent while the game is paused and end with `stage.stop()`
 
+### Things put together from sprites
+A sprite with `part` (its kind) is a part with a `joint`, and may have `sockets` for other parts and `marks` (muzzles and so on), format in `2d/modular.js`. Kinds and marks come from `extend({ parts: { kinds: { wing: 'Wing' }, marks: { muzzle: 'Muzzle' } } })`. In the Sprites view a part gets its kind, sockets and marks by clicking, so parts drawn by hand work like the default ones: `partsOf('wing')` lists them all. `compose(root, fitted)` draws the whole into one picture, `makeSprite(wholeSprite(id, name, root, fitted))` makes it a sprite for `g.sprite`.
+
 ### Sprites
 `extend({ sprites: [...] })`. One of:
 - `{ id, name, colors: { a: '#rrggbb' }, rows: ['.aa.', ...] }` or `frames: [rows, rows]` with `fps`; characters without a colour are empty
 - `{ id, name, w, h, frames: 4, draw(ctx, w, h, frame) {} }` drawn by code on a 2D canvas
 - `{ id, name, src, w, h, first, frames }` a sheet of equally large pictures
 
-Common: `turns: 32` prepares turned pictures, so that pixels and the outline stay whole at any angle (without it the picture is turned by the graphics card), `outline: true` or a colour, `once: true` stops on the last frame, `points: { muzzle: [x, y] }` places measured from the middle (`pointOf(id, 'muzzle', x, y, rot)`), `soft: true` keeps half transparent pixels. Sprites work as images in the UI too: `icon: 'model:<sprite id>'`.
+Common: `folder` in the editor's list, `turns: 32` prepares turned pictures, so that pixels and the outline stay whole at any angle (without it the picture is turned by the graphics card), `outline: true` or a colour, `once: true` stops on the last frame, `points: { muzzle: [x, y] }` places measured from the middle (`pointOf(id, 'muzzle', x, y, rot)`), `soft: true` keeps half transparent pixels. Sprites work as images in the UI too: `icon: 'model:<sprite id>'`.
 
 ### Particle effects
 `extend({ effects: [{ id, name, parts: [...] }] })`, values of a part are described at `PART` in `2d/particles.js`, where the default effects are too (`explosion`, `sparks`, `smoke`, `trail`, `shockwave`, `debris`). `particles.play(id, x, y, { angle, vx, vy, scale, tint })` once, `particles.stream(id, x, y, dt, ...)` every step while it lasts, `particles.say(text, x, y, { color })` flying numbers, drawn by `particles.drawText(g)`.
@@ -115,9 +118,10 @@ Rules + seed = world, the same seed always gives the same world. `rules.js` biom
 
 ## UI
 Measured in game pixels: 360 high, 640 wide at 16:9 (`HEIGHT` in `runtime.js`). The UI is drawn 1:1 and only then enlarged. True pixel art: nothing smoothed, rotated or scaled, gradients only by dithering (`step()`), a dark `INK` outline around everything. Draw with `plot`, `sprite`, `raster` and cache with `keep`.
+- `project: { ui: 'smooth' }` draws the UI at the full resolution of the screen instead, for vector looks. Elements still measure in game pixels. Fonts are replaced through `extend({ fonts })`
 - `pixels.js` fonts, icons, skins; `elements.js` kinds of elements; `screens.js` default screens; `data.js` values, conditions, commands; `runtime.js` drawing and input; `render3d.js` pictures of 3D models; `dressing.js` drag and drop of gear; `view.js` the editor
 - An element is anchored by `a` (`lt`, `cc`, `rb`…), `x` and `y` are the distance from it. Actions are `go:<screen>` and `do:<command>`
-- An element with its own controls has `at`, `press` and `step` in its record
+- An element with its own controls has `at`, `press` and `step` in its record, `drag` if it follows the pointer (sliders)
 - `VERSION` in `screens.js` goes up only after a complete redesign, older saved edits of default screens are then ignored
 - In a game: `createUI({ screens, theme, data, render, nameOf, onUse, models, hero })`, `ui.show('hud')`, every frame `ui.draw(g, width, 360, dt)`, input through `ui.move / down / up / key`
 

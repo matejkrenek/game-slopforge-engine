@@ -10,21 +10,29 @@ import { TRIALS } from './ui/trials.js';
 import cutscenes from './cutscenes/demo.js';
 import { SETS } from './lib/types.js';
 import { SETS as SET_MATERIALS } from './lib/impact.js';
-import { SKINS, setSkin } from './ui/pixels.js';
-import { addSounds } from './sound/sounds.js';
+import { FONTS, SKINS, setSkin } from './ui/pixels.js';
+import { addSounds, clearSounds, sounds } from './sound/sounds.js';
 import { ENEMY, STEPS } from './sound/pairing.js';
 import { SONGS, SITUATIONS } from './sound/music.js';
 import { BASE, ENEMIES, addWorlds } from './world/rules.js';
 import { SPRITES } from './2d/sprites.js';
+import { KINDS as PART_KINDS, MARKS } from './2d/modular.js';
 import { EFFECTS } from './2d/particles.js';
 import { PROJECT } from './project.js';
 
 export function extend(game) {
   Object.assign(PROJECT, game.project);                     // main character, see project.js
+  if (game.project?.empty) {
+    EFFECTS.length = 0;
+    clearSounds();
+    for (const list of Object.values(COMMON)) for (const row of Object.values(list)) if (!sounds.some(s => s.id === row[1])) row[1] = '';
+  }
   models.unshift(...(game.firstModels ?? []).map(complete));   // models listed before those of the engine
   models.push(...(game.models ?? []).map(complete));        // models and items, format in README.md
   SPRITES.push(...(game.sprites ?? []));                    // 2D games: sprites and particle effects, format in README.md. An effect with the id of a default one replaces it
   for (const e of game.effects ?? []) { const i = EFFECTS.findIndex(x => x.id === e.id); if (i < 0) EFFECTS.push(e); else EFFECTS[i] = e; }
+  Object.assign(PART_KINDS, game.parts?.kinds);             // 2D games: kinds of parts and names of places on them, see 2d/modular.js
+  Object.assign(MARKS, game.parts?.marks);
   VIEWS.push(...(game.views ?? []));                        // the game's own views in the bar: { id, name, icon, root, load }
   cutscenes.unshift(...(game.cutscenes ?? []));             // default cutscenes
   Object.assign(SETS, game.sets);                           // gear sets and their material when hit
@@ -37,6 +45,7 @@ export function extend(game) {
   Object.assign(ENEMIES, game.enemies);                     // who can stand in the camps of a world
   if (game.enemyMix) BASE.enemies.mix = game.enemyMix;
   addWorlds(game.worlds ?? []);                             // default worlds
+  Object.assign(FONTS, game.fonts);                         // UI fonts, format in ui/pixels.js
   Object.assign(SKINS, game.skins);                         // UI skins
   if (game.skin) setSkin(game.skin);
   Object.assign(ELEMENTS, game.elements);                   // kinds of UI elements
