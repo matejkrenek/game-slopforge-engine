@@ -37,3 +37,18 @@ export { WEAR } from './ui/dressing.js';
 export { createIcons } from './ui/icons.js';
 export { build, dispose } from './ui/render3d.js';
 export { INK, SKIN, SKINS, brackets, canvasOf, disc, drawPanel, drawText, glyph, glyph2, hash, keep, loadFonts, measure, mix, plot, rgb, skinOf, sprite, step, wrap } from './ui/pixels.js';
+// 2D games (2d/)
+export { createStage2d } from './2d/stage.js';
+export { createPool, place } from './2d/pool.js';
+export { createGrid, collide, rayCircle } from './2d/grid.js';
+export { createChunks } from './2d/chunks.js';
+export { createTilemap } from './2d/tilemap.js';
+export { createBackdrop2d } from './2d/backdrop.js';
+export { createGraphics } from './2d/graphics.js';
+export { createCamera } from './2d/camera.js';
+export { createLoop } from './2d/loop.js';
+export { createParticles } from './2d/particles.js';
+export { createInput } from './2d/input.js';
+export { pointOf, spriteIcon, spriteOf } from './2d/sprites.js';
+export { createEffects } from './sound/effects.js';
+export { noise, random } from './world/helpers.js';

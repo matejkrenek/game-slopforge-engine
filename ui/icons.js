@@ -4,6 +4,7 @@ import { openStore } from '../lib/store.js';
 import { typeOf } from '../lib/types.js';
 import { build, lights, dispose } from './render3d.js';
 import { canvasOf } from './pixels.js';
+import { spriteIcon } from '../2d/sprites.js';
 
 // ry/rx/rz rotation in radians, zoom, x/y shift in fractions of the picture, res = pixels across, colors = colours, light and sat = multipliers, edge = outline ('' = none)
 const LOOK = { rx: 0.22, ry: 0.35, rz: 0, zoom: 1, x: 0, y: 0, res: 24, colors: 12, light: 1.1, sat: 1.15, edge: '#17111a', anim: '', t: 0, face: '' };
@@ -190,7 +191,7 @@ export function createIcons(models) {
     get waiting() { return queue.length; },
     render(id, size, face = false, items = [], fine = false) {
       const def = byId.get(id);
-      if (!def) return null;
+      if (!def) return spriteIcon(id, Math.max(8, Math.round(size)));   // a 2D sprite, if there is one
       face = !!(face && def.closeup);
       size = Math.max(8, Math.round(size));
       const key = `${id}|${size}|${face}|${items}|${fine}`, now = iconStore.key(def, face);

@@ -1,6 +1,8 @@
 // UI view: screens and layers on the left, canvas in the middle, properties on the right
 import models from '../models/index.js';
 import { PROJECT } from '../project.js';
+import { openArt } from '../2d/art.js';
+import { allSprites } from '../2d/sprites.js';
 import { typeOf, GROUPS } from '../lib/types.js';
 import { openStore } from '../lib/store.js';
 import { showMenu, row, icon } from '../lib/library.js';
@@ -62,7 +64,7 @@ const remember = (k, v) => { try { localStorage.setItem('ui-' + k, v); } catch {
 export function createUiView(root, onHash) {
   root.innerHTML = HTML;
   const $ = id => root.querySelector('#u-' + id), stage = $('stage'), over = $('over'), gUi = $('ui').getContext('2d'), gOver = over.getContext('2d');
-  const icons = createIcons(models), nameOf = id => models.find(m => m.id === id)?.name, reset = () => sampleData(models);
+  const icons = createIcons(models), nameOf = id => (models.find(m => m.id === id) ?? allSprites().find(s => s.id === id))?.name, reset = () => sampleData(models);
   let saved = [], screen = null, picked = new Set(), tab = 'el', undo = [], redo = [], lastEdit = 0, lastKey = '', timer = null, active = false, testing = false, sure = false;
   let format = FORMATS[recall('format')] ? recall('format') : '16:9', ground = GROUNDS[recall('ground')] ? recall('ground') : 'game', scale = 2, sharp = 2, ox = 0, oy = 0, drag = null, guides = [], hover = null, clip = null, backdrop = null, fight = null;
   const W = () => FORMATS[format], H = HEIGHT;
@@ -75,6 +77,7 @@ export function createUiView(root, onHash) {
   host.sound = { play: sfx.play, stop: sfx.stop, prepare: sfx.prepareIds };
   ui.live = false;
   const base = id => SCREENS.find(s => s.id === id), own = id => saved.find(d => d.id === id && d.els && (!base(id) || (d.v ?? 1) >= VERSION));
+  openArt();
   const store = openStore(list => { saved = list; refresh(); }, s => { if (!timer) $('state').textContent = s; }, 'ui', valid);
   const plain = s => ({ id: s.id, name: s.name, under: s.under ?? '', pan: s.pan ?? 0, music: s.music ?? base(s.id)?.music ?? '', v: VERSION, els: s.els });
   function collect() {
@@ -569,12 +572,14 @@ export function createUiView(root, onHash) {
     const box = $('picker'), search = el('input', { type: 'search', placeholder: 'Search' }), body = el('div');
     search.setAttribute('aria-label', 'Search images');
     const beings = models.filter(m => typeOf(m).group === 'beings');
+    const flat = PROJECT.hide.includes('model');   // a 2D game has no use for the engine's 3D models
     const sections = [
       ['', [['', 'None']]],
       ['Icons', Object.entries(iconNames).map(([k, n]) => ['icon:' + k, n])],
       ['By what they are wearing', Object.entries(ITEMS).map(([k, [n]]) => ['data:' + k, n])],
-      ['Faces', [['live:' + PROJECT.hero, nameOf(PROJECT.hero) + ', live portrait']].concat(beings.filter(m => m.closeup).map(m => ['face:' + m.id, m.name]))],
-      ['Actors', [['hero:' + PROJECT.hero, nameOf(PROJECT.hero) + ' with gear'], ...beings.map(m => ['model:' + m.id, m.name])]],
+      ['Sprites', allSprites().filter(s => !s.hidden).map(s => ['model:' + s.id, s.name ?? s.id])],
+      ['Faces', flat ? [] : [['live:' + PROJECT.hero, nameOf(PROJECT.hero) + ', live portrait']].concat(beings.filter(m => m.closeup).map(m => ['face:' + m.id, m.name]))],
+      ['Actors', flat ? [] : [['hero:' + PROJECT.hero, nameOf(PROJECT.hero) + ' with gear'], ...beings.map(m => ['model:' + m.id, m.name])]],
       ...['weapons', 'armor'].map(g => [GROUPS[g], models.filter(m => typeOf(m).group === g).map(m => ['model:' + m.id, m.name])])
     ];
     const fillIn = () => {
@@ -670,7 +675,7 @@ export function createUiView(root, onHash) {
       active = true;
       if (!screen || which && which !== screen.id) open(which ?? 'hud'); else { draw(); onHash(screen.id); }
       if (first) {
-        if (!backdrop) try { backdrop = createBackdrop($('back'), models); } catch (e) { console.error(e); }
+        if (!backdrop && !PROJECT.hide.includes('model')) try { backdrop = createBackdrop($('back'), models); } catch (e) { console.error(e); }
         fit();
         requestAnimationFrame(frame);
       }

@@ -1,9 +1,12 @@
 // The engine without a game: editors with demo content. Also the smallest example of building a game on it
 import { start, extend, createElement, VERSION } from '../engine.js';
+import { bugs, screens2d } from './bugs.js';
 
 const E = (type, name, a, x, y, w, h, more) => createElement(type, { name, a, x, y, w, h, ...more });
 const K = (cam, target, fov = 40) => ({ cam, target, fov });
 extend({
+  views: [{ id: 'bugs', name: '2D demo', icon: 'pad', root: 'bugs', load: () => import('./bugs.js').then(m => m.createBugsView) }],
+  sprites: bugs,
   project: { hero: 'sheep', extras: ['crate-rare', 'knot'] },
   worlds: [{ id: 'demo', name: 'Demo world', seed: '1204', rules: { terrain: { size: 56 }, biomes: { mix: { meadow: 60, forest: 35, cliffs: 12 } } } }],
   screens: () => [{
@@ -16,7 +19,7 @@ extend({
       E('slot', 'Roll', 'cb', -17, -14, 30, 30, { icon: 'icon:roll', cd: 'cd2', key: '2' }),
       E('slot', 'Spell', 'cb', 17, -14, 30, 30, { icon: 'icon:fire', cd: 'cd3', key: '3' })
     ].map((e, i) => ({ id: 'demo-' + i, ...e }))
-  }],
+  }, ...screens2d()],
   cutscenes: [{
     id: 'demo', kind: 'cutscene', name: 'Sheep and crate', place: 'world:demo',
     actors: [

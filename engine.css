@@ -6,4 +6,5 @@
 @import "ui/icons.css";
 @import "world/world.css";
 @import "cutscenes/cutscenes.css";
+@import "2d/view.css";
 @import "lib/views.css";
