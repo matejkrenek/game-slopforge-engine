@@ -15,12 +15,16 @@ import { addSounds } from './sound/sounds.js';
 import { ENEMY, STEPS } from './sound/pairing.js';
 import { SONGS, SITUATIONS } from './sound/music.js';
 import { BASE, ENEMIES, addWorlds } from './world/rules.js';
+import { SPRITES } from './2d/sprites.js';
+import { EFFECTS } from './2d/particles.js';
 import { PROJECT } from './project.js';
 
 export function extend(game) {
   Object.assign(PROJECT, game.project);                     // main character, see project.js
   models.unshift(...(game.firstModels ?? []).map(complete));   // models listed before those of the engine
   models.push(...(game.models ?? []).map(complete));        // models and items, format in README.md
+  SPRITES.push(...(game.sprites ?? []));                    // 2D games: sprites and particle effects, format in README.md. An effect with the id of a default one replaces it
+  for (const e of game.effects ?? []) { const i = EFFECTS.findIndex(x => x.id === e.id); if (i < 0) EFFECTS.push(e); else EFFECTS[i] = e; }
   VIEWS.push(...(game.views ?? []));                        // the game's own views in the bar: { id, name, icon, root, load }
   cutscenes.unshift(...(game.cutscenes ?? []));             // default cutscenes
   Object.assign(SETS, game.sets);                           // gear sets and their material when hit

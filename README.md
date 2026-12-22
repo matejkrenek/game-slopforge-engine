@@ -1,6 +1,6 @@
 # Slopforge Engine
 
-A browser engine for 3D pixel art games, with its editors: models and animations, sounds and music, UI, worlds and cutscenes. Plain ES modules on Three.js, no build step.
+A browser engine for 3D and 2D pixel art games, with its editors: models and animations, sprites and particle effects, sounds and music, UI, worlds and cutscenes. Plain ES modules, 3D on Three.js, 2D on its own WebGL2 renderer, no build step.
 
 The engine stands on its own. It knows nothing about any particular game, games are separate repositories built on top of it (the first one is `game-goblinwave-slop`).
 
@@ -24,7 +24,8 @@ Raise `version` in `package.json` on every change of the public interface and sa
 ## Folders
 - `lib/`: `kit` building blocks, `shapes` shared shapes, `forge` armor tools, `bake` joins gear parts into one mesh, `types` model types and slots, `item` item preview, `gear` who wears what, `ik` second hand on two-handed weapons, `viewer` 3D canvas, `fx` particles, trails and dust, `pixel` the pixel art look, `impact` hits, `editor` animation editor, `timeline`, `library` list with folders, `clip` custom animations, `store` saving, `views` the bar of views, `app` the Models view
 - `models/`, `sound/`, `world/`, `cutscenes/`, `ui/`: one view each, plus what games use from it
-- `demo/`: demo content of the standalone engine
+- `2d/`: everything for 2D games, see below
+- `demo/`: demo content of the standalone engine, `bugs.js` is a small 2D game
 
 Look of the models: `lib/pixel.js` converts the materials of every model by itself (banded shading, texels, outlines, low resolution). Details below about 0.03 units disappear.
 Look of the editors: a dark workspace like Premiere or Cinema 4D. Blue is time, darker blue is selection, red, green and blue are the X, Y and Z axes.
@@ -60,6 +61,40 @@ Instead of `build` and `anims`:
 
 ### Hits
 `lib/impact.js` presses the shape of a weapon or spell into any model and leaves a mark. Materials are recognized (`MATERIALS`, `HOWS`). An item can say how it hits: `hit: { move: 'swing' | 'thrust' | 'shot', spell: 'fire' | 'lightning' | 'rock' }`. From code: `viewer.impact.strike({ item | spell, point, normal, mesh, power })`. The impact fires the window event `impact`. The work is split over frames while the weapon flies, add nothing heavy to the moment of impact.
+
+## 2D games
+Smallest example: `demo/bugs.js`. Sound, music, UI, saved edits and the editors are the same as in 3D. A 2D game hides the views it does not use: `extend({ project: { hide: ['model', 'world', 'cutscenes'] } })`.
+
+```js
+const ships = createPool(), grid = createGrid(64);
+const stage = createStage2d(element, {
+  actions: { fire: ['Mouse0', 'Space', 'Pad7'] }, bloom: 0.5,
+  update(dt, s) { /* fixed step of 1/60 s */ },
+  draw(g, alpha, s) { g.layer('ships'); for (const e of ships) g.object(e, alpha); g.layer('light'); s.particles.draw(g); }
+});
+stage.track(ships);
+stage.camera.follow(player, { smooth: 6, lead: 0.3 });
+stage.start('hud');
+```
+- **Units**: game pixels, the view is 360 high like the UI and as wide as the window. y goes down, angle 0 points right, angles are in radians and grow clockwise. Options of the stage are described in `2d/stage.js`
+- **Stage** has `gfx, camera, input, loop, ui, particles, sfx, uiSounds, music, data`. `show(screen)` opens a UI screen, the game runs only on the screens in `live` (`['hud']`), the others pause it. `tune(situation)` plays music, `start` and `stop` belong in `show` and `hide` of the view. `loop.speed` is slow motion, `loop.freeze(0.05)` holds a strong hit
+- **Drawing** (`2d/graphics.js`): `g.layer(id, { parallax, screen, z })` says where the following things go, layers lie in the order of their first use. Then `g.sprite(id, x, y, { rot, scale, frame, t, alpha, tint, flash, add, flip })`, `rect`, `line`, `disc`, `ring`, `glow`, `text`. `add: 1` is light. `g.object(e, alpha)` draws an object with `sprite` between its last two steps. Things outside the view are skipped by `g.object` and particles, elsewhere ask `camera.sees(x, y, r)`. Everything in one layer is one draw call, so thousands of things are fine
+- **Objects** (`2d/pool.js`): `pool.add({ x, y, r, sprite, ... })`, `pool.remove(e)` is safe inside a loop. `place(e, x, y)` moves without a trail. A lone object like the player sets `px, py, prot` itself at the start of a step
+- **Collisions** (`2d/grid.js`): every step `grid.clear()` and `grid.add(e)`, then `near` (circle), `nearest`, `pairs`, `ray` (laser, fast shots). `collide(a, b, bounce)` pushes two circles apart. The grid remembers positions from `add`, so add again after large moves
+- **Maps**: `createChunks` makes a world of any size in squares from a seed, `createTilemap` is a map of tiles with walls (`map.move(body, dt)`), `createBackdrop2d(layers, seed)` scattered things and clouds with parallax, draw it first
+- **Controls** (`2d/input.js`): `input.move` (keys, left stick, finger on the left half), `input.aim` (right stick, finger on the right, null = aim at `input.pointer`), `input.down(action)`, `input.hit(action)`, `input.wheel`
+- **Sound** (`sound/effects.js`): `sfx.play(id, { x, y, vol, rate })` by position, `sfx.loop(id, ...)` with `set` and `stop` for engines and lasers. Loops end when the game is paused, start them again if `stage.loop` runs
+
+### Sprites
+`extend({ sprites: [...] })`. One of:
+- `{ id, name, colors: { a: '#rrggbb' }, rows: ['.aa.', ...] }` or `frames: [rows, rows]` with `fps`; characters without a colour are empty
+- `{ id, name, w, h, frames: 4, draw(ctx, w, h, frame) {} }` drawn by code on a 2D canvas
+- `{ id, name, src, w, h, first, frames }` a sheet of equally large pictures
+
+Common: `turns: 32` prepares turned pictures, so that pixels and the outline stay whole at any angle (without it the picture is turned by the graphics card), `outline: true` or a colour, `once: true` stops on the last frame, `points: { muzzle: [x, y] }` places measured from the middle (`pointOf(id, 'muzzle', x, y, rot)`), `soft: true` keeps half transparent pixels. Sprites work as images in the UI too: `icon: 'model:<sprite id>'`.
+
+### Particle effects
+`extend({ effects: [{ id, name, parts: [...] }] })`, values of a part are described at `PART` in `2d/particles.js`, where the default effects are too (`explosion`, `sparks`, `smoke`, `trail`, `shockwave`, `debris`). `particles.play(id, x, y, { angle, vx, vy, scale, tint })` once, `particles.stream(id, x, y, dt, ...)` every step while it lasts, `particles.say(text, x, y, { color })` flying numbers, drawn by `particles.drawText(g)`.
 
 ## Sounds
 Everything is computed in code. `synth.js` is the synthesizer (layers, effects, WAV; also runs in Node), `sounds.js` default sounds by folder, `player.js` and `mixer.js` playback, `parts.js` building parts.
