@@ -6,7 +6,7 @@ import { openStore } from '../lib/store.js';
 
 // reach = where a sound fades out, side = distance at which it is fully on one side, gap = the same sound at most once per this many seconds
 export function createEffects({ reach = 600, side = 400, gap = 0.035 } = {}) {
-  let own = new Map(), ex = 0, ey = 0;
+  let own = new Map(), ex = 0, ey = 0, loud = 1, muted = false;
   const last = new Map(), base = new Map(sounds.map(s => [s.id, s])), mixer = createMixer(id => own.get(id) ?? base.get(id));
   openStore(list => { own = new Map(list.map(s => [s.id, s])); }, () => {}, 'sounds', c => typeof c?.name === 'string' && Array.isArray(c.layers) && c.layers.length > 0);
   // Without x the sound has no place
@@ -27,7 +27,8 @@ export function createEffects({ reach = 600, side = 400, gap = 0.035 } = {}) {
     },
     // A lasting sound: const l = sfx.loop('engine', { x, y, vol }); l.set({ x, y, vol, rate }) as it changes; l.stop()
     loop(id, o = {}) { let all = { vol: 1, ...o }; const l = mixer.loop(id, heard(all)); return { set(next) { all = { ...all, ...next }; l.set(heard(all)); }, stop: l.stop }; },
-    volume: v => mixer.volume(v),
+    volume(v) { loud = v; if (!muted) mixer.volume(v); },
+    mute(on) { muted = on; mixer.volume(on ? 0 : loud); },   // a pause: lasting sounds go on silently
     stop() { mixer.stopLoops(); mixer.stop(); }
   };
 }

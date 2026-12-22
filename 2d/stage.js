@@ -171,7 +171,7 @@ export function createStage2d(host, options) {
       ui.show(id);
       input.clear();
       loop.paused = !isLive();
-      if (loop.paused) sfx.stop();
+      sfx.mute(loop.paused);
       paper.style.cursor = isLive() ? cursor : 'default';
       options.onScreen?.(id, stage);
     },

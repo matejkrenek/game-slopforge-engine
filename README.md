@@ -83,7 +83,7 @@ stage.start('hud');
 - **Collisions** (`2d/grid.js`): every step `grid.clear()` and `grid.add(e)`, then `near` (circle), `nearest`, `pairs`, `ray` (laser, fast shots). `collide(a, b, bounce)` pushes two circles apart. The grid remembers positions from `add`, so add again after large moves
 - **Maps**: `createChunks` makes a world of any size in squares from a seed, `createTilemap` is a map of tiles with walls (`map.move(body, dt)`), `createBackdrop2d(layers, seed)` scattered things and clouds with parallax, draw it first
 - **Controls** (`2d/input.js`): `input.move` (keys, left stick, finger on the left half), `input.aim` (right stick, finger on the right, null = aim at `input.pointer`), `input.down(action)`, `input.hit(action)`, `input.wheel`
-- **Sound** (`sound/effects.js`): `sfx.play(id, { x, y, vol, rate })` by position, `sfx.loop(id, ...)` with `set` and `stop` for engines and lasers. Loops end when the game is paused, start them again if `stage.loop` runs
+- **Sound** (`sound/effects.js`): `sfx.play(id, { x, y, vol, rate })` by position, `sfx.loop(id, ...)` with `set` and `stop` for engines and lasers. Loops are silent while the game is paused and end with `stage.stop()`
 
 ### Sprites
 `extend({ sprites: [...] })`. One of:
