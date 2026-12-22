@@ -3,6 +3,7 @@ import { ELEMENTS } from './elements.js';
 import { CONDITIONS } from './data.js';
 import { createDress } from './dressing.js';
 import { canvasOf, HAND } from './pixels.js';
+import { PROJECT } from '../project.js';
 
 export const HEIGHT = 360;   // screen height in game pixels. A larger number = a smaller UI
 const AX = { l: 0, c: 0.5, r: 1 }, AY = { t: 0, c: 0.5, b: 1 };
@@ -18,13 +19,14 @@ export const inside = (b, [x, y]) => x >= b.x && y >= b.y && x < b.x + b.w && y 
 const back = t => 1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2;
 export const ENTER = { '': 'None', pop: 'Pops up', fade: 'Fades in', up: 'Slides in from below', down: 'Slides in from above', left: 'Slides in from the left', right: 'Slides in from the right' };
 export const IDLE = { '': 'None', pulse: 'Blinks', float: 'Floats' };
-// An element with its own controls has at (what is under the pointer), press and step (arrows, false = leave the element) in ELEMENTS
+// An element with its own controls has at (what is under the pointer), press and step (arrows, false = leave the element) in ELEMENTS.
+// With drag(el, box, host, point) it also follows the pointer until it is released, for example a slider
 const own = el => ELEMENTS[el.type];
 const clicks = el => !own(el).at && !!(el.action || el.cd || el.type === 'button');
 const picks = el => !!own(el).step || el.type === 'choice' || el.type === 'button' && el.look !== 'hint';   // this can be reached with arrows
 
 export function createUI(host) {
-  let paper = null, screen = null, time = 0, since = 0, pointer = null, pressed = null, focus = null, inKey, W = 640, H = HEIGHT, memory = new Map();
+  let paper = null, screen = null, time = 0, since = 0, pointer = null, pressed = null, focus = null, held = null, inKey, W = 640, H = HEIGHT, memory = new Map();
   const mem = id => memory.get(id) ?? memory.set(id, {}).get(id);
   const visible = el => !el.hide && (CONDITIONS[el.show ?? '']?.[1](host.data) ?? true);
   const layers = () => {
@@ -56,11 +58,11 @@ export function createUI(host) {
   }
   const ui = {
     get screen() { return screen; }, get time() { return since; }, live: true,
-    show(id) { screen = id; since = 0; pressed = null; focus = (host.screens.find(s => s.id === id)?.els ?? []).find(el => (el.type === 'button' || own(el).step) && picks(el) && visible(el))?.id ?? null; dress.cancel(); for (const el of host.screens.find(s => s.id === id)?.els ?? []) memory.delete(el.id); if (ui.live) host.onSound?.('open', id); },
+    show(id) { screen = id; since = 0; pressed = held = null; focus = (host.screens.find(s => s.id === id)?.els ?? []).find(el => (el.type === 'button' || own(el).step) && picks(el) && visible(el))?.id ?? null; dress.cancel(); for (const el of host.screens.find(s => s.id === id)?.els ?? []) memory.delete(el.id); if (ui.live) host.onSound?.('open', id); },
     replay() { since = 0; },
-    move(p) { const was = pointer && hit(pointer), now = p && hit(p); pointer = p; const deep = inner(p), key = deep?.to.key; if (key && key !== inKey && !dress.dragging) host.onSound?.('hover', deep.el); inKey = key; if (deep) focus = deep.el.id; if (now && picks(now)) focus = now.id; if (now && now !== was && !dress.dragging) host.onSound?.('hover', now); if (dress.dragging) { dress.move(spots(), p); return true; } return !!(p && (hit(p) || deep || dress.hover(spots(), p))); },
-    down(p) { pointer = p; pressed = hit(p); const deep = inner(p); if (deep) { own(deep.el).press(deep.el, deep.b, host, deep.to); focus = deep.el.id; host.onSound?.('press', deep.el); return true; } return !!pressed || dress.down(spots(), p); },
-    up(p) { pointer = p; dress.up(spots(), p); const el = pressed; pressed = null; if (el && p && hit(p) === el) host.onUse?.(el); },
+    move(p) { if (held && p) { pointer = p; own(held.el).drag(held.el, held.b, host, p); return true; } const was = pointer && hit(pointer), now = p && hit(p); pointer = p; const deep = inner(p), key = deep?.to.key; if (key && key !== inKey && !dress.dragging) host.onSound?.('hover', deep.el); inKey = key; if (deep) focus = deep.el.id; if (now && picks(now)) focus = now.id; if (now && now !== was && !dress.dragging) host.onSound?.('hover', now); if (dress.dragging) { dress.move(spots(), p); return true; } return !!(p && (hit(p) || deep || dress.hover(spots(), p))); },
+    down(p) { pointer = p; pressed = hit(p); const deep = inner(p); if (deep) { own(deep.el).press(deep.el, deep.b, host, deep.to); focus = deep.el.id; host.onSound?.('press', deep.el); if (own(deep.el).drag) held = deep; return true; } return !!pressed || dress.down(spots(), p); },
+    up(p) { pointer = p; if (held) { held = null; return; } dress.up(spots(), p); const el = pressed; pressed = null; if (el && p && hit(p) === el) host.onUse?.(el); },
     key(k) {
       const way = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[k];
       if (way) return step(...way);
@@ -71,13 +73,16 @@ export function createUI(host) {
       return !!el;
     },
     // skip(el) = do not draw the element; in the editor (live = false) everything is drawn and nothing moves
-    // The whole UI is made on a 1:1 canvas in game pixels and enlarged into g at once, so all pixels are equally large
+    // The whole UI is made on a 1:1 canvas in game pixels and enlarged into g at once, so all pixels are equally large.
+    // In the smooth look the canvas has as many pixels as `out` and is only scaled, elements still measure in game pixels
     draw(out, w, h, dt, skip) {
       W = w; H = h; time += dt; since += dt;
-      if (paper?.width !== W || paper.height !== H) paper = canvasOf(W, H);
+      const smooth = PROJECT.ui === 'smooth', k = smooth ? out.getTransform().a : 1, pw = Math.round(W * k), ph = Math.round(H * k);
+      if (paper?.width !== pw || paper.height !== ph) paper = canvasOf(pw, ph);
       const g = paper.getContext('2d');
+      g.setTransform(k, 0, 0, k, 0, 0);
       g.clearRect(0, 0, W, H);
-      g.imageSmoothingEnabled = false;
+      g.imageSmoothingEnabled = smooth;
       const over = ui.live && pointer && hit(pointer), item = ui.live && !dress.dragging ? dress.peek(spots(), pointer) : null;
       for (const [s, top] of layers()) {
         s.els.forEach((el, i) => {
@@ -101,7 +106,7 @@ export function createUI(host) {
         });
       }
       dress.draw(g, spots());
-      if (ui.live && pointer && host.cursor) g.drawImage(HAND, Math.round(pointer[0]) - 1, Math.round(pointer[1]) - 1);
+      if (ui.live && pointer && host.cursor && !smooth) g.drawImage(HAND, Math.round(pointer[0]) - 1, Math.round(pointer[1]) - 1);
       out.imageSmoothingEnabled = false;
       out.drawImage(paper, 0, 0, W, H);
     }

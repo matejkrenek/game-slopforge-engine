@@ -30,7 +30,7 @@ export { default as cutscenes } from './cutscenes/demo.js';
 export { createUI, HEIGHT } from './ui/runtime.js';
 export { ELEMENTS, PROPS, create as createElement } from './ui/elements.js';
 export { SCREENS, VERSION } from './ui/screens.js';
-export { COMMANDS, sampleData, useSlot } from './ui/data.js';
+export { COMMANDS, fill, ratio, sampleData, useSlot } from './ui/data.js';
 export { createUiSounds } from './ui/sounds.js';
 export { createHero, createPortrait } from './ui/hero.js';
 export { WEAR } from './ui/dressing.js';

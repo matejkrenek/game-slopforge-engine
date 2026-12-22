@@ -74,7 +74,7 @@ export function createUiView(root, onHash) {
   const ui = createUI(host), sfx = createUiSounds(() => { if (active && tab === 'sound' && !timer) drawProps(); });
   host.onSound = sfx.on;
   host.onWear = sfx.wear;
-  host.sound = { play: sfx.play, stop: sfx.stop, prepare: sfx.prepareIds };
+  host.sound = { play: sfx.play, stop: sfx.stop, prepare: sfx.prepareIds, volume: sfx.volume };
   ui.live = false;
   const base = id => SCREENS.find(s => s.id === id), own = id => saved.find(d => d.id === id && d.els && (!base(id) || (d.v ?? 1) >= VERSION));
   openArt();
@@ -228,8 +228,8 @@ export function createUiView(root, onHash) {
     const pad = testing ? 0 : 14, most = Math.min((w - pad * 2) / W(), (h - pad * 2) / H) * dpr, whole = Math.floor(most);
     scale = (whole >= 1 && most - whole < 0.3 || whole >= 3 ? whole : most) / dpr;
     ox = Math.round((w - W() * scale) / 2); oy = Math.round((h - H * scale) / 2);
-    Object.assign($('board').style, { left: ox + 'px', top: oy + 'px', width: W() * scale + 'px', height: H * scale + 'px', background: ground === 'game' ? '#6d7378' : ground });
-    sharp = Math.max(1, Math.min(6, Math.ceil(scale * dpr - 0.01)));   // whole multiples, so pixels are equal
+    Object.assign($('board').style, { left: ox + 'px', top: oy + 'px', width: W() * scale + 'px', height: H * scale + 'px', background: ground === 'game' ? PROJECT.ground : ground });
+    sharp = PROJECT.ui === 'smooth' ? scale * dpr : Math.max(1, Math.min(6, Math.ceil(scale * dpr - 0.01)));   // whole multiples, so pixels are equal
     $('ui').width = W() * sharp; $('ui').height = H * sharp;
     for (const c of [$('ui'), $('back')]) c.style.imageRendering = Math.abs(scale * dpr - Math.round(scale * dpr)) < 0.01 ? 'pixelated' : 'auto';
     over.width = Math.round(w * dpr); over.height = Math.round(h * dpr);
@@ -275,7 +275,7 @@ export function createUiView(root, onHash) {
   });
   over.addEventListener('pointermove', e => {
     const p = toBoard(e);
-    if (testing) { host.cursor = e.pointerType !== 'touch'; over.style.cursor = 'none'; ui.move(p); return; }
+    if (testing) { host.cursor = e.pointerType !== 'touch'; over.style.cursor = PROJECT.ui === 'smooth' ? 'default' : 'none'; ui.move(p); return; }
     if (!drag) {
       const h = handleAt(e);
       hover = h < 0 ? under(p) : null;
