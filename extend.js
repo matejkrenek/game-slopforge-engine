@@ -11,7 +11,7 @@ import cutscenes from './cutscenes/demo.js';
 import { SETS } from './lib/types.js';
 import { SETS as SET_MATERIALS } from './lib/impact.js';
 import { SKINS, setSkin } from './ui/pixels.js';
-import { addSounds } from './sound/sounds.js';
+import { addSounds, clearSounds, sounds } from './sound/sounds.js';
 import { ENEMY, STEPS } from './sound/pairing.js';
 import { SONGS, SITUATIONS } from './sound/music.js';
 import { BASE, ENEMIES, addWorlds } from './world/rules.js';
@@ -21,6 +21,11 @@ import { PROJECT } from './project.js';
 
 export function extend(game) {
   Object.assign(PROJECT, game.project);                     // main character, see project.js
+  if (game.project?.empty) {
+    EFFECTS.length = 0;
+    clearSounds();
+    for (const list of Object.values(COMMON)) for (const row of Object.values(list)) if (!sounds.some(s => s.id === row[1])) row[1] = '';
+  }
   models.unshift(...(game.firstModels ?? []).map(complete));   // models listed before those of the engine
   models.push(...(game.models ?? []).map(complete));        // models and items, format in README.md
   SPRITES.push(...(game.sprites ?? []));                    // 2D games: sprites and particle effects, format in README.md. An effect with the id of a default one replaces it

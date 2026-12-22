@@ -83,6 +83,7 @@ export function createUiView(root, onHash) {
   function collect() {
     host.theme = saved.find(d => d.id === 'theme') ?? { skin: SKIN };
     host.screens = [...SCREENS.map(s => own(s.id) ?? s), ...saved.filter(d => d.els && !base(d.id)).sort((a, b) => a.id < b.id ? -1 : 1)].map(s => s.id === screen?.id ? screen : s);
+    if (screen && !host.screens.length) host.screens = [screen];   // a project without screens starts with an empty one
   }
   function refresh() {
     const fromDb = screen && (own(screen.id) ?? base(screen.id));
@@ -125,7 +126,7 @@ export function createUiView(root, onHash) {
   }
   function open(id) {
     flush();
-    screen = structuredClone(plain(own(id) ?? base(id) ?? SCREENS[0]));
+    screen = structuredClone(plain(own(id) ?? base(id) ?? SCREENS[0] ?? saved.find(d => d.els) ?? { id: 'hud', name: 'Screen 1', els: [] }));
     picked.clear(); undo = []; redo = []; sure = false;
     collect();
     ui.show(screen.id);

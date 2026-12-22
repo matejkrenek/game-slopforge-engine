@@ -63,7 +63,7 @@ Instead of `build` and `anims`:
 `lib/impact.js` presses the shape of a weapon or spell into any model and leaves a mark. Materials are recognized (`MATERIALS`, `HOWS`). An item can say how it hits: `hit: { move: 'swing' | 'thrust' | 'shot', spell: 'fire' | 'lightning' | 'rock' }`. From code: `viewer.impact.strike({ item | spell, point, normal, mesh, power })`. The impact fires the window event `impact`. The work is split over frames while the weapon flies, add nothing heavy to the moment of impact.
 
 ## 2D games
-Smallest example: `demo/bugs.js`. Sound, music, UI, saved edits and the editors are the same as in 3D. A 2D game hides the views it does not use: `extend({ project: { hide: ['model', 'world', 'cutscenes'] } })`.
+Smallest example: `demo/bugs.js`. Sound, music, UI, saved edits and the editors are the same as in 3D. A 2D game hides the views it does not use: `extend({ project: { hide: ['model', 'world', 'cutscenes'] } })`. With `empty: true` it also starts without the engine's own sounds and particle effects.
 
 ```js
 const ships = createPool(), grid = createGrid(64);

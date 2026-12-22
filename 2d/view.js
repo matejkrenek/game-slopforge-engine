@@ -66,12 +66,12 @@ export function createSpritesView(root, onHash) {
   function list() {
     for (const t of ['sprites', 'effects']) $('tab-' + t).setAttribute('aria-pressed', t === tab);
     $('list').replaceChildren(...all().map(s => row(s.name ?? s.id, s.id === cur?.id, () => open(s.id))));
-    $('add').replaceChildren(...[['New', () => add(false)], ['Copy', () => add(true)]].map(([t, fn]) => { const b = button('', fn); b.append(icon(t === 'New' ? 'plus' : 'copy'), t); return b; }));
+    $('add').replaceChildren(...[['New', () => add(false)], ['Copy', () => add(true)]].map(([t, fn]) => { const b = button('', fn); b.append(icon(t === 'New' ? 'plus' : 'copy'), t); b.disabled = t === 'Copy' && !cur; return b; }));
   }
   function tools() {
     const sprites = tab === 'sprites', mk = (name, on, click, title = name) => { const b = button(name, click, { title }); b.setAttribute('aria-pressed', on); return b; };
     $('board').hidden = $('colors').hidden = $('strip').hidden = $('show').hidden = !sprites;
-    $('stage').hidden = sprites;
+    $('stage').hidden = sprites || !cur;
     $('tools').replaceChildren(...(sprites ? [...TOOLS.map(([id, name, key]) => mk(name, id === tool, () => { tool = id; tools(); }, `${name} (${key})`)), mk('Mirror', mirror, () => { mirror = !mirror; tools(); }, 'Draws on both halves, top and bottom')]
       : [mk('Burst', !steady, () => { steady = false; wait = 0; tools(); }), mk('Lasting', steady, () => { steady = true; tools(); })]), button('Undo', back, { title: 'Undo (Ctrl+Z)' }));
   }
@@ -173,7 +173,8 @@ export function createSpritesView(root, onHash) {
   }
   const state = () => { const s = $('foot').querySelector('span'); if (!s) return; s.textContent = artStatus(); s.previousSibling.disabled = !!base(cur.id) && !timer && source(cur.id) === base(cur.id); };
   function panel() {
-    if (!cur) return $('props').replaceChildren();
+    $('name').disabled = !cur;
+    if (!cur) { $('name').value = ''; $('props').replaceChildren(); return $('foot').replaceChildren(); }
     if (document.activeElement !== $('name')) $('name').value = cur.name ?? cur.id;
     $('foot').replaceChildren(button(base(cur.id) ? 'Restore original' : 'Delete', reset), el('span'));
     state();
@@ -202,7 +203,7 @@ export function createSpritesView(root, onHash) {
   // --- Live pictures: the sprite turning and moving, the effect playing
   function tick(now) {
     raf = requestAnimationFrame(tick);
-    const dt = Math.min(0.05, (now - last) / 1000 || 0);
+    const dt = Math.max(0, Math.min(0.05, (now - last) / 1000 || 0));
     last = now; clock += dt;
     if (!cur) return;
     if (tab === 'sprites') {

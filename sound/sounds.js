@@ -83,6 +83,14 @@ export const places = {};
 export function addSounds(folders) {
   for (const [name, list] of Object.entries(folders)) { FOLDERS[name] = list; places[name] = list.map(x => x.id); sounds.push(...list); }
 }
+// Leaves only what the interface itself needs, for projects that start from nothing
+const BASIC = ['hover', 'open-window', 'close-window', 'click', 'confirm', 'back', 'error'];
+export function clearSounds() {
+  const kept = FOLDERS.Interface.filter(x => BASIC.includes(x.id));
+  for (const name of Object.keys(FOLDERS)) { delete FOLDERS[name]; delete places[name]; }
+  sounds.length = 0;
+  addSounds({ Interface: kept });
+}
 for (const [name, list] of Object.entries(FOLDERS)) places[name] = list.map(x => x.id);
 
 // New layers offered in the editor
