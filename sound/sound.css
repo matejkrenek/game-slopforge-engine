@@ -1,0 +1,67 @@
+#sound{position:fixed;inset:0;z-index:4;display:grid;gap:3px;grid-template:minmax(0,1fr)/230px minmax(0,1fr) 280px;background:var(--gap);--gutter:150px}
+#sound .lib,#sound .side{display:flex;flex-direction:column;min-height:0;background:var(--panel)}
+.stories{flex:1;overflow-y:auto;padding:6px}
+.stories input{width:100%;height:30px;padding:0 8px;border:1px solid var(--time);border-radius:4px;background:var(--field);outline:0}
+.foot{display:flex;flex:none;gap:2px;padding:5px 6px;background:var(--head)}
+.foot button{padding:0 8px;color:var(--time)}
+.waves{position:relative;display:flex;flex-direction:column;min-height:0;background:var(--panel)}
+.waves canvas{display:block;width:100%;height:100%}
+.line{display:flex;flex:none;height:28px;background:#1b1b1b}
+.line canvas{flex:1;width:0}
+.line.big{flex:3 1 0;border-top:1px solid var(--gap)}
+.line.mid{flex:2 1 0;border-top:3px solid var(--gap)}
+.gutter{flex:none;display:flex;align-items:center;width:var(--gutter);padding:0 12px;background:var(--panel);color:var(--dim)}
+#z-loop[aria-pressed=true]{background:var(--pick);color:#fff}
+#z-name{flex:0 1 200px!important}
+#z-state{color:var(--dim);font-size:13px}
+.danger{color:#ff9a9a}
+#sound .clip button{width:auto!important;padding:0 10px!important}
+#z-tracks{flex:0 1 auto;max-height:38%;overflow-y:auto;scrollbar-width:none}
+.track{display:flex;height:42px;border-top:1px solid var(--gap)}
+.track .gutter{gap:2px;padding:0 4px;color:var(--ink)}
+.track .name{flex:1;justify-content:flex-start;padding:0 8px;overflow:hidden}
+.track .name span{overflow:hidden;text-overflow:ellipsis}
+.track .mute{width:28px;padding:0;color:var(--dim);font-size:13px}
+.track .mute[aria-pressed=true]{background:#8a3b3b;color:#fff}
+.track.on .gutter{background:var(--pick)}
+.track.on .name{color:#fff;font-weight:600}
+.track.on .mute{color:#fff}
+.lane{flex:1;position:relative;overflow:hidden;background:#1b1b1b}
+.block{position:absolute;top:3px;bottom:3px;min-width:8px;border-radius:4px;background:#3f4b59;overflow:hidden;cursor:grab;touch-action:none}
+.track.on .block{background:var(--pick)}
+.track.off .block{opacity:.35}
+.block i{position:absolute;inset:0 0 0 auto;width:8px;background:#fff4;cursor:ew-resize}
+#z-head{position:absolute;top:0;bottom:41px;width:2px;margin-left:-1px;background:#fff;pointer-events:none}
+#z-props{flex:1;overflow-y:auto;padding:10px 12px 16px}
+#z-props h2{margin:14px 0 4px}
+#z-props .presets{margin:0}
+#z-props .presets button[aria-pressed=true]{background:var(--pick);color:#fff}
+#z-title{gap:2px}
+#z-title input{flex:1;height:30px;margin-left:-8px;padding:0 8px;border:1px solid transparent;border-radius:4px;background:none;font-weight:600}
+#z-title input:hover,#z-title input:focus{border-color:var(--line);background:var(--field)}
+.check{display:flex;align-items:center;gap:8px;min-height:30px;color:var(--dim);cursor:pointer}
+.check input{width:16px;height:16px;margin:0;accent-color:var(--time)}
+@media(max-width:1000px){#sound{--gutter:110px;grid-template-columns:190px minmax(0,1fr) 240px}}
+@media(max-width:600px){
+  #sound{--gutter:92px;grid-template:minmax(0,1fr) 27% 30%/minmax(0,1fr)}
+  #sound .waves{order:-1}
+  #sound .side{order:-1}
+  #z-tracks{max-height:44%}
+  .line.mid{display:none}
+  .track .mute{min-height:0;height:100%}
+}
+#sound .slider{grid-template-columns:minmax(0,1fr) 76px}
+.stems{flex:1;display:flex;flex-direction:column;min-height:0}
+.stems .line{flex:1 1 0}
+.vol{display:flex;align-items:center;gap:8px;color:var(--dim)}
+.vol input{width:120px}
+#z-music .state{padding:0 12px;color:var(--dim);font-size:13px}
+.stories h3{margin:10px 8px 4px;color:var(--dim);font-size:12px;font-weight:600}
+.stories h3:first-child{margin-top:2px}
+.credit{flex:none;margin:0;padding:8px 12px;background:var(--panel);color:var(--dim);font-size:13px}
+.credit a{color:var(--time)}
+.playhead{position:absolute;top:0;bottom:78px;width:2px;margin-left:-1px;background:#fff;pointer-events:none}
+.levels{flex:1;overflow-y:auto;padding:10px 12px 16px}
+.levels h2{margin:14px 0 4px}
+.levels output{text-align:right;font-variant-numeric:tabular-nums}
+.levels .slider input{grid-column:1/3}

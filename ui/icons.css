@@ -1,0 +1,24 @@
+/* Icon editor over the 3D canvas */
+#icon-editor{grid-area:stage;z-index:2;display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:3px;min-height:0;background:var(--gap)}
+body.sounds:not(.editing) #icon-editor{grid-column:stage/cues}
+.ik-main,.ik-side{display:flex;flex-direction:column;min-height:0;background:var(--panel)}
+.ik-tools{display:flex;flex-wrap:wrap;gap:2px;flex:none;padding:5px 6px;background:var(--head)}
+.ik-tools button[aria-pressed=true]{background:var(--pick);color:#fff}
+.ik-tools button:last-child{margin-left:auto}
+.ik-board{flex:1;min-height:0;display:grid;place-items:center;overflow:hidden;background:#3c3c3c}
+.ik-board canvas{image-rendering:pixelated;touch-action:none}
+.ik-colors{display:flex;flex-wrap:wrap;gap:4px;flex:none;align-content:flex-start;height:72px;overflow-y:auto;padding:6px;background:var(--head)}
+.ik-colors button{width:28px;min-height:28px;height:28px;padding:0}
+.ik-colors button[aria-pressed=true]{outline:2px solid #fff;outline-offset:-2px}
+.ik-colors input,.ik-edge input[type=color]{width:44px;height:28px;padding:2px;border:0;border-radius:4px;background:var(--field);cursor:pointer}
+.ik-shows{display:flex;flex:none;align-items:center;justify-content:center;gap:10px;padding:10px;background:#1a1a1a}
+.ik-shows canvas{image-rendering:pixelated}
+.ik-set{flex:1;overflow-y:auto;padding:8px 12px}
+.ik-field{display:grid;grid-template-columns:84px minmax(0,1fr) auto;align-items:center;gap:8px;padding:3px 0;color:var(--dim)}
+.ik-field b{min-width:42px;text-align:right;font-weight:400;color:var(--ink);font-variant-numeric:tabular-nums}
+.ik-field select{grid-column:2/4}
+.ik-edge{display:flex;align-items:center;gap:8px}
+.ik-edge input[type=checkbox]{width:16px;height:16px;accent-color:var(--time)}
+.ik-foot{display:flex;flex-wrap:wrap;gap:2px;flex:none;align-items:center;padding:5px 6px;background:var(--head)}
+.ik-foot span{color:var(--dim);font-size:13px;padding:0 10px}
+@media(max-width:800px){#icon-editor{grid-template:minmax(0,1fr) 45%/minmax(0,1fr)}.ik-shows{display:none}.ik-colors{height:42px}}

@@ -1,0 +1,12 @@
+{
+  "name": "game-slopforge-engine",
+  "version": "1.0.0",
+  "description": "Slopforge Engine: a browser engine and editors for 3D pixel art games",
+  "private": true,
+  "type": "module",
+  "main": "engine.js",
+  "scripts": {
+    "start": "npx --yes http-server -c-1 -p 8080 .",
+    "files": "node tools/files.mjs"
+  }
+}

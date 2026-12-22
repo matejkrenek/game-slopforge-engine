@@ -1,0 +1,102 @@
+// Game music. A song = a loop of matching tracks that always run together; a situation picks the song and how much each track is heard.
+// In a game: const music = createMusic(); await music.play(); music.set(SITUATIONS.find(s => s.id === 'combat'))
+import { RATE } from './synth.js';
+
+// Songs and situations come from the game: extend({ songs, situations }).
+// Song: { id, dir: address of the folder with recordings, file: start of the file name, name, title, bpm, fresh: always plays from the beginning, stems: [{ id, name, color }] }, track file = dir + file + id + .ogg
+// Situation: { id, name, mix: { song, <track>: 0 to 1.5, tone: treble in Hz, pixel: pixelation 0 to 1 } }
+export const SONGS = [], SITUATIONS = [];
+export const songOf = mix => SONGS.find(s => s.id === mix.song) ?? SONGS[0];
+
+const KEEP = 5;   // how many songs stay in memory
+export function createMusic() {
+  let ctx, out, pixel, tone, ready = null, mix = SITUATIONS[0]?.mix ?? { tone: 18000, pixel: 0 }, volume = 0.8, playing = false, deck = null, turn = 0;
+  const loaded = new Map(), places = new Map();   // song: a promise with recordings; where it stopped playing
+
+  const open = () => ready ??= (async () => {
+    ctx = new AudioContext({ sampleRate: RATE });
+    out = new GainNode(ctx, { gain: volume * 2.4 });
+    tone = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: mix.tone, Q: 0.5 });
+    const limit = new DynamicsCompressorNode(ctx, { threshold: -6, ratio: 12, knee: 6, attack: 0.004, release: 0.2 });
+    tone.connect(out).connect(limit).connect(ctx.destination);
+    let into = tone;
+    try {
+      await ctx.audioWorklet.addModule(new URL('./pixels.js', import.meta.url));
+      into = new AudioWorkletNode(ctx, 'pixels', { outputChannelCount: [2] });
+      pixel = into.parameters.get('amount');
+      pixel.value = mix.pixel;
+      into.connect(tone);
+    } catch (e) { console.error(e); }   // without pixelation it plays on
+    return into;
+  })();
+  // Recordings of a song { track: AudioBuffer }
+  function load(s = songOf(mix)) {
+    const old = loaded.get(s.id);
+    if (old) { loaded.delete(s.id); loaded.set(s.id, old); return old; }
+    const p = (async () => {
+      await open();
+      const all = await Promise.all(s.stems.map(async x => {
+        const r = await fetch(new URL(`${s.file}${x.id}.ogg`, s.dir));
+        if (!r.ok) throw new Error(`${s.file}${x.id}: ${r.status}`);
+        return ctx.decodeAudioData(await r.arrayBuffer());
+      }));
+      return Object.fromEntries(s.stems.map((x, i) => [x.id, all[i]]));
+    })();
+    p.catch(() => { if (loaded.get(s.id) === p) loaded.delete(s.id); });
+    loaded.set(s.id, p);
+    for (const id of [...loaded.keys()].slice(0, -KEEP)) if (id !== deck?.song.id) loaded.delete(id);
+    return p;
+  }
+
+  const at = () => deck ? Math.max(0, deck.offset + ctx.currentTime - deck.started) % deck.length : null;
+  const to = (p, v, when, fade) => { if (p) { p.cancelScheduledValues(0); p.setTargetAtTime(v, when, fade); } };
+  function level(d, when, fade) { for (const s of d.song.stems) to(d.gains[s.id].gain, mix[s.id] ?? 0, when, fade); to(tone.frequency, mix.tone, when, fade); to(pixel, mix.pixel, when, fade); }
+  function drop(d, fade) {
+    if (!d) return;
+    places.set(d.song.id, at());
+    d.bus.gain.setTargetAtTime(0, ctx.currentTime, fade);
+    for (const s of d.sources) s.stop(ctx.currentTime + fade * 6);
+    d.sources[0].onended = () => d.bus.disconnect();
+  }
+  // Starts a song by `mix`; the old one keeps playing and then they cross-fade
+  async function start() {
+    const mine = ++turn;
+    await null;   // set() right after play() can still pick another song
+    if (mine !== turn) return;
+    const s = songOf(mix), buffers = await load(s), into = await open();
+    if (mine !== turn || !playing) return;
+    const old = deck, length = buffers[s.stems[0].id].duration, offset = s.fresh ? 0 : (places.get(s.id) ?? 0) % length;
+    drop(old, 0.25);
+    const bus = new GainNode(ctx, { gain: old ? 0 : 1 }), started = ctx.currentTime + 0.05, gains = {};
+    bus.connect(into);
+    bus.gain.setTargetAtTime(1, started, old ? 0.12 : 0.01);
+    ctx.resume().catch(() => {});
+    const sources = s.stems.map(x => {
+      gains[x.id] = new GainNode(ctx, { gain: mix[x.id] ?? 0 });
+      gains[x.id].connect(bus);
+      const src = new AudioBufferSourceNode(ctx, { buffer: buffers[x.id], loop: true });
+      src.connect(gains[x.id]);
+      src.start(started, offset);
+      return src;
+    });
+    deck = { song: s, bus, gains, sources, started, offset, length };
+    level(deck, ctx.currentTime, old ? 0.12 : 0.01);
+  }
+  return {
+    load, at,
+    // Loads songs ahead so a transition does not wait for a download
+    async prepare(ids) { for (const id of new Set(ids)) { const s = SITUATIONS.find(s => s.id === id); if (s) await load(songOf(s.mix)).catch(e => console.error(e)); } },
+    async play() { if (playing && deck || !SONGS.length) return; playing = true; await start().catch(e => { playing = !!deck; throw e; }); },
+    stop() { turn++; playing = false; drop(deck, 0.01); deck = null; places.clear(); },
+    // now = immediately (dragging a slider), otherwise on the next beat
+    set(next, now = false) {
+      mix = next.mix ?? next;
+      if (!playing) return;
+      if (deck?.song !== songOf(mix)) { start().catch(e => console.error(e)); return; }
+      turn++;   // the song that was being loaded is no longer needed
+      const beat = 60 / deck.song.bpm;
+      level(deck, ctx.currentTime + (now ? 0 : beat - at() % beat), now ? 0.03 : Math.min(0.4, beat / 2));   // a change settles in about a bar
+    },
+    volume(v) { volume = v; if (out) out.gain.setTargetAtTime(v * 2.4, ctx.currentTime, 0.02); }
+  };
+}

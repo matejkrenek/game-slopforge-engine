@@ -1,0 +1,52 @@
+// The only place where a game adds its content to the engine. Call once, before start()
+import models from './models/index.js';
+import { complete } from './lib/types.js';
+import { VIEWS } from './lib/views.js';
+import { ELEMENTS } from './ui/elements.js';
+import { SCREENS } from './ui/screens.js';
+import { VALUES, NUMBERS, ITEMS, TEXTS, CONDITIONS, COMMANDS, SAMPLES } from './ui/data.js';
+import { COMMON, OPEN, HOVER } from './ui/sounds.js';
+import { TRIALS } from './ui/trials.js';
+import cutscenes from './cutscenes/demo.js';
+import { SETS } from './lib/types.js';
+import { SETS as SET_MATERIALS } from './lib/impact.js';
+import { SKINS, setSkin } from './ui/pixels.js';
+import { addSounds } from './sound/sounds.js';
+import { ENEMY, STEPS } from './sound/pairing.js';
+import { SONGS, SITUATIONS } from './sound/music.js';
+import { BASE, ENEMIES, addWorlds } from './world/rules.js';
+import { PROJECT } from './project.js';
+
+export function extend(game) {
+  Object.assign(PROJECT, game.project);                     // main character, see project.js
+  models.unshift(...(game.firstModels ?? []).map(complete));   // models listed before those of the engine
+  models.push(...(game.models ?? []).map(complete));        // models and items, format in README.md
+  VIEWS.push(...(game.views ?? []));                        // the game's own views in the bar: { id, name, icon, root, load }
+  cutscenes.unshift(...(game.cutscenes ?? []));             // default cutscenes
+  Object.assign(SETS, game.sets);                           // gear sets and their material when hit
+  Object.assign(SET_MATERIALS, game.setMaterials);
+  addSounds(game.soundFolders ?? {});                       // sounds by folder, a character's voice has the id <model>-<role>
+  Object.assign(ENEMY, game.cues);                          // sounds for animations and characters' steps
+  Object.assign(STEPS, game.steps);
+  SONGS.push(...(game.songs ?? []));                        // music
+  SITUATIONS.push(...(game.situations ?? []));
+  Object.assign(ENEMIES, game.enemies);                     // who can stand in the camps of a world
+  if (game.enemyMix) BASE.enemies.mix = game.enemyMix;
+  addWorlds(game.worlds ?? []);                             // default worlds
+  Object.assign(SKINS, game.skins);                         // UI skins
+  if (game.skin) setSkin(game.skin);
+  Object.assign(ELEMENTS, game.elements);                   // kinds of UI elements
+  SCREENS.push(...(game.screens?.() ?? []));                // default screens, a function: it may use elements added above
+  Object.assign(VALUES, game.values);                       // gauges, numbers, items and texts from the game data
+  Object.assign(NUMBERS, game.numbers);
+  Object.assign(ITEMS, game.items);
+  Object.assign(TEXTS, game.texts);
+  Object.assign(CONDITIONS, game.conditions);               // when an element is visible
+  Object.assign(COMMANDS, game.commands);                   // button commands
+  if (game.sample) SAMPLES.push(game.sample);               // (data, models) => sample values
+  TRIALS.push(...(game.trials ?? []));                      // trials of elements in the UI editor
+  const { common, open, hover } = game.sounds ?? {};        // UI sounds: groups, screen opening, elements that sound on hover
+  for (const [group, list] of Object.entries(common ?? {})) COMMON[group] = { ...COMMON[group], ...list };
+  Object.assign(OPEN, open);
+  for (const type of hover ?? []) HOVER.add(type);
+}

@@ -1,0 +1,14 @@
+/* View bar: full height on the left, at the bottom on phones */
+:root{--rail:66px}
+body{padding-left:calc(var(--rail) + 3px)}
+#sound,#ui,#world,#cutsceny{left:calc(var(--rail) + 3px)}
+#rail{position:fixed;inset:0 auto 0 0;z-index:4;width:var(--rail);display:flex;flex-direction:column;gap:2px;padding:4px;background:var(--panel);overflow-y:auto}
+#rail button{flex:none;flex-direction:column;gap:5px;min-height:56px;padding:4px 0;font-size:12px;font-weight:500;color:var(--dim)}
+#rail svg{width:20px;height:20px}
+#rail button[aria-pressed=true]{background:var(--pick);color:#fff}
+@media(max-width:600px){
+  body{padding:0 0 59px}
+  #rail{inset:auto 0 0;width:auto;height:56px;flex-direction:row}
+  #rail button{flex:1 0 50px;min-height:48px;gap:3px}
+  #sound,#ui,#world,#cutsceny{left:0;bottom:59px}
+}

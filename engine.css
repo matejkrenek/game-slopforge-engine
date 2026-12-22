@@ -1,0 +1,9 @@
+/* All engine styles, a project links only this file */
+@import "style.css";
+@import "sound/sound.css";
+@import "sound/panel.css";
+@import "ui/ui.css";
+@import "ui/icons.css";
+@import "world/world.css";
+@import "cutscenes/cutscenes.css";
+@import "lib/views.css";

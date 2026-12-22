@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Slopforge Engine</title>
+<meta name="claude:search" content="Slopforge Engine is a standalone 3D engine for browser games with its own editors: models with pixel art shading, animations, sounds and music, game UI, generated worlds and cutscenes. Games are built on top of it through one interface.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Jersey+10&family=Jersey+15&display=swap">
+<link rel="stylesheet" href="engine.css">
+<script type="importmap">
+{"imports":{
+"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js",
+"three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+}}
+</script>
+</head>
+<body>
+<script type="module">
+import('./demo/project.js').catch(e => { console.error(e); document.body.append('Failed to load: ' + e.message); });
+</script>
+</body>
+</html>
