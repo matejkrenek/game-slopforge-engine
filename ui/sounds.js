@@ -44,6 +44,7 @@ export function createUiSounds(onChange = () => {}) {
     mute(on) { muted = on; if (on) mixer.stop(); },
     set(key, id) { map = { ...map, [key]: id }; store.save({ id: 'ui', kind: 'ui', map }); },
     play: (key, vol) => play(common(key), vol),   // key from COMMON
+    volume: v => mixer.volume(v),   // 0 to 1, all UI sounds
     preview: id => { mixer.stop(); if (id) mixer.click(id); },
     stop: () => { seen = null; mixer.stop(); },
     prepareIds: keys => mixer.prepare(keys.map(common)),

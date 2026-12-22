@@ -120,9 +120,10 @@ Rules + seed = world, the same seed always gives the same world. `rules.js` biom
 
 ## UI
 Measured in game pixels: 360 high, 640 wide at 16:9 (`HEIGHT` in `runtime.js`). The UI is drawn 1:1 and only then enlarged. True pixel art: nothing smoothed, rotated or scaled, gradients only by dithering (`step()`), a dark `INK` outline around everything. Draw with `plot`, `sprite`, `raster` and cache with `keep`.
+- `project: { ui: 'smooth' }` draws the UI at the full resolution of the screen instead, for vector looks. Elements still measure in game pixels. Fonts are replaced through `extend({ fonts })`
 - `pixels.js` fonts, icons, skins; `elements.js` kinds of elements; `screens.js` default screens; `data.js` values, conditions, commands; `runtime.js` drawing and input; `render3d.js` pictures of 3D models; `dressing.js` drag and drop of gear; `view.js` the editor
 - An element is anchored by `a` (`lt`, `cc`, `rb`…), `x` and `y` are the distance from it. Actions are `go:<screen>` and `do:<command>`
-- An element with its own controls has `at`, `press` and `step` in its record
+- An element with its own controls has `at`, `press` and `step` in its record, `drag` if it follows the pointer (sliders)
 - `VERSION` in `screens.js` goes up only after a complete redesign, older saved edits of default screens are then ignored
 - In a game: `createUI({ screens, theme, data, render, nameOf, onUse, models, hero })`, `ui.show('hud')`, every frame `ui.draw(g, width, 360, dt)`, input through `ui.move / down / up / key`
 

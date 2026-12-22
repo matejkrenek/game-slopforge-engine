@@ -10,7 +10,7 @@ import { TRIALS } from './ui/trials.js';
 import cutscenes from './cutscenes/demo.js';
 import { SETS } from './lib/types.js';
 import { SETS as SET_MATERIALS } from './lib/impact.js';
-import { SKINS, setSkin } from './ui/pixels.js';
+import { FONTS, SKINS, setSkin } from './ui/pixels.js';
 import { addSounds, clearSounds, sounds } from './sound/sounds.js';
 import { ENEMY, STEPS } from './sound/pairing.js';
 import { SONGS, SITUATIONS } from './sound/music.js';
@@ -42,6 +42,7 @@ export function extend(game) {
   Object.assign(ENEMIES, game.enemies);                     // who can stand in the camps of a world
   if (game.enemyMix) BASE.enemies.mix = game.enemyMix;
   addWorlds(game.worlds ?? []);                             // default worlds
+  Object.assign(FONTS, game.fonts);                         // UI fonts, format in ui/pixels.js
   Object.assign(SKINS, game.skins);                         // UI skins
   if (game.skin) setSkin(game.skin);
   Object.assign(ELEMENTS, game.elements);                   // kinds of UI elements
