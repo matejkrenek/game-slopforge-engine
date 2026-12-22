@@ -55,7 +55,7 @@ export function createMusicView({ list, main, side }) {
       return { ...s, canvas, line };
     });
     $('.stems').replaceChildren(...lanes.map(l => l.line));
-    $('.credit').replaceChildren(song.name + (song.author ? ', ' : ', original music, FluidR3 GM instruments (Frank Wen, MIT)'), ...(song.author ? [el('a', { href: song.url, target: '_blank', rel: 'noopener', textContent: song.author }), `, ${song.license}. Calm and Shop: original music.`] : []));
+    $('.credit').replaceChildren(song.name + (song.credit ? ', ' + song.credit : song.author ? ', ' : ', original music, FluidR3 GM instruments (Frank Wen, MIT)'), ...(song.author ? [el('a', { href: song.url, target: '_blank', rel: 'noopener', textContent: song.author }), `, ${song.license}. Calm and Shop: original music.`] : []));
   }
   function drawList() {
     list.replaceChildren(...SONGS.flatMap(g => [el('h3', { textContent: g.title }), ...SITUATIONS.filter(s => songOf(s.mix) === g).map(s => row(s.name.replace(/^.+: /, '').replace(/^./, c => c.toUpperCase()), s === now, () => pick(s)))]));

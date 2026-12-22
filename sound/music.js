@@ -3,7 +3,7 @@
 import { RATE } from './synth.js';
 
 // Songs and situations come from the game: extend({ songs, situations }).
-// Song: { id, dir: address of the folder with recordings, file: start of the file name, name, title, bpm, fresh: always plays from the beginning, stems: [{ id, name, color }] }, track file = dir + file + id + .ogg
+// Song: { id, dir: address of the folder with recordings, file: start of the file name, name, title, bpm, fresh: always plays from the beginning, credit: text about its origin, stems: [{ id, name, color }] }, track file = dir + file + id + .ogg
 // Situation: { id, name, mix: { song, <track>: 0 to 1.5, tone: treble in Hz, pixel: pixelation 0 to 1 } }
 export const SONGS = [], SITUATIONS = [];
 export const songOf = mix => SONGS.find(s => s.id === mix.song) ?? SONGS[0];

@@ -162,6 +162,7 @@ export function createStage2d(host, options) {
   }
   const watcher = new ResizeObserver(resize);
   watcher.observe(host);
+  for (const type of ['pointerup', 'keydown']) paper.addEventListener(type, () => { if (mood && !song) stage.tune(mood); }, { signal: off.signal });
 
   const stage = {
     gfx, camera, input, loop, ui, particles, sfx, uiSounds, music, data, canvas, paper,
@@ -177,10 +178,12 @@ export function createStage2d(host, options) {
       loop.paused = !isLive();
       sfx.mute(loop.paused);
       paper.style.cursor = isLive() ? cursor : 'default';
+      const own = screens.find(s => s.id === id)?.music ?? SCREENS.find(s => s.id === id)?.music;   // older stored screens have no music
+      if (own) stage.tune(own);
       options.onScreen?.(id, stage);
     },
     cursor(style) { cursor = style; if (isLive()) paper.style.cursor = style; },
-    // Situation of the music by id. Works after the first click, until then it is only remembered
+    // Situation of the music by id, a screen with its own `music` tunes it when it opens. Sound is allowed after the first click or key, until then it is only remembered
     tune(id) {
       if (id === mood && song) return;
       mood = id;
