@@ -45,6 +45,8 @@ export { createChunks } from './2d/chunks.js';
 export { createTilemap } from './2d/tilemap.js';
 export { createBackdrop2d } from './2d/backdrop.js';
 export { createGraphics } from './2d/graphics.js';
+export { assemble, fits, twin } from './2d/modular.js';
+export { paintSolid, shade, solid, triangles } from './2d/polygons.js';
 export { createCamera } from './2d/camera.js';
 export { createLoop } from './2d/loop.js';
 export { createParticles } from './2d/particles.js';

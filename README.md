@@ -85,6 +85,11 @@ stage.start('hud');
 - **Controls** (`2d/input.js`): `input.move` (keys, left stick, finger on the left half), `input.aim` (right stick, finger on the right, null = aim at `input.pointer`), `input.down(action)`, `input.hit(action)`, `input.wheel`
 - **Sound** (`sound/effects.js`): `sfx.play(id, { x, y, vol, rate })` by position, `sfx.loop(id, ...)` with `set` and `stop` for engines and lasers. Loops are silent while the game is paused and end with `stage.stop()`
 
+### Polygons and modular things
+`solid(shapes, palette)` makes a body from flat polygons with bevelled edges, `g.solid(body, x, y, { rot, scale, flash })` draws it with light from the upper left at any angle, `paintSolid(ctx, body)` to a 2D canvas (icons). Use the smooth look, `createStage2d(el, { look: 'smooth' })`, edges are smoothed there. Format of shapes is in `2d/polygons.js`.
+
+`assemble(root, fitted, find)` puts a thing together from parts that fit into sockets, a part can bring more sockets. It returns the shapes for `solid`, all sockets and named points (muzzles, exhausts) in place. Format in `2d/modular.js`.
+
 ### Sprites
 `extend({ sprites: [...] })`. One of:
 - `{ id, name, colors: { a: '#rrggbb' }, rows: ['.aa.', ...] }` or `frames: [rows, rows]` with `fps`; characters without a colour are empty
