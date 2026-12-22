@@ -96,6 +96,8 @@ Common: `turns: 32` prepares turned pictures, so that pixels and the outline sta
 ### Particle effects
 `extend({ effects: [{ id, name, parts: [...] }] })`, values of a part are described at `PART` in `2d/particles.js`, where the default effects are too (`explosion`, `sparks`, `smoke`, `trail`, `shockwave`, `debris`). `particles.play(id, x, y, { angle, vx, vy, scale, tint })` once, `particles.stream(id, x, y, dt, ...)` every step while it lasts, `particles.say(text, x, y, { color })` flying numbers, drawn by `particles.drawText(g)`.
 
+The Sprites view edits both (it shows up as soon as the project has a sprite). An edited sprite becomes a drawing by hand and wins over the default.
+
 ## Sounds
 Everything is computed in code. `synth.js` is the synthesizer (layers, effects, WAV; also runs in Node), `sounds.js` default sounds by folder, `player.js` and `mixer.js` playback, `parts.js` building parts.
 - Values of a layer and of the whole sound are described at `LAYER` and `MASTER` in `synth.js`
@@ -125,4 +127,4 @@ Cuts on a timeline, everything is a function of time (`timing.js`). `places.js` 
 - `place: 'world:<id>'` plays in a generated world around its start. An actor with `hero: true` is replaced by the chosen hero
 
 ## Saved edits
-Collections of the artifact database: `anims` (custom animations and folders), `icons`, `sounds` (also `kind: 'music'`), `cues` (pairing, `ui` = UI sounds), `ui` (one record per screen, `theme`), `worlds`, `cutscenes`. An edited default has the same id as the default and wins over it, so ids must not change.
+Collections of the artifact database: `anims` (custom animations and folders), `icons`, `sounds` (also `kind: 'music'`), `cues` (pairing, `ui` = UI sounds), `ui` (one record per screen, `theme`), `worlds`, `cutscenes`, `sprites` and `effects` (2D). An edited default has the same id as the default and wins over it, so ids must not change.
