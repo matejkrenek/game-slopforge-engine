@@ -24,7 +24,13 @@ export const isCue = c => c?.kind === 'cue' && typeof c.id === 'string' && Array
 
 // Echo of a room, computed and always the same for the same room.
 // A room with a size has true reflections from its walls, for ears at `at`, and then a tail: bass rings longer than treble
+const echoes = new WeakMap();   // of a room, by the rate: it takes a moment to compute and every sampler asks for the same one
 function echo(ctx, room) {
+  const known = echoes.get(room) ?? {};
+  echoes.set(room, known);
+  return known[ctx.sampleRate] ??= compute(ctx, room);
+}
+function compute(ctx, room) {
   const rate = ctx.sampleRate, n = Math.max(1, Math.ceil(room.time * 1.3 * rate)), buffer = ctx.createBuffer(2, n, rate);
   const [W, H, L] = room.size ?? [], [X, Y, Z] = room.at ?? [W / 2, H * 0.6, L / 2], full = room.size ? 0.035 * Math.cbrt(W * H * L) / 6 : 0.02;   // s until the tail is dense
   let energy = 0;

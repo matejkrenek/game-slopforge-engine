@@ -158,6 +158,11 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     },
     // What cases fall on, see bodies.js
     solid: bodies.solid,
+    // The surroundings change: these things are no targets any more, their marks, everything cases fall on and what lies there are gone
+    forget(objects) {
+      bullets.forget(objects); bullets.clear(); bodies.clear(); bodies.solids.length = 0;
+      for (const o of objects) { clean.delete(o); limits.delete(o); const m = marks.get(o); if (m) { m.mesh.removeFromParent(); m.mesh.geometry.dispose(); m.mesh.material.dispose(); m.mesh.dispose(); marks.delete(o); } }
+    },
     marksOn: object => marks.get(object)?.list ?? [],
     // Finger on the trigger or off it. The shot comes when the weapon says so
     trigger(on) {

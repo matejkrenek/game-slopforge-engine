@@ -18,7 +18,7 @@ import { HELD, createPicture } from './picture.js';
 import { createPerson } from './person.js';
 import { createSenses } from './senses.js';
 import { createWatch, QUALITY } from './quality.js';
-import { lightFromScene } from './surroundings.js';
+import { darkness, lightFromScene, lightGradually } from './surroundings.js';
 
 const isScreen = d => d?.id === 'theme' ? !!SKINS[d.skin] : typeof d?.name === 'string' && Array.isArray(d.els) && d.els.every(e => ELEMENTS[e?.type] && /^[lcr][tcb]$/.test(e.a) && [e.x, e.y, e.w, e.h].every(Number.isFinite));
 const KEY = 'quality3d', LOCK_REST = 1300;   // a browser refuses to take the mouse again right after Esc
@@ -50,7 +50,8 @@ export function createStage3d(host, options = {}) {
   try { const kept = localStorage.getItem(KEY); if (kept === 'auto' || QUALITY[kept]) chosen = kept; } catch {}
   const scene = new THREE.Scene(), person = createPerson(options.person), picture = createPicture(canvas, { ...options.look, quality: chosen === 'auto' ? 'high' : chosen });
   scene.add(person.hand);
-  let W = 640, H = HEIGHT, saved = [], moods = {}, screens = [], mood = null, song = false, used = null, drag = null, watch = createWatch(picture), last = live[0], locked = false, free = false, released = -1e9, asking = 0, built = null, turn = 0;
+  const first = { ...picture.look }, places = new Set();
+  let W = 640, H = HEIGHT, saved = [], moods = {}, screens = [], mood = null, song = false, used = null, drag = null, watch = createWatch(picture), last = live[0], locked = false, free = false, released = -1e9, asking = 0, built = null, turn = 0, done = false, here = null, busy = 0;
   const input = createInput(paper, { get w() { return W; }, get h() { return H; }, toWorld: (x, y) => ({ x, y }) }, { ...options, actions: { aim: ['Mouse2', 'Pad6'], run: ['ShiftLeft', 'ShiftRight', 'Pad10'], leanLeft: ['KeyQ'], leanRight: ['KeyE'], crouch: ['KeyC'], jump: ['Space'], ...options.actions } });
   const senses = createSenses();
   const sfx = createEffects({ reach: 60, side: 5, ...options.hearing }), uiSounds = createUiSounds(), music = createMusic();
@@ -130,7 +131,7 @@ export function createStage3d(host, options = {}) {
         if (chosen === 'auto' && !document.hidden) watch(real);
       } else input.step();
       picture.shock = senses.shock;
-      picture.render(scene, person.camera, person.hand.children.length ? person.heldCamera : null, person.bent > 0.5);
+      if (!busy && !stage.still) picture.render(scene, person.camera, person.hand.children.length ? person.heldCamera : null, person.bent > 0.5);
       ctx.clearRect(0, 0, W, H);
       options.paint?.(ctx, W, H, stage);
       uiSounds.watch(data);
@@ -205,6 +206,15 @@ export function createStage3d(host, options = {}) {
   let worn = null;
   const spot = new THREE.Vector3();
 
+  // Everything is prepared before it is drawn for the first time and the page goes on meanwhile: programs of materials, their pictures, light of the surroundings
+  const eyes = () => here?.light ?? options.light ?? [person.position.x, person.position.y + person.eye, person.position.z];
+  async function light() {
+    scene.environment = darkness(picture.renderer);
+    await picture.compile(scene, person.camera);
+    await picture.upload(scene);
+    await lightGradually(picture.renderer, scene, eyes());
+  }
+
   function dress(object) { object?.traverse(o => { if (o.isMesh) { o.layers.set(HELD); o.receiveShadow = true; } }); }
 
   const stage = {
@@ -245,7 +255,24 @@ export function createStage3d(host, options = {}) {
       return object;
     },
     // Light of the surroundings again, after a large change of the scene
-    relight(at = options.light ?? [person.position.x, person.position.y + person.eye, person.position.z]) { lightFromScene(picture.renderer, scene, at); },
+    relight(at = eyes()) { lightFromScene(picture.renderer, scene, at); },
+    get place() { return here; },
+    still: false,   // true = the world is not drawn, for example when something else covers it
+    get arriving() { return !!busy; },   // the picture stands still, a place is being prepared
+    // Another place instead of this one, see places.js. Bullets and cases have to be told too, see firearm.js, forget(). Not twice at once
+    async visit(place) {
+      if (place === here) return;
+      if (here) { here.scene.removeFromParent(); here.surroundings = scene.userData.surroundings; }
+      here = place; places.add(place);
+      scene.add(place.scene);
+      for (const key of ['fog', 'background', 'backgroundIntensity', 'environmentIntensity']) scene[key] = place.scene[key];
+      person.walls.splice(0, Infinity, ...place.walls);
+      Object.assign(picture.look, first, place.look);
+      scene.userData.surroundings = place.surroundings;
+      if (!done) return;   // start() does the rest
+      busy++;
+      try { if (place.surroundings) { scene.environment = place.surroundings.texture; await picture.compile(scene, person.camera); } else await light(); } finally { busy--; }
+    },
     // A sound at a place in the world: play('id', { at: [x, y, z] or a Vector3, vol, rate }), without `at` it is everywhere. It is louder when near and comes from its side
     play(id, { at, ...o } = {}) {
       if (!at) { sfx.play(id, o); return; }
@@ -283,8 +310,8 @@ export function createStage3d(host, options = {}) {
         await options.build?.(stage);
         resize();
         person.place();
-        stage.relight();
-        await picture.compile(scene, person.camera);
+        await light();
+        done = true;
       })();
       await built;
       if (mine !== turn) return stage;   // stopped while loading
@@ -301,6 +328,7 @@ export function createStage3d(host, options = {}) {
     resize,
     dispose() {
       stage.stop(); off.abort(); watcher.disconnect();
+      for (const p of places) if (p !== here) { scene.add(p.scene); p.surroundings?.dispose(); }
       scene.traverse(o => { if (!o.isMesh) return; o.geometry.dispose(); for (const m of [o.material].flat()) { for (const v of Object.values(m)) if (v?.isTexture) v.dispose(); m.dispose(); } });
       scene.userData.surroundings?.dispose();
       picture.dispose(); canvas.remove(); paper.remove();

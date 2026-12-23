@@ -3,6 +3,7 @@
 // const picture = createPicture(canvas, { exposure: 1 }); picture.resize(w, h); picture.render(scene, camera, heldCamera)
 import * as THREE from 'three';
 import { QUALITY } from './quality.js';
+import { breath } from './surfaces.js';
 
 export const HELD = 1;   // layer of things in the hand, see hold() in stage.js
 export const SHADE = 2;  // layer of things that only cast a shadow, no camera sees them: the body of the player, see figure.js
@@ -254,7 +255,21 @@ export function createPicture(canvas, { quality = 'high', ...look } = {}) {
       pass(final, null, { aspect: W / H, daze, dark, map: joined.texture, glow: glow[0].texture, bloom: look.bloom / glow.length * 2, vignette: look.vignette, grain: look.grain, time: frame++ % 64 / 64 });
     },
     // Prepares all materials ahead, so that nothing hitches when it is first seen
-    async compile(scene, camera) { await renderer.compileAsync(scene, camera); },
+    // Programs of materials depend on what they are drawn to, so it has to be a target as in render()
+    async compile(scene, camera) {
+      const before = renderer.getRenderTarget();
+      if (targets) renderer.setRenderTarget(targets.world);
+      const ready = renderer.compileAsync(scene, camera);
+      renderer.setRenderTarget(before);
+      await ready;
+    },
+    // Pictures of materials go to the graphics card, a few between two pictures of the page
+    async upload(scene) {
+      const found = new Set();
+      scene.traverse(o => { for (const m of [o.material ?? []].flat()) for (const t of Object.values(m)) if (t?.isTexture && !t.isRenderTargetTexture && t.version && renderer.properties.get(t).__version !== t.version) found.add(t); });
+      let n = 0;
+      for (const t of found) { renderer.initTexture(t); if (++n % 2 === 0) await breath(); }
+    },
     dispose() { free(); for (const m of [ao, blur, join, down, up, final]) m.dispose(); full.geometry.dispose(); white.dispose(); renderer.dispose(); }
   };
   return picture;
