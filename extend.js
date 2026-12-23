@@ -17,6 +17,7 @@ import { SONGS, SITUATIONS } from './sound/music.js';
 import { BASE, ENEMIES, addWorlds } from './world/rules.js';
 import { SPRITES } from './2d/sprites.js';
 import { KINDS as PART_KINDS, MARKS } from './2d/modular.js';
+import { BUILDING } from './2d/building.js';
 import { EFFECTS } from './2d/particles.js';
 import { TABLES } from './lib/tables.js';
 import { PROJECT } from './project.js';
@@ -34,6 +35,8 @@ export function extend(game) {
   for (const e of game.effects ?? []) { const i = EFFECTS.findIndex(x => x.id === e.id); if (i < 0) EFFECTS.push(e); else EFFECTS[i] = e; }
   Object.assign(PART_KINDS, game.parts?.kinds);             // 2D games: kinds of parts and names of places on them, see 2d/modular.js
   Object.assign(MARKS, game.parts?.marks);
+  Object.assign(BUILDING, game.building);                   // buildings on a grid: { cell, kinds: { id: name }, link: id of a sprite }, see 2d/building.js
+  Object.assign(PART_KINDS, game.building?.kinds);
   TABLES.push(...(game.tables ?? []));                      // data of the game for the Database view, format in lib/tables.js
   VIEWS.push(...(game.views ?? []));                        // the game's own views in the bar: { id, name, icon, root, load }
   cutscenes.unshift(...(game.cutscenes ?? []));             // default cutscenes

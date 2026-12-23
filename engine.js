@@ -49,6 +49,7 @@ export { createTilemap } from './2d/tilemap.js';
 export { createBackdrop2d } from './2d/backdrop.js';
 export { createGraphics } from './2d/graphics.js';
 export { MARKS, assemble, compose, fits, partsOf, twin, wholeSprite } from './2d/modular.js';
+export { BUILDING, blockAt, blockPicture, blocksOf, cellsOf, composeBuilding, hasRoom, isBlock, isPlan, layBuilding, linksOf, looseBlocks, mirrorBlock } from './2d/building.js';
 export { mainOf, recolor } from './2d/recolor.js';
 export { openArt } from './2d/art.js';
 export { createCamera } from './2d/camera.js';
