@@ -19,7 +19,7 @@ export function createRecoil({ kicks = {}, vary = 0.15, ...spec }, { random = Ma
     kicks,
     get turn() { return read('wrist'); }, get push() { return read('arms'); }, get head() { return read('head'); },
     // late = how long ago it happened, s
-    // less = { rise, shove } shares of the kick that are left for turning the weapon and for moving it and the head, see suppressor.js
+    // less = { rise, shove } shares of the kick that are left for turning the weapon and for moving it and the head, see muzzle-device.js
     kick(name, force = 1, late = 0, less = null) {
       const k = kicks[name];
       if (!k) return;

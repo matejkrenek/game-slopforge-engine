@@ -10,10 +10,10 @@
 //   finger: { slack, press } speeds of the trigger finger in mm/s before the wall and through it
 //   fire: how strong the flash and smoke are, about 1
 //   felt: { event: what the player feels on the whole screen and in the ears, see senses.js }
-//   body: { mass, bullet, powder, wrist, hands, arms } what weighs how much, needed only for a suppressor, see suppressor.js
+//   body: { mass, bullet, powder, wrist, hands, arms } what weighs how much, needed only for things on the muzzle, see muzzle-device.js
 //   case: { radius, length, mass, away: [right, up, back] m/s, spin: [x, y, z] rad/s, vary: share of chance }
 // }
-// gun.attach('sight', option, object) puts a sight or another thing on the weapon, option is described at `attachments` in weapons.js, null takes it off. With option.suppressor the shot changes too: gun.suppressor
+// gun.attach('sight', option, object) puts a sight or another thing on the weapon, option is described at `attachments` in weapons.js, null takes it off. With option.device the shot changes too: gun.device
 // More weapons: createFirearm(stage, {...}, { held: false }) for those that wait, then gun.take() swaps the one in the hand. update() is called for all of them, what a waiting one has shot goes on
 // stage.outside = true: somebody else holds it and it is seen in the world, see figure.js
 // Sends case-hit, case-rest and bullet-hit to weapon.bus, so sound hears everything in one place
@@ -30,7 +30,7 @@ import { createMarks } from './marks.js';
 import { createRecoil } from './recoil.js';
 import { glide } from './spring.js';
 import { openSkin } from './skins.js';
-import { createSuppressor } from './suppressor.js';
+import { createMuzzleDevice } from './muzzle-device.js';
 
 const ROUND = /^(case|primer|bullet|case_fired)$/, MM = 0.001, HELD_TIME = 0.06, BLEND = 0.35;
 const rnd = k => 1 + (Math.random() * 2 - 1) * k;
@@ -67,9 +67,9 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   function pick(names) { const g = new THREE.Group(); for (const n of names) g.add(one.part(n).clone(true)); g.traverse(o => { o.visible = true; }); return g; }
 
   const attached = new Map();   // slot: { option, object }
-  let can = null, fitted = null, shot = null, front = null;   // the suppressor, what is attached because of it, what it did to the last shot, the node where it ends
-  // First of all listeners: what the suppressor makes of a shot belongs to the event, so everybody who hears or records it knows
-  weapon.on(e => { if (e.name !== 'fire') return; shot = can?.shot() ?? null; if (shot) Object.assign(e, { sound: fitted.option.sound, first: shot.first, crack: shot.crack, quiet: true, heard: can.heard(shot.first) }); });
+  let can = null, fitted = null, shot = null, front = null;   // the suppressor, compensator or brake, what is attached because of it, what it did to the last shot, the node where it ends
+  // First of all listeners: what it makes of a shot belongs to the event, so everybody who hears or records it knows
+  weapon.on(e => { if (e.name !== 'fire') return; shot = can?.shot() ?? null; if (shot) Object.assign(e, { sound: fitted.option.sound, first: shot.first, crack: shot.crack, quiet: shot.quiet, heard: can.heard(shot.first) }); });
   let pulling = false, end = 0, sight = null, hot = null, posed = {};
   const v = new THREE.Vector3(), w = new THREE.Vector3(), m4 = new THREE.Matrix4(), size = new THREE.Vector3(), q = new THREE.Quaternion(), tilt = new THREE.Quaternion(), angles = new THREE.Euler();
   const at = name => nodes[name].getWorldPosition(new THREE.Vector3()), turned = list => new THREE.Vector3(...list).applyQuaternion(q);
@@ -149,7 +149,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   const eased = {}, values = () => ({ ...valuesOf(mechanics, weapon.state), ...firearm.extra });
   const firearm = {
     weapon, nodes, hands, skin,
-    get suppressor() { return can; }, root: gun.root, recoil, gunfire, bullets, bodies, marks,
+    get device() { return can; }, root: gun.root, recoil, gunfire, bullets, bodies, marks,
     // A magazine on its way to the weapon: { magazine: from weapon.magazine(), at: [x, y, z] metres from the place where it goes in, turn: [x, y, z] radians }, null = none.
     // The hand that holds it goes with it. Once it is in the weapon `at` still moves it, so end at zero
     carried: null,
@@ -189,9 +189,9 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
         (option.parent ? nodes[option.parent] : gun.root).add(object);
         attached.set(slot, { option, object });
       }
-      // The end of the suppressor is the new muzzle. `on: false` = it is only in the hand yet
-      const s = fitted = [...attached.values()].find(a => a.option.suppressor && a.option.on !== false) ?? null;
-      if (s?.option.suppressor !== can?.spec) can = s ? createSuppressor(s.option.suppressor, { body: shooting.body, speed: mechanics.bullet.speed * MM, air: stage.air }) : null;   // the same one stays warm
+      // The end of the device is the new muzzle. `on: false` = it is only in the hand yet
+      const s = fitted = [...attached.values()].find(a => a.option.device && a.option.on !== false) ?? null;
+      if (s?.option.device !== can?.spec) can = s ? createMuzzleDevice(s.option.device, { body: shooting.body, speed: mechanics.bullet.speed * MM, air: stage.air }) : null;   // the same one stays warm
       front = s ? s.object.getObjectByName(s.option.muzzle) ?? null : null; shot = null;
       if (isHeld()) firearm.take();
     },
@@ -222,8 +222,8 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
         const late = Math.max(0, end - e.t);
         HANDLED[e.name]?.(e, late);
         const felt = shooting.felt?.[e.name];
-        // With a suppressor the ears are spared, the hands feel less too
-        stage.senses?.feel(felt && e.quiet && shot ? { ...felt, punch: (felt.punch ?? 0) * can.shove * 0.6, daze: (felt.daze ?? 0) * shot.ears, strain: (felt.strain ?? 0) * shot.ears } : felt, e.name === 'fire' ? can?.shove ?? 1 : e.force ?? 1, late);
+        // A suppressor spares the ears and the hands feel less, a brake is worse for the ears
+        stage.senses?.feel(felt && e.name === 'fire' && shot ? { ...felt, punch: (felt.punch ?? 0) * can.shove * (shot.quiet ? 0.6 : 1), daze: (felt.daze ?? 0) * shot.ears, strain: (felt.strain ?? 0) * shot.ears } : felt, e.name === 'fire' ? can?.shove ?? 1 : e.force ?? 1, late);
       }
       person.place();
       gun.root.updateWorldMatrix(true, true);

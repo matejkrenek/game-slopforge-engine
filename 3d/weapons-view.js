@@ -10,7 +10,7 @@ import { createGround } from './ground.js';
 import { loadModel } from './models.js';
 import { createPicture } from './picture.js';
 import { createShots } from './shots.js';
-import { createSuppressor } from './suppressor.js';
+import { createMuzzleDevice } from './muzzle-device.js';
 import { createSampler } from '../sound/sampler.js';
 import { lightFromScene } from './surroundings.js';
 import { WEAPONS } from './weapons.js';
@@ -208,17 +208,17 @@ export function createWeaponsView(root, setSub) {
     place(); drawSide();
     if (camera.fov === FOV) { fit(); look(); }   // what sticks out is in the picture too, not when looking out of the eyes
   }
-  // A suppressor changes the shots of every demo and what they sound like
+  // A thing on the muzzle changes the shots of every demo and what they sound like
   let muffled = null;
   function muffle() {
-    const f = Object.values(fitted).find(f => f.option.suppressor);
+    const f = Object.values(fitted).find(f => f.option.device);
     if (f === muffled || !shots) return;
     muffled = f;
-    const can = f && createSuppressor(f.option.suppressor, { body: weapon.shooting.body, speed: weapon.mechanics.bullet.speed / 1000 });
+    const can = f && createMuzzleDevice(f.option.device, { body: weapon.shooting.body, speed: weapon.mechanics.bullet.speed / 1000 });
     can?.shot();   // shown as it is after the first one
     shots.fit(can ?? null, f?.object.getObjectByName(f.option.muzzle) ?? null);
   }
-  const playShot = (id, values, options) => sfx.play(muffled && id === soundName(weapon.mechanics, 'fire') ? muffled.option.sound : id, values, options);
+  const playShot = (id, values, options) => sfx.play(muffled?.option.sound && id === soundName(weapon.mechanics, 'fire') ? muffled.option.sound : id, values, options);
   const partsOf = () => weapon.parts ?? [];
   const named = root => { const parts = new Map(); root.traverse(o => { if (o.name) parts.set(o.name, o); }); return { root, parts }; };
   const built = async next => { const g = new THREE.Group(); g.add(await next.build()); return named(g); };
