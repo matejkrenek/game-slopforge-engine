@@ -52,7 +52,7 @@ export function createGripsView({ weapon, nodes, root, scene, changed, panel }) 
     if (!hands) return;
     hands.arms.root.visible = on;
     if (!on) return;
-    const x = grip.fingers[finger], own = Array.isArray(x) || x.by === 'trigger' ? null : { [x.by]: x.poses[max(0, stop)][0] }, state = stop >= 0 && !own ? machine.state : live;
+    const x = grip.fingers[finger], own = Array.isArray(x) || x.by === 'trigger' ? null : { [x.by]: x.poses[Math.max(0, stop)][0] }, state = stop >= 0 && !own ? machine.state : live;
     hands.update(hands.fingerTime * 3, { ...state && !grip.show ? valuesOf(mechanics, state) : {}, ...own });
   }
   async function turnOn(want) {
@@ -154,7 +154,7 @@ export function createGripsView({ weapon, nodes, root, scene, changed, panel }) 
     get on() { return on; }, get grip() { return grip; }, get hands() { return hands; }, get store() { return store; },
     turnOn, choose, place, pose, draw, measure() { measure(); return note; },
     // Trigger finger: which of its shapes is shown, -1 = off the trigger
-    trigger(i) { finger = FINGERS.find(f => !Array.isArray(grip.fingers[f])) ?? finger; stop = i; solid = null; apply(); panel(); },
+    trigger(i) { finger = FINGERS.find(f => grip.fingers[f]?.by === 'trigger') ?? finger; stop = i; solid = null; apply(); panel(); },
     get show() { return on && grip?.show || null; },
     // State of the machine that is being played below
     live(state) { live = state; if (hands && on) hands.finger = stop >= 0 || state.trigger.touch > 0; },
