@@ -34,6 +34,7 @@ export function createGripsView({ weapon, nodes, root, scene, changed, panel }) 
     if (!on || !grip) return null;
     if (grip.show) return {};
     if (stop < 0 || !machine) return null;
+    if (grip.fingers[finger].by !== 'trigger') return null;
     machine.state.trigger.x = grip.fingers[finger].poses[stop][0];
     machine.state.trigger.touch = 1;
     return poseOf(mechanics, machine.state);
@@ -51,8 +52,8 @@ export function createGripsView({ weapon, nodes, root, scene, changed, panel }) 
     if (!hands) return;
     hands.arms.root.visible = on;
     if (!on) return;
-    const state = stop >= 0 ? machine.state : live;
-    hands.update(hands.fingerTime * 3, state && !grip.show ? valuesOf(mechanics, state) : {});
+    const x = grip.fingers[finger], own = Array.isArray(x) || x.by === 'trigger' ? null : { [x.by]: x.poses[max(0, stop)][0] }, state = stop >= 0 && !own ? machine.state : live;
+    hands.update(hands.fingerTime * 3, { ...state && !grip.show ? valuesOf(mechanics, state) : {}, ...own });
   }
   async function turnOn(want) {
     on = want;
@@ -64,6 +65,7 @@ export function createGripsView({ weapon, nodes, root, scene, changed, panel }) 
       arms.root.position.set(...(about.eyes ?? [0, 0, 0]));
       scene.add(arms.root);
       hands = createHands(arms, known, name => nodes[name] ?? root);
+      hands.life = arms.left.elbowTime = arms.right.elbowTime = 0;   // still, to look at
       if (skin?.now.model) await dress();
       note = '';
     }
@@ -97,7 +99,7 @@ export function createGripsView({ weapon, nodes, root, scene, changed, panel }) 
   // A finger that follows the weapon has more shapes, the one that is shown is changed
   function set(f, angles) {
     const x = grip.fingers[f];
-    if (Array.isArray(x)) grip.fingers[f] = angles; else if (stop >= 0 && f === finger) x.poses[stop][1] = angles; else if (!hands.finger) x.off = angles;
+    if (Array.isArray(x)) grip.fingers[f] = angles; else if (stop >= 0 && f === finger) x.poses[stop][1] = angles; else if (x.off && !hands.finger) x.off = angles;
   }
   function work(fn) {
     note = 'Working…'; edited = true; panel();
@@ -122,7 +124,7 @@ export function createGripsView({ weapon, nodes, root, scene, changed, panel }) 
     const box = el('div', { className: 'w-hands' }, el('label', { className: 'w-check' }, show, 'Hands'));
     line.textContent = note;
     if (!on || !hands || !grip) { if (on) box.append(line); return box; }
-    const x = grip.fingers[finger], follow = !Array.isArray(x), angles = [...fingerOf(follow ? stop < 0 ? x.off : x.poses[stop][1] : x)];
+    const x = grip.fingers[finger], follow = !Array.isArray(x), angles = [...fingerOf(follow ? stop < 0 ? x.off ?? x.poses[0][1] : x.poses[stop][1] : x)];
     const parts = [['', 'Nothing'], ...(weapon.parts ?? []).filter(p => !p.layer).map(p => [p.id, p.name])];
     if (!parts.some(p => p[0] === grip.part)) parts.push([grip.part, title(grip.part.replaceAll('_', ' '))]);
     box.append(
@@ -134,7 +136,7 @@ export function createGripsView({ weapon, nodes, root, scene, changed, panel }) 
       ...TURN.map(([label, i]) => slider(label, -180, 180, 0.5, grip.turn[i], '°', v => { grip.turn[i] = v; })),
       el('h3', { textContent: 'Fingers' }),
       el('div', { className: 'w-buttons' }, ...FINGERS.map(f => button(title(f), () => { finger = f; stop = -1; apply(); panel(); }, f === finger))),
-      ...follow ? [el('div', { className: 'w-buttons' }, button('Off the trigger', () => { stop = -1; solid = null; apply(); panel(); }, stop < 0), ...x.poses.map(([v], i) => button(v + ' mm', () => { stop = i; solid = null; apply(); panel(); }, stop === i)))] : [],
+      ...follow ? [el('div', { className: 'w-buttons' }, ...x.off ? [button('Off the trigger', () => { stop = -1; solid = null; apply(); panel(); }, stop < 0)] : [], ...x.poses.map(([v], i) => button(x.by === 'trigger' ? v + ' mm' : x.by + ' ' + v, () => { stop = i; solid = null; apply(); panel(); }, stop === i)))] : [],
       ...JOINTS.map(([label, min, max], i) => slider(label, min, max, 0.5, angles[i] ?? 0, '°', v => { angles[i] = v; set(finger, [...angles]); })),
       el('div', { className: 'w-buttons' },
         button('Close this finger', () => work(() => { const p = now(); take({ ...p, fingers: { ...p.fingers, ...closeFingers(side().arm, surface(), p, { only: [finger] }) } }, [finger]); })),

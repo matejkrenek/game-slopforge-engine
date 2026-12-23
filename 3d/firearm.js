@@ -63,7 +63,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
 
   const attached = new Map();   // slot: { option, object }
   let pulling = false, end = 0, sight = null, hot = null;
-  const v = new THREE.Vector3(), w = new THREE.Vector3(), m4 = new THREE.Matrix4(), size = new THREE.Vector3(), q = new THREE.Quaternion();
+  const v = new THREE.Vector3(), w = new THREE.Vector3(), m4 = new THREE.Matrix4(), size = new THREE.Vector3(), q = new THREE.Quaternion(), tilt = new THREE.Quaternion(), angles = new THREE.Euler();
   const at = name => nodes[name].getWorldPosition(new THREE.Vector3()), turned = list => new THREE.Vector3(...list).applyQuaternion(q);
   weapon.on(e => { if (HANDLED[e.name]) queue.push(e); });
 
@@ -108,7 +108,11 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     const p = poseOf(mechanics, weapon.state), { carried } = firearm;
     if (carried && !weapon.state.magazine) { Object.assign(p, magazinePose(mechanics, carried.magazine.state)); p[mechanics.magazine.part].visible = true; }
     applyPose(nodes, p);
-    if (carried) nodes[mechanics.magazine.part].position.add(v.set(...carried.at));
+    if (carried) {
+      const node = nodes[mechanics.magazine.part];
+      node.position.add(v.set(...carried.at));
+      if (carried.turn) node.quaternion.multiply(tilt.setFromEuler(angles.set(...carried.turn, 'YXZ')));
+    }
     for (const [name, copy] of rounds) if (p[name]?.visible) copy.traverse(o => { if (ROUND.test(o.name)) o.visible = (o.name === 'case_fired') === (p[name].kind === 'case'); });
   }
   function pile() {
@@ -130,7 +134,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   const values = () => ({ ...valuesOf(mechanics, weapon.state), ...firearm.extra });
   const firearm = {
     weapon, nodes, hands, skin, root: gun.root, recoil, gunfire, bullets, bodies, marks,
-    // A magazine on its way to the weapon: { magazine: from weapon.magazine(), at: [x, y, z] metres from the place where it goes in }, null = none.
+    // A magazine on its way to the weapon: { magazine: from weapon.magazine(), at: [x, y, z] metres from the place where it goes in, turn: [x, y, z] radians }, null = none.
     // The hand that holds it goes with it. Once it is in the weapon `at` still moves it, so end at zero
     carried: null,
     instead: {},   // { part: node }: hands hold this node by the grips of that part, for example another magazine that lies on the table

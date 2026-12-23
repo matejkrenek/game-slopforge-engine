@@ -48,7 +48,7 @@ function createArm(root, side, { shoulder, elbow, wrist }) {
   const bones = {}, rest = {}, mirror = side === 'left' ? -1 : 1, meshes = [];
   root.traverse(o => { if (o.isBone) { bones[o.name] = o; rest[o.name] = { q: o.quaternion.clone(), p: o.position.clone() }; } if (o.isSkinnedMesh) { o.frustumCulled = false; o.material.side = THREE.DoubleSide; meshes.push(o); } });
   const lengthOf = names => names.reduce((n, b) => n + bones[b].position.length(), 0), upperLength = lengthOf(['fore']), foreLength = lengthOf(['twist', 'hand']);
-  const from = V(), pole = V(), way = V(), bend = V(), end = V(), back = V(), side3 = V(), basis = new THREE.Matrix4(), q = Q(), parent = Q(), turned = Q(), angles = new THREE.Euler();
+  const from = V(), pole = V(), late = V(), way = V(), bend = V(), end = V(), back = V(), side3 = V(), basis = new THREE.Matrix4(), q = Q(), parent = Q(), turned = Q(), angles = new THREE.Euler();
   const holder = bones.upper.parent;
   // Turns a bone so that its +Y looks along `along` and +Z as near to `up` as it can
   function aim(bone, along, up) {
@@ -59,7 +59,8 @@ function createArm(root, side, { shoulder, elbow, wrist }) {
     parent.copy(turned);
   }
   const arm = {
-    side, root, bones, meshes, mirror, shoulder: new THREE.Vector3(...shoulder), elbow: new THREE.Vector3(...elbow), wrist, at: V(), turn: Q(), fingers: {},
+    side, root, bones, meshes, mirror, shoulder: new THREE.Vector3(...shoulder), elbow: new THREE.Vector3(...elbow), wrist: [...wrist], elbowTime: 0.09,   // how far this wrist bends, and how long the elbow takes to follow, s
+     at: V(), turn: Q(), fingers: {},
     // The rest of a finger's joint with angles added, for `bone` and for computing where a finger would be
     joint(name, k, a, out = Q()) {
       out.copy(rest[name + (k + 1)].q);
@@ -68,7 +69,7 @@ function createArm(root, side, { shoulder, elbow, wrist }) {
     },
     place: name => rest[name].p,
     curl(fingers) { for (const f of FINGERS) { arm.fingers[f] = fingers[f]; for (let k = 0; k < 3; k++) arm.joint(f, k, fingers[f], bones[f + (k + 1)].quaternion); } },
-    set({ at, turn, fingers }) {
+    set({ at, turn, fingers }, dt = 0) {
       arm.at.copy(at); arm.turn.copy(turn);
       if (fingers) arm.curl(fingers);
       // Two bones to the wrist. Too far = the arm comes from a nearer shoulder, a hand never lets go of what it holds
@@ -81,6 +82,8 @@ function createArm(root, side, { shoulder, elbow, wrist }) {
       const along = (upperLength ** 2 - foreLength ** 2 + d * d) / (2 * d), out = Math.sqrt(max(0, upperLength ** 2 - along * along));
       pole.copy(arm.elbow).addScaledVector(way, -arm.elbow.dot(way)).normalize();
       bend.copy(from).addScaledVector(way, along).addScaledVector(pole, out);
+      // The elbow is heavy: it follows a moment later, so the wrist bends in every move and settles after it
+      if (dt > 0 && arm.elbowTime > 0 && late.distanceTo(bend) < 0.3) bend.copy(late.lerp(bend, 1 - Math.exp(-dt / arm.elbowTime))); else late.copy(bend);
       // A forearm goes nearly straight on from the hand. When the elbow would break the wrist, it moves, and the shoulder with it, nobody sees that one
       const grip = Q().copy(turn).multiply(BONE);
       end.subVectors(at, bend).applyQuaternion(turned.copy(grip).invert()).normalize();
