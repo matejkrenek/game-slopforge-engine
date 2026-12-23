@@ -27,6 +27,7 @@ export function valuesOf(spec, s) {
     magazine: s.magazine?.depth ?? spec.magazine.length,
     pressed,
     column: m ? m.rounds.length + (hand?.press ?? 0) + m.rise + pressed : 0,   // height of the rounds over the follower, in rounds
+    load: s.load?.at ?? spec.magazine.way ?? 0, lift: s.lift, raise: s.bolt?.fresh ? s.slide.x : 0,   // a tube: mm that are left to the shell in the hand, the lifter pushed by it, the slide while the lifter brings a shell up
     grip: s.bolt || s.chamber ? 1 : 0                                 // the extractor holds something
   };
 }
@@ -42,10 +43,16 @@ export function poseOf(spec, s) {
   else of(spec.magazine.part).visible = false;
   const chamber = of('round_chamber'), feed = of('round_feed');
   round(chamber, s.chamber);
-  round(feed, s.bolt?.round);
+  round(feed, s.bolt?.round ?? s.lifter?.round);
+  if (spec.magazine.tube) round(of('round_load'), s.load?.round);
   const barrel = pose[spec.barrel.part];
   chamber.pos[2] = barrel?.pos[2] ?? 0;   // it sits in the barrel until the barrel drops
   feed.pos[2] = faceOf(spec, s.slide.x) * MM;   // it stands on the face of the slide
+  if (s.lifter && !s.bolt) {   // out of the tube onto the lifter
+    const { pickup } = spec.slide, k = s.lifter.k ** 2, low = along(spec.feed.height, pickup);
+    feed.pos[1] = (low + (spec.magazine.at[0] - low) * k) * MM; feed.pos[2] = (faceOf(spec, pickup) + (spec.magazine.at[1] - faceOf(spec, pickup)) * k) * MM;
+    feed.rot[0] = along(spec.feed.nose, pickup) * (1 - k) * RAD;
+  }
   if (s.bolt?.fresh) { feed.pos[1] = along(spec.feed.height, s.slide.x) * MM; feed.rot[0] = along(spec.feed.nose, s.slide.x) * RAD; }
   return pose;
 }
@@ -80,6 +87,7 @@ function column(spec, m, of, pressed = 0) {
     p.kind = p.visible ? m.rounds[n - i].kind : '';
     // In a curved magazine a round goes to the place of the next one instead of straight down
     if (spec.magazine.curved) { p.to = i < spec.magazine.rounds ? spec.magazine.round(i + 1) : ''; p.way = Math.min(1, down); }
+    else if (spec.magazine.tube) p.pos[2] = -down * spec.magazine.pitch * MM;   // one behind another, the tube goes to the muzzle
     else p.pos[1] = -down * spec.magazine.pitch * MM;
   }
 }

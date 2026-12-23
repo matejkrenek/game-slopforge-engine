@@ -100,6 +100,7 @@ export function createWeaponsView(root, setSub) {
       const put = (name, parent) => { const g = parent ?? new THREE.Group(), copy = round.root.clone(true); if (!parent) { g.name = name; model.root.add(g); nodes[name] = g; } g.add(copy); rounds.push(g); g.visible = false; };
       for (const name of model.parts.keys()) if (/^mag_round_/.test(name)) put(name, nodes[name]);
       put('round_chamber'); put('round_feed');
+      if (next.mechanics?.magazine.tube) put('round_load');
     }
     for (const o of Object.values(nodes)) rests.set(o, { position: o.position.clone(), quaternion: o.quaternion.clone(), scale: o.scale.clone() });
     for (const p of partsOf()) if (p.away && nodes[p.id]) away.set(nodes[p.id], new THREE.Vector3(...p.away));
@@ -107,7 +108,7 @@ export function createWeaponsView(root, setSub) {
     message.hidden = true;
     if (weapon.hands) hands = createGripsView({ weapon, nodes, root: model.root, scene, changed: () => place(), panel: () => { if (weapon === next) drawSide(); } });
     if (weapon.shooting && weapon.mechanics && round) {
-      shots = createShots({ scene, root: model.root, nodes, round, mechanics: weapon.mechanics, shooting: weapon.shooting, onLand: force => { if (panel.loud) sfx.play('case-hit', { surface: 'concrete', force, distance: 1.4 }); } });
+      shots = createShots({ scene, root: model.root, nodes, round, mechanics: weapon.mechanics, shooting: weapon.shooting, onLand: force => { if (panel.loud) sfx.play(soundName(weapon.mechanics, 'case-hit'), { surface: 'concrete', force, distance: 1.4 }); } });
       sfx ??= createSampler();
       sfx.prepare();
     }

@@ -3,6 +3,8 @@
 // slide.x is how far back the slide is: 0 = closed, below 0 = on its way off the front of the rails
 // A self-loading rifle is the same machine, its bolt carrier is the slide: `striker.cam` for a hammer that the carrier pushes down, `set({ auto: true })` for automatic fire,
 // `slide.stop` beyond `travel` when nothing holds it open
+// A pump-action shotgun too, its forend is the slide: `slide.manual` = no gas moves it, only a hand, `slide.release` = where a shell comes out of the tube onto the lifter,
+// `magazine.tube` = the magazine stays in the weapon and shells go into it one by one, by shell() and feed()
 import { createBus } from './events.js';
 import { createMagazine, makeRound } from './magazine.js';
 import { along } from './pose.js';
@@ -22,6 +24,9 @@ export function newState(spec) {
     striker: { set: true, x: spec.striker.stroke * spec.striker.preset, v: 0, fall: 0 },       // set = held by the trigger bar; x = how far it is pulled back against the slide; fall = time left until it hits, 0 = not falling
     chamber: null,                                     // round in the chamber
     bolt: null,                                        // round on the face of the slide: { round, fresh }
+    lifter: null,                                      // round that waits below the slide: { round, k }, k = 1 in the tube, 0 on the lifter
+    load: null,                                        // round that a hand brings to the tube: { round, at, to, speed }, at = mm that are left
+    lift: 0,                                           // 1 = the lifter is pushed out of its way
     bullet: 0,                                         // time left in the barrel
     magazine: null,                                    // { depth (0 = in), v, seated, hand, tries, mag }
     latch: { catch: 0, press: false },                 // magazine catch
@@ -38,7 +43,7 @@ export function feelOf(spec, s) {
   return {
     trigger: s.striker.set && g.connected ? 0.25 * clamp(g.x / T.wall, 0, 1) + 0.75 * wall : 0.15 * clamp(g.x / T.travel, 0, 1),
     triggerSpeed: Math.abs(g.v) / T.back,
-    slide: spring(s.slide.x) / spring(S.travel),
+    slide: spring(s.slide.x) / (spring(S.travel) || 1),
     slideSpeed: s.off.slide ? 0 : Math.abs(s.slide.v) / S.kick,
     magazine: m && !m.seated ? 1 - clamp(m.depth / M.length, 0, 1) : 0,
     magazineSpeed: m && !m.seated ? Math.abs(m.v) / M.fast : 0,
@@ -111,7 +116,7 @@ export function createPistol(spec, { bus = createBus(), random = Math.random, st
     s.bullet = 2 * spec.barrel.length / spec.bullet.speed;   // it speeds up from zero, so twice the time of full speed
     s.slide.hand = null;
     s.slide.byHand = false;
-    s.slide.kick = S.kick * (1 + 0.06 * (random() - 0.5)) / s.bullet;
+    s.slide.kick = S.manual ? 0 : S.kick * (1 + 0.06 * (random() - 0.5)) / s.bullet;
     s.slide.rest = false;
     const m = s.magazine;
     say('fire', { shot: s.shots, force: 1, last: !mag()?.count, speed: spec.bullet.speed });
@@ -178,7 +183,14 @@ export function createPistol(spec, { bus = createBus(), random = Math.random, st
       s.bolt = null;
       say('eject', { round, live: round.kind === 'live', ...hit(d.v, S.kick) });
     }
-    if (front(S.pickup) && !s.bolt && !s.chamber && m?.count && !m.state.hand) {
+    if (M.tube) {
+      if (back(S.release) && !s.lifter && m.count && !m.state.hand) { s.lifter = { round: m.state.rounds.pop(), k: 1 }; m.state.rise = 1; }
+      if (front(S.pickup) && !s.bolt && !s.chamber && s.lifter) {
+        s.bolt = { round: s.lifter.round, fresh: true };
+        s.lifter = null;
+        say('round-strip', { round: s.bolt.round, left: m.count, ...hit(d.v, S.front) });
+      }
+    } else if (front(S.pickup) && !s.bolt && !s.chamber && m?.count && !m.state.hand) {
       s.bolt = { round: m.state.rounds.pop(), fresh: true };
       m.state.rise = 1;
       say('round-strip', { round: s.bolt.round, left: m.count, ...hit(d.v, S.front) });
@@ -241,6 +253,20 @@ export function createPistol(spec, { bus = createBus(), random = Math.random, st
     }
   }
 
+  // Shells go into a tube one by one, each pushes those before it on
+  function moveLoad(dt) {
+    const l = s.load, m = mag();
+    if (s.lifter) s.lifter.k = toward(s.lifter.k, 0, dt / M.rise);
+    s.lift = toward(s.lift, l && l.at < M.port ? 1 : 0, dt / 0.07);
+    if (!l) return;
+    const before = l.at;
+    l.at = toward(l.at, l.to, l.speed * dt);
+    if (before > M.port && l.at <= M.port) m.offer(l.round);
+    if (!m.state.hand) return;
+    m.press(1 - l.at / M.pitch, l.speed);
+    if (l.at <= 0) { m.tuck(1, l.speed); s.load = null; }
+  }
+
   // What keeps the slide lock from going down, '' = nothing
   const locked = () => s.magazine ? 'magazine' : s.chamber || s.bolt ? 'chamber' : lever ? s.slide.x > S.battery ? 'open' : '' : s.slide.x < D.from ? 'forward' : '';
   function open() {
@@ -257,6 +283,7 @@ export function createPistol(spec, { bus = createBus(), random = Math.random, st
     moveStriker(dt);
     moveSlide(dt);
     moveMagazine(dt);
+    if (M.tube) moveLoad(dt);
     const up = s.stop.held || s.stop.thumb > 0 || mag() && !mag().count && s.slide.x > S.stop;
     s.stop.up = toward(s.stop.up, up ? 1 : 0, dt / 0.006);
     s.latch.catch = toward(s.latch.catch, s.latch.press ? 1 : 0, dt / 0.02);
@@ -315,6 +342,16 @@ export function createPistol(spec, { bus = createBus(), random = Math.random, st
       m.hand = null; m.v = 0;
       if (m.depth <= M.cling) say('magazine-loose', { rounds: m.mag.count });
     },
+    // ---- a tube that stays in the weapon ----
+    // A hand takes a new shell, it is `magazine.way` mm from its place in the tube. Then feed(0, speed) brings it in
+    shell() {
+      const m = mag();
+      if (!M.tube || s.load) return false;
+      if (m.full) return refuse('round', 'full');
+      s.load = { round: makeRound(), at: M.way, to: M.way, speed: 0 };
+      return true;
+    },
+    feed(to = 0, speed = M.hand) { if (s.load) Object.assign(s.load, { to: clamp(to, 0, M.way), speed }); },
     // Magazine catch, true while it is pressed
     catch(on) {
       s.latch.press = on;
