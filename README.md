@@ -27,7 +27,8 @@ Raise `version` in `package.json` on every change of the public interface and sa
 - `2d/`: everything for 2D games, see below
 - `weapon/`: weapons as machines, see below
 - `3d/`: realistic 3D in first person, see below
-- `demo/`: demo content of the standalone engine, `bugs.js` is a small 2D game, `room.js` a small first person scene
+- `net/`: multiplayer straight between browsers, see below: `room` the connection, `clock` the shared time, `trail` smooth movement of the others
+- `demo/`: demo content of the standalone engine, `bugs.js` is a small 2D game, `room.js` a small first person scene, `duel.js` a game for two over the internet
 
 Look of the models: `lib/pixel.js` converts the materials of every model by itself (banded shading, texels, outlines, low resolution). Details below about 0.03 units disappear.
 Look of the editors: a dark workspace like Premiere or Cinema 4D. Blue is time, darker blue is selection, red, green and blue are the X, Y and Z axes.
@@ -227,6 +228,28 @@ Measured in game pixels: 360 high, 640 wide at 16:9 (`HEIGHT` in `runtime.js`). 
 Cuts on a timeline, everything is a function of time (`timing.js`). `places.js` places, `particles.js` effects, `shots.js` ready-made shots, `demo.js` the default list.
 - In a game: `await playCutscene(element, models, cutscene, { world, hero: { model, gear } })`
 - `place: 'world:<id>'` plays in a generated world around its start. An actor with `hero: true` is replaced by the chosen hero
+
+## Multiplayer
+Players connect straight to each other in the browser (WebRTC), for free and without a server of our own. Smallest example: `demo/duel.js`, one player makes a room and sends the link, the other opens it.
+```js
+const about = { game: 'my-game', version: 3, name: 'Eva' };        // only the same game and version meet
+const room = await createRoom({ ...about, max: 2, data: { map: 'hall' } });   // this browser is the host
+copy(room.link);                                                    // the same page with ?join=<code>
+const room = await joinRoom(invitation(), about);                   // on the other side, invitation() = the code from the address or ''
+
+room.on('join', player => {}); room.on('leave', player => {}); room.on('close', why => {});
+room.send('me', { t: room.time(), x, y, yaw }, { fast: true });     // 20 to 30 times a second, may get lost
+room.send('shot', { x, y, yaw });                                   // always arrives and in order
+room.on('shot', (data, player) => {});
+```
+- **Host**: everybody is connected to the host only. A guest's message goes to the host, the host's to all or to one (`{ to: player.id }`), so what guests should know about each other the host passes on. `room.hosting`, `room.me`, `room.players` (id -> `{ id, name, ping }`), `room.data` from the host, `room.leave()`. When the host leaves, the room ends
+- **Who decides**: everybody moves their own player at once, the host alone decides what counts (hits, score, rounds) and says it to the others. A friend may still cheat, and anything can come from another browser: check numbers before using them
+- **Smooth movement**: `createTrail({ angles: ['yaw'] })` keeps the states of another player, `trail.add(data.t, data)` when one comes, `trail.at(room.time())` in every picture. It shows them 0.1 s back. `room.time()` is the clock of the host, the same for everybody
+- **Messages** are plain data, reliable ones also typed arrays. Keep fast ones under about 1000 bytes. Only the newest fast message of a name is heard, so put different things under different names
+- **Errors**: `createRoom` and `joinRoom` throw `RoomError` with `code`: `missing`, `full`, `version`, `blocked`, `server`, `page`. `close` comes with `closed` (the host has left), `lost` or `''` (this player has left)
+- **The page of the host has to stay in sight while playing**: a hidden tab does not run its loop. Waiting for a friend in another tab is fine
+- **Servers**: PeerJS (`net/peerjs.js`) with its free public cloud introduces the browsers. When they can not reach each other directly, its TURN servers pass the data on, still encrypted. It is a shared service without any guarantee. `server: { host, port, path, secure, config: { iceServers } }` in the options takes another, such as `npx peer --port 9000` on your own computer: `{ host: 'localhost', port: 9000, path: '/', secure: false }`
+- **Where it runs**: any static hosting with https, and localhost. **Not in a published artifact**, its page may not connect anywhere: there both functions throw `page`
 
 ## Weapons
 `weapon/` is a weapon as a machine, without graphics: one state (slide, barrel, trigger, striker, rounds, what is taken off) moved by steps of 1/8000 s. Parts, hands, particles and sound only read it, so any movement can be stopped, slowed down or spoiled and nothing falls apart. Runs in Node too, there import `weapon/index.js`, not the whole engine.

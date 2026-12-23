@@ -1,0 +1,235 @@
+// A room for a few players, straight between their browsers (WebRTC). Whoever makes the room is the host, the others come by its link.
+// No server of our own: the free cloud of PeerJS only introduces the browsers to each other, what the game sends does not go through it.
+// Everybody is connected to the host alone, so the host decides what is true. Used in demo/duel.js, described in README.md, Multiplayer
+import { createClock } from './clock.js';
+
+const SILENCE = 10, TRIES = 20;   // seconds without a word after which a player is gone, and that a connection may take to open
+const LETTERS = 'abcdefghjkmnpqrstuvwxyz23456789';   // without those that look alike
+const now = () => performance.now() / 1000;
+const word = (n = 10) => Array.from(crypto.getRandomValues(new Uint32Array(n)), v => LETTERS[v % LETTERS.length]).join('');
+const EVENTS = new Set(['join', 'leave', 'close']);   // of the room itself, no message can pretend to be one
+const nameOf = v => typeof v === 'string' ? v.trim().slice(0, 24) : '';
+const idOf = (game, code) => `slop-${String(game).replace(/[^a-z0-9]+/gi, '')}-${code}`;
+
+// What went wrong, for a game to say in its own words by `code`
+const ERRORS = {
+  page: 'This page may not connect to other browsers. Published artifacts can not, the game has to run at an address of its own',
+  server: 'The server that introduces players does not answer',
+  missing: 'There is no such room, or its host has left',
+  blocked: 'The browsers can not reach each other, one of the networks does not allow it',
+  full: 'The room is full',
+  version: 'The other player has another version of the game',
+  closed: 'The room is closed',
+  lost: 'The connection is lost'
+};
+export class RoomError extends Error {
+  constructor(code, cause) { super(ERRORS[code], { cause }); this.name = 'RoomError'; this.code = code; }
+}
+
+// Address that brings another player to the room: this page with ?join=<code>, on the same view
+export function inviteLink(code, page = location.href) {
+  const url = new URL(page);
+  url.searchParams.set('join', code);
+  return url.href;
+}
+// Code of the room from a link, or from what a player typed. Without an argument from the address of this page. '' = none
+export function invitation(text = location.href) {
+  let code = String(text).trim();
+  try { code = new URL(code).searchParams.get('join') ?? ''; } catch {}
+  code = code.toLowerCase();
+  return /^[a-z0-9]{4,32}$/.test(code) ? code : '';
+}
+
+// Opens the way to the server. Resolves when it knows us by `id`
+async function meet(id, server) {
+  if (!globalThis.RTCPeerConnection) throw new RoomError('page');
+  await import('./peerjs.js');
+  return new Promise((done, fail) => {
+    const peer = new globalThis.peerjs.Peer(id, { debug: 0, ...server });
+    let refused = false;
+    const see = e => { if (/^(connect-src|webrtc)/.test(e.effectiveDirective)) { refused = true; end('page'); } };
+    const timer = setTimeout(() => end('server'), TRIES * 1000);
+    const tidy = () => { clearTimeout(timer); document.removeEventListener('securitypolicyviolation', see); peer.off('error', bad); };
+    const end = (code, cause) => { tidy(); peer.on('error', () => {}); peer.destroy(); fail(new RoomError(code, cause)); };
+    // The report that the page is not allowed to connect comes a moment after the error itself
+    const bad = e => setTimeout(() => { if (!refused) end('server', e); }, 50);
+    document.addEventListener('securitypolicyviolation', see);
+    peer.on('error', bad);
+    peer.once('open', () => { tidy(); done(peer); });
+  });
+}
+
+// One connection: a reliable channel for what must arrive and a fast one for what is old in a moment
+function createWire(conn, hear, gone) {
+  const newest = Object.create(null);
+  let fast = null, count = 0, open = true;
+  const wire = {
+    heard: now(),
+    send(type, data, quick) {
+      if (!open) return;
+      if (quick && fast?.readyState === 'open') { if (fast.bufferedAmount < 65536) fast.send(JSON.stringify([type, data, ++count])); }
+      else if (conn.open) conn.send([type, data]);
+    },
+    // Lets the last words leave first
+    close(wait = 0) { if (!open) return; open = false; if (wait) setTimeout(() => conn.close(), wait); else conn.close(); }
+  };
+  const take = (type, data) => { if (!open || typeof type !== 'string') return; wire.heard = now(); hear(type, data); };
+  const lose = () => { if (open) { open = false; conn.close(); gone(); } };
+  // Both sides make the same channel, so nothing has to be agreed on
+  fast = conn.peerConnection.createDataChannel('fast', { negotiated: true, id: 100, ordered: false, maxRetransmits: 0 });
+  fast.onmessage = e => {
+    let m;
+    try { m = JSON.parse(e.data); } catch { return; }
+    if (!Array.isArray(m) || !(m[2] > (newest[m[0]] ?? 0))) return;   // something newer of this kind has already come
+    newest[m[0]] = m[2];
+    take(m[0], m[1]);
+  };
+  conn.on('data', m => { if (Array.isArray(m)) take(m[0], m[1]); });
+  conn.on('close', lose);
+  conn.on('error', lose);
+  return wire;
+}
+
+// options, the same for both functions:
+//   game, version   only players with the same of both meet
+//   name            of this player, at most 24 characters
+//   server          another PeerServer or other TURN servers, as options of PeerJS: { host, port, path, secure, config: { iceServers } }
+// createRoom also: max   players together with the host (2), data   anything about the game that who comes should know, such as the map
+export async function createRoom(options) {
+  const code = word(), peer = await meet(idOf(options.game, code), options.server);
+  return createSession(options, peer, code, null);
+}
+// code = also a whole link
+export async function joinRoom(code, options) {
+  const wanted = invitation(code);
+  if (!wanted) throw new RoomError('missing');
+  const peer = await meet(undefined, options.server);
+  try {
+    // The same tab that comes again, such as after a reload, takes its old place
+    const slot = 'room-' + wanted;
+    let key = word(16);
+    try { key = sessionStorage.getItem(slot) ?? key; sessionStorage.setItem(slot, key); } catch {}
+    return await new Promise((done, fail) => {
+      const conn = peer.connect(idOf(options.game, wanted), { reliable: true, metadata: { version: String(options.version ?? ''), name: nameOf(options.name), key } });
+      const stop = (c, cause) => { clearTimeout(timer); fail(new RoomError(c, cause)); }, timer = setTimeout(() => stop('blocked'), TRIES * 1000);
+      peer.on('error', e => stop(e.type === 'peer-unavailable' ? 'missing' : e.type === 'webrtc' ? 'blocked' : 'server', e));
+      conn.on('error', e => stop('blocked', e));
+      conn.on('close', () => stop('blocked'));
+      conn.once('open', () => {
+        let session = null;
+        const wire = createWire(conn, (type, data) => {
+          if (session) return session.hear(type, data);
+          if (type === '/no') { stop(ERRORS[data] ? data : 'closed'); wire.close(); }
+          if (type === '/welcome') { clearTimeout(timer); session = createSession(options, peer, wanted, { wire, ...data }); done(session.room); }
+        }, () => session ? session.end('lost') : stop('blocked'));
+      });
+    });
+  } catch (e) { peer.destroy(); throw e; }
+}
+
+// `welcome` = what the host said to a guest: { wire, you, players, data }. null = we are the host
+function createSession(options, peer, code, welcome) {
+  const hosting = !welcome, wires = new Map(), players = new Map(), ears = new Map(), clock = createClock(), max = options.max ?? 2;
+  let closed = false, next = 1, wait = 1;
+  const player = (id, name, more) => ({ id, name, ping: 0, ...more });
+  if (hosting) players.set('host', player('host', nameOf(options.name)));
+  else { for (const p of welcome.players) players.set(p.id, player(p.id, p.name)); wires.set('host', welcome.wire); }
+
+  // An error in the game must not break the connection
+  const tell = (event, ...values) => { for (const fn of [...ears.get(event) ?? []]) try { fn(...values); } catch (e) { console.error(e); } };
+  const room = {
+    code, hosting, players,                         // players: Map of id -> { id, name, ping in seconds }, with this player and in the order they came
+    get link() { return inviteLink(code); },
+    get me() { return players.get(hosting ? 'host' : welcome.you); },
+    data: hosting ? options.data ?? null : welcome.data,
+    get closed() { return closed; },
+    time: () => hosting ? now() : clock.time(),     // seconds, the same moment for everybody
+
+    // A guest speaks to the host only, the host to all or to the player `to`. fast: may get lost, for what is sent many times a second
+    send(type, data = null, { to, fast = false } = {}) {
+      if (type[0] === '/' || EVENTS.has(type)) throw new Error(`A message can not be called ${type}`);
+      for (const [id, wire] of wires) if (to === undefined || to === id) wire.send(type, data, fast);
+    },
+    // join(player), leave(player), close(code of the reason), anything else is a message: (data, player)
+    on(event, fn) {
+      if (!ears.has(event)) ears.set(event, new Set());
+      ears.get(event).add(fn);
+      return () => ears.get(event).delete(fn);
+    },
+    leave: () => end('')
+  };
+  const list = () => [...players.values()].map(({ id, name }) => ({ id, name }));
+
+  // For the host `from` is the guest who speaks
+  function hear(type, data, from = 'host') {
+    if (closed) return;
+    if (type[0] !== '/') { const p = players.get(from); if (p && !EVENTS.has(type)) tell(type, data, p); return; }
+    if (hosting) {
+      if (type === '/ping' && Array.isArray(data)) { players.get(from).ping = Number.isFinite(data[1]) ? data[1] : 0; wires.get(from).send('/pong', [data[0], now()], true); }
+      if (type === '/bye') drop(from);
+      return;
+    }
+    if (type === '/pong') { clock.answer(data[0], data[1]); players.get('host').ping = clock.ping; }
+    if (type === '/join') { players.set(data.id, player(data.id, data.name)); tell('join', players.get(data.id)); }
+    if (type === '/leave') { const p = players.get(data); players.delete(data); if (p) tell('leave', p); }
+    if (type === '/bye') end('closed');
+  }
+
+  function drop(id) {
+    const p = players.get(id), wire = wires.get(id);
+    if (!p) return;
+    players.delete(id); wires.delete(id);
+    wire.close();
+    for (const w of wires.values()) w.send('/leave', id);
+    tell('leave', p);
+  }
+  function welcomeGuest(conn) {
+    conn.on('error', () => {});
+    conn.once('open', () => {
+      if (closed) return conn.close();
+      const about = conn.metadata ?? {}, key = String(about.key ?? '');
+      let id = null;
+      const wire = createWire(conn, (type, data) => { if (id) hear(type, data, id); }, () => { if (id) drop(id); });
+      const same = about.version === String(options.version ?? '');
+      if (same) for (const p of players.values()) if (key && p.key === key) drop(p.id);
+      if (!same || players.size >= max) { wire.send('/no', same ? 'full' : 'version'); return wire.close(1000); }
+      id = 'guest-' + next++;
+      const p = player(id, nameOf(about.name));
+      Object.defineProperty(p, 'key', { value: key });   // not to be listed, whoever knows it could take the place
+      for (const w of wires.values()) w.send('/join', { id, name: p.name });
+      players.set(id, p); wires.set(id, wire);
+      wire.send('/welcome', { you: id, players: list(), data: room.data });
+      tell('join', p);
+    });
+  }
+
+  function end(reason) {
+    if (closed) return;
+    for (const w of wires.values()) { w.send('/bye'); w.close(200); }
+    closed = true;
+    clearInterval(beat);
+    removeEventListener('pagehide', bye);
+    setTimeout(() => peer.destroy(), 300);
+    tell('close', reason);
+  }
+  const bye = () => room.leave();
+  addEventListener('pagehide', bye);
+
+  function ask() { welcome.wire.send('/ping', [now(), clock.ping], true); }
+  const beat = setInterval(() => {
+    if (!hosting) ask();
+    for (const [id, w] of [...wires]) if (now() - w.heard > SILENCE) { if (hosting) drop(id); else end('lost'); }
+  }, 1000);
+
+  peer.removeAllListeners('error');
+  peer.on('error', () => {});
+  if (hosting) {
+    peer.on('connection', welcomeGuest);
+    peer.on('open', () => { wait = 1; });
+    // Players who already play do not need the server, but without it the link would stop working
+    peer.on('disconnected', () => { if (closed) return; setTimeout(() => { if (!closed && !peer.destroyed && peer.disconnected) peer.reconnect(); }, wait * 1000); wait = Math.min(wait * 2, 30); });
+    return room;
+  }
+  for (let i = 0; i < 5; i++) setTimeout(() => { if (!closed) ask(); }, i * 60);   // the clock is right soon after coming
+  return { room, hear, end };
+}
