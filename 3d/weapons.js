@@ -17,6 +17,7 @@
 //     hide: [names of parts it takes the place of], pose: what it changes in shooting.pose, such as { sight, relief }, see hold() in person.js, eye: as below }] }] things to choose from, for example sights.
 //     The same options go to gun.attach() of firearm.js
 //   eye: { at: [x, y, z] the middle of the sight, far: metres from it to the eye } adds a button that looks through the sight
+//   moves: { list: [{ id, name, group }], play: async id => run from take.js } what hands do with it in the game, needs mechanics, shooting and hands: every one can be played and is recorded anew each time, so it may differ
 //   side: 'Left' | 'Right' | 'Top' | 'Front' | 'Back' where it is seen from first
 // }
 export const WEAPONS = [];

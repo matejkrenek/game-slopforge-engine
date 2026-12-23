@@ -15,7 +15,7 @@ const JOINTS = [['Knuckle', -40, 90], ['Middle joint', -15, 100], ['Last joint',
 // weapon = one from weapons.js, nodes = its parts, root = what they are in. changed() = something moved, panel() = the panel has to be drawn again
 export function createGripsView({ weapon, nodes, root, scene, changed, panel }) {
   const { hands: about, mechanics } = weapon, machine = mechanics && createPistol(mechanics).set({ rounds: mechanics.magazine.rounds, chamber: true });
-  let on = false, hands = null, loading = null, id = about.grips[0].id, grip = null, finger = 'index', stop = -1, live = null, solid = null, note = '', gone = false, known = about.grips, edited = false;
+  let on = false, hands = null, loading = null, id = about.grips[0].id, grip = null, finger = 'index', stop = -1, live = null, solid = null, note = '', gone = false, played = null, arms = null, known = about.grips, edited = false;
   const other = side => side === 'left' ? 'right' : 'left', saved = name => known.find(g => g.id === name);
   const store = openGrips(weapon.id, about.grips, list => { known = list; for (const g of list) if (g.id !== id) hands?.add(g); if (!edited) choose(id, false); if (hands) { apply(); panel(); } }, text => { note = text; panel(); });
 
@@ -31,7 +31,7 @@ export function createGripsView({ weapon, nodes, root, scene, changed, panel }) 
   }
   // The weapon as this grip needs it: null = as it is, otherwise a pose, {} = everything at rest
   function pose() {
-    if (!on || !grip) return null;
+    if (!on || !grip || played) return null;
     if (grip.show) return {};
     if (stop < 0 || !machine) return null;
     if (grip.fingers[finger].by !== 'trigger') return null;
@@ -50,6 +50,7 @@ export function createGripsView({ weapon, nodes, root, scene, changed, panel }) 
   // After the parts have moved
   function place() {
     if (!hands) return;
+    if (played) { arms.root.visible = true; played.run.wear(arms, played.time); return; }
     hands.arms.root.visible = on;
     if (!on) return;
     const x = grip.fingers[finger], own = Array.isArray(x) || x.by === 'trigger' ? null : { [x.by]: x.poses[Math.max(0, stop)][0] }, state = stop >= 0 && !own ? machine.state : live;
@@ -59,17 +60,33 @@ export function createGripsView({ weapon, nodes, root, scene, changed, panel }) 
     on = want;
     if (on && !hands) {
       note = 'Loading…'; panel();
-      loading ??= createArms(about.model, about);
-      const arms = await loading;
+      await load();
       if (gone) return;
+      note = '';
+    }
+    apply(); changed(); panel();
+  }
+  function load() {
+    return loading ??= createArms(about.model, about).then(async loaded => {
+      if (gone) return;
+      arms = loaded;
       arms.root.position.set(...(about.eyes ?? [0, 0, 0]));
+      arms.root.visible = false;
       scene.add(arms.root);
       hands = createHands(arms, known, name => nodes[name] ?? root);
       hands.life = 0;   // still, to look at
       if (skin?.now.model) await dress();
-      note = '';
-    }
-    apply(); changed(); panel();
+    });
+  }
+  // The arms do what was recorded, see take.js. null = back to the grip that is looked at
+  function follow(run, time) {
+    if (!run && !played) return;
+    const was = played?.run;
+    played = run && { run, time };
+    if (run === was || !arms) return;
+    arms.root.position.set(...(run?.eyes ?? about.eyes ?? [0, 0, 0]));
+    if (!run) for (const side of ['right', 'left']) hands.hold(side, null);
+    if (!run) apply();
   }
 
   // --- Touching the surface, all in the space of the arms
@@ -119,6 +136,7 @@ export function createGripsView({ weapon, nodes, root, scene, changed, panel }) 
   const line = el('p', { className: 'w-note' });
   line.setAttribute('role', 'status');
   function draw() {
+    if (played) return el('div', { className: 'w-hands' }, ...skin ? [pick('Gloves', skin.skins.map(s => [s.id, s.name]), skin.now.id, skin.pick)] : []);
     const show = el('input', { type: 'checkbox', checked: on });
     show.addEventListener('change', () => turnOn(show.checked));
     const box = el('div', { className: 'w-hands' }, el('label', { className: 'w-check' }, show, 'Hands'));
@@ -152,14 +170,14 @@ export function createGripsView({ weapon, nodes, root, scene, changed, panel }) 
   }
   return {
     get on() { return on; }, get grip() { return grip; }, get hands() { return hands; }, get store() { return store; },
-    turnOn, choose, place, pose, draw, measure() { measure(); return note; },
+    turnOn, choose, load, follow, place, pose, draw, measure() { measure(); return note; },
     // Trigger finger: which of its shapes is shown, -1 = off the trigger
     trigger(i) { finger = FINGERS.find(f => grip.fingers[f]?.by === 'trigger') ?? finger; stop = i; solid = null; apply(); panel(); },
-    get show() { return on && grip?.show || null; },
+    get show() { return on && !played && grip?.show || null; },
     // State of the machine that is being played below
     live(state) { live = state; if (hands && on) hands.finger = stop >= 0 || state.trigger.touch > 0; },
     // Places the camera should see
-    points() { if (!on || !hands) return []; const b = side().arm.bones; return ['hand', ...FINGERS.map(f => f + 3)].map(n => b[n].getWorldPosition(new THREE.Vector3())); },
+    points() { if (!on && !played || !hands) return []; const b = (grip ? side() : hands.sides.right).arm.bones; return ['hand', ...FINGERS.map(f => f + 3)].map(n => b[n].getWorldPosition(new THREE.Vector3())); },
     dispose() { gone = true; skin?.close(); hands?.arms.root.removeFromParent(); }
   };
 }

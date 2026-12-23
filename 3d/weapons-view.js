@@ -15,6 +15,8 @@ import { WEAPONS } from './weapons.js';
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const SIDES = { Left: [-1, 0.05, 0], Right: [1, 0.05, 0], Top: [0.001, 1, 0.02], Front: [0.25, 0.12, -1], Back: [0.12, 0.3, 1] };
 
+const FOV = 26, HELD_FOV = 46;   // degrees: an object from far away, and hands as person.js shows them
+
 // A dark studio with large soft lamps, only for reflections
 function studio() {
   const scene = new THREE.Scene(), box = new THREE.BoxGeometry(1, 1, 1);
@@ -41,7 +43,7 @@ export function createWeaponsView(root, setSub) {
 
   const picture = createPicture(canvas, { exposure: 1, bloom: 0.03, aoReach: [0.012, 0.012], vignette: 0.12, grain: 0.01 });
   picture.renderer.localClippingEnabled = true;
-  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(26, 1, 0.02, 6), controls = new OrbitControls(camera, canvas);
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(FOV, 1, 0.02, 6), controls = new OrbitControls(camera, canvas);
   scene.background = new THREE.Color('#53565b');
   scene.environmentIntensity = 1;
   Object.assign(controls, { minDistance: 0.07, maxDistance: 2, enableDamping: true, dampingFactor: 0.12, zoomToCursor: true });
@@ -58,7 +60,7 @@ export function createWeaponsView(root, setSub) {
   const inside = new THREE.MeshBasicMaterial({ color: '#8c4a43', side: THREE.BackSide, clippingPlanes: [plane] });   // the inner side of a cut wall seen through the cut looks like the cut itself
   let weapon = null, nodes = {}, rests = new Map(), away = new Map(), skins = [], rounds = [], panel = null, pose = null, hands = null, shots = null, moment = null, sfx = null;
   let fitted = {}, hidden = [];   // chosen attachments: { slot: { option, object } }, names of parts they hide
-  let spread = 0, filled = 0, cut = null, names = false, writing = true, picked = null, alone = false, shown = false, dirty = true, frame = 0, turn = 0, fly = null;
+  let spread = 0, filled = 0, cut = null, names = false, writing = true, picked = null, alone = false, move = null, fallen = [], shown = false, dirty = true, frame = 0, turn = 0, fly = null;
   const draw = () => { dirty = true; };
   controls.addEventListener('change', draw);
   controls.addEventListener('start', () => { fly = null; });
@@ -97,7 +99,8 @@ export function createWeaponsView(root, setSub) {
       foot.hidden = false;
       panel = createWeaponPanel(foot, {
         spec: weapon.mechanics, ...shots ? { sound: sfx, speed: 1, tail: 2.5 } : {},
-        show(p, now) { pose = p; moment = now; hands?.live(now.state); place(); shots?.burn(now.run, now.time, now); keepInView(); }
+        ...weapon.moves && hands ? { moves: { list: weapon.moves.list, play: async id => (await Promise.all([weapon.moves.play(id), hands.load()]))[0] }, onOpen: opened } : {},
+        show(p, now) { pose = p; moment = now; hands?.follow(now.run.wear ? now.run : null, now.time); hands?.live(now.state); place(); shots?.burn(now.run, now.time, now); keepInView(); }
       });
     }
     else foot.hidden = true;
@@ -107,6 +110,18 @@ export function createWeaponsView(root, setSub) {
     fit();
     look(weapon.side ?? 'Left', true);
     drawList(); drawSide(); setSub(weapon.id);
+  }
+  // What hands do with it was chosen, null = the weapon alone again. The first one is seen as the player sees it, then the camera stays where it is
+  function opened(id) {
+    const was = move;
+    move = id;
+    for (const o of fallen) o.removeFromParent();
+    fallen = id ? panel.run.loose : [];
+    for (const o of fallen) scene.add(o);
+    if (!id && was) look(weapon.side ?? 'Left', true);
+    eyes.hidden = !id;
+    drawSide();
+    if (id && !was) lookOut();
   }
   // Every mesh gets a material of its own, so that it can be cut and lit up
   function prepare(root) {
@@ -163,7 +178,7 @@ export function createWeaponsView(root, setSub) {
     picture.look.aoReach = [l * 0.05, l * 0.05];
   }
   function clear() {
-    panel?.dispose(); hands?.dispose(); shots?.dispose(); panel = null; pose = null; hands = null; shots = null; moment = null; laid = 0; picked = null; alone = false;
+    panel?.dispose(); hands?.dispose(); shots?.dispose(); panel = null; pose = null; hands = null; shots = null; moment = null; laid = 0; picked = null; alone = false; move = null; fallen = []; eyes.hidden = true;
     foot.replaceChildren();
     for (const o of skins) o.material.dispose();
     if (weapon) scene.children.filter(o => o !== sun && o !== sun.target).forEach(o => scene.remove(o));
@@ -177,6 +192,7 @@ export function createWeaponsView(root, setSub) {
     const only = hands?.show, wanted = hands?.pose() ?? pose;   // a grip may want its part alone and at rest
     if (wanted) {
       applyPose(nodes, wanted);
+      moment?.run.dress?.(nodes, moment.time);
       for (const g of rounds) { const kind = only ? 'live' : wanted[g.name]?.kind; if (only) g.visible = true; g.traverse(o => { if (/^(case|primer|bullet|case_fired)$/.test(o.name)) o.visible = (o.name === 'case_fired') === (kind === 'case'); }); }
     }
     for (const [o, v] of away) {
@@ -185,6 +201,7 @@ export function createWeaponsView(root, setSub) {
       if (off || spread) o.position.addScaledVector(away.get(nodes[wanted?.[o.name]?.with]) ?? v, off ? Math.max(spread, 1) : spread);
     }
     if (shots && moment) shots.move(moment.run, moment.time);
+    moment?.run.scatter?.(moment.time);
     for (const o of skins) {
       const p = o.userData.part, mark = o.name.startsWith('markings');
       const show = !(mark && !writing) && !(alone && picked && !inPart(o, picked)) && !hidden.some(id => inPart(o, id)) && !(only && !only.some(id => inPart(o, id)));
@@ -225,6 +242,7 @@ export function createWeaponsView(root, setSub) {
     return box;
   }
   function look(name, now, id) {
+    if (name && camera.fov !== FOV) { camera.fov = FOV; camera.updateProjectionMatrix(); }
     const b = bounds(id);
     if (b.isEmpty()) return;
     b.getCenter(middle); b.getSize(size);
@@ -236,6 +254,13 @@ export function createWeaponsView(root, setSub) {
     draw();
   }
 
+  // Out of the eyes of the one who holds it, with the angle at which the game shows hands
+  function lookOut() {
+    camera.fov = HELD_FOV; camera.updateProjectionMatrix();
+    camera.position.copy(panel.run.eyes); controls.target.copy(panel.run.eyes).add(step.set(0, 0, -0.45));
+    fly = null;
+    draw();
+  }
   // The eye behind the sight
   const eyeOf = () => Object.values(fitted).find(f => f.option.eye)?.option.eye ?? weapon.eye;
   function lookThrough() {
@@ -294,7 +319,10 @@ export function createWeaponsView(root, setSub) {
     const all = partsOf(), p = all.find(x => x.id === picked), wide = weapon.width ?? 0.016, writes = all.some(x => x.layer);
     const cutRange = range('Place of the cut', -wide, wide, 0.0002, cut ?? 0, v => { cut = v; place(); });
     cutRange.hidden = cut === null;
+    const { list = [] } = panel && hands && weapon.moves || {};
     side.replaceChildren(
+      ...list.length ? [el('h2', { textContent: 'Animations' })] : [],
+      ...[...new Set(list.map(m => m.group))].flatMap(g => [el('h3', { textContent: g }), el('div', { className: 'w-buttons' }, ...list.filter(m => m.group === g).map(m => button(m.name, m.id === move, () => panel.perform(m.id))))]),
       ...weapon.fill && !panel ? [range(weapon.fill.name, 0, weapon.fill.max, 1, filled, v => { filled = v; pose = weapon.fill.pose(v); place(); })] : [],
       ...(weapon.attachments ?? []).flatMap(({ id, name, options }) => [el('h2', { textContent: name }), el('div', { className: 'w-buttons' },
         ...[{ name: 'Own' }, ...options].map(o => button(o.name, (fitted[id]?.option.id ?? undefined) === o.id, () => attach(id, o.id ? o : null).catch(console.error))))]),
@@ -307,7 +335,9 @@ export function createWeaponsView(root, setSub) {
         : !all.length ? [] : [el('p', { className: 'w-hint', textContent: 'Click a part to see what it does.' })],
       ...hands ? [hands.draw()] : []);
   }
-  tools.append(...Object.keys(SIDES).map(n => button(n, null, () => look(n))));
+  const eyes = button('Eyes', null, lookOut);
+  eyes.hidden = true;
+  tools.append(eyes, ...Object.keys(SIDES).map(n => button(n, null, () => look(n))));
 
   // --- Names over the picture, those that would lie over another one are left out
   const tags = new Map(), at = new THREE.Vector3();

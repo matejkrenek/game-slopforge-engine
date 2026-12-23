@@ -292,6 +292,7 @@ weapon.update(dt); applyPose(nodes, poseOf(spec, weapon.state));
 - **Pose**: `{ part: { pos, rot, scale, visible, off, kind } }`, a difference from the rest position in metres and radians. A part with `off` is placed by whoever holds it, one with `with` still lies in that other part. Rounds: `round_chamber`, `round_feed` and those in the magazine, `kind` is `live` or `case`. What was ejected comes in the event, the game takes it from there
 - **Panel**: `createWeaponPanel(element, { spec, show(pose) })` plays `demos` slowly, by moments and by events. With `sound: sfx` it is heard too. A demo with `quick: 'Shoot'` has a button of its own
 - **Shooting in the Objects view** (`3d/shots.js`): a weapon with `mechanics` and `shooting` there is kicked, flashes, smokes and throws cases while a demo plays, at any speed and when time goes back
+- **Hands at work in the Objects view** (`3d/take.js`): `moves: { list: [{ id, name, group }], play: async id => run }` of an object in `extend({ weapons })` adds the list Animations there: reloading, looking the weapon over, running. The game does the move with its own code, usually with `createDouble(stage, { outside: false })` in an empty scene, `createTake(gun)` keeps every moment of it, and the view plays it on the model that is looked at: from any side or out of the eyes, slowly, back, cut open. The example is `range/performance.js` in `game-makeitquick-slop`
 - **Sound**: `createWeaponSound(weapon, sfx)`, see Adaptive sounds. `spec.sounds` gives events other sounds than those of the same name
 
 ## Saved edits
