@@ -77,7 +77,7 @@ export function createPistol(spec, { bus = createBus(), random = Math.random, st
       g.connected = false;
       // A slow squeeze is a precise one
       say('sear-break', { ...hit(g.v, T.fast), precision: 1 - 0.7 * clamp(g.v / T.fast, 0, 1) });
-    }
+    } else if (before < T.break && g.x >= T.break) say('trigger-dead', { ...hit(g.v, T.fast), on: closed() ? 'uncocked' : 'open' });
   }
 
   function moveStriker(dt) {

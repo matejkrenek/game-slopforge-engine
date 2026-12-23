@@ -6,6 +6,7 @@ export const EVENTS = {
   'trigger-touch': 'Finger on the trigger, its safety goes in',
   'trigger-wall': 'The slack is taken up, the pull gets heavy',
   'sear-break': 'The striker is let go',
+  'trigger-dead': 'Pulled all the way and nothing was let go: the slide is open or the striker is down already. on = open, uncocked',
   'trigger-reset': 'Click on the way back, the next shot is possible',
   'trigger-free': 'Finger off the trigger',
   // shot
