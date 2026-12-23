@@ -12,8 +12,48 @@
 .story input:focus,.story textarea:focus{border-color:var(--time);outline:0}
 .story p{color:var(--dim);font-weight:400;padding:8px 10px}
 
-.script .head input{background:none;font-weight:600;margin-left:-8px}
-.script textarea{flex:1;resize:none;border:0;border-radius:0;background:none;padding:28px max(24px,50% - 350px) 40vh;font-size:16px;line-height:1.65}
+.story .adding{display:flex;gap:2px}
+.script .head{display:flex;align-items:center;gap:8px}
+.script .head input{flex:1;background:none;font-weight:600;margin-left:-8px}
+.format{display:flex;flex:none}
+.format button{width:32px;padding:0;color:var(--dim);font-weight:600}
+.format button:hover{color:var(--ink)}
+.format .italic{font-style:italic}
+.format .list,.format .quote{font-size:20px}
+.format .quote{padding-top:8px}
+/* The text being written, md- classes come from writer.js */
+.story .script .cm-editor{flex:1;min-height:0;outline:0}
+.story .script .cm-scroller{font:16px/1.65 Inter,system-ui,sans-serif}
+.story .script .cm-content{padding:28px max(24px,50% - 350px) 40vh;caret-color:var(--ink)}
+.story .script .cm-line{padding:0}
+.story .script .cm-placeholder{color:var(--dim)}
+.story .script .md-h1,.story .script .md-h2,.story .script .md-h3,.story .script .md-h4{font-weight:600;line-height:1.3}
+.story .script .md-h1{font-size:28px;padding:16px 0 6px}
+.story .script .md-h2{font-size:22px;padding:14px 0 4px}
+.story .script .md-h3{font-size:18px;padding:10px 0 2px}
+.story .script .md-h4{padding:8px 0 0}
+.script .cm-line:first-child{padding-top:0!important}
+.script .md-strong{font-weight:600;color:#fff}
+.script .md-em{font-style:italic}
+.script .md-strike,.script .md-done{text-decoration:line-through;color:var(--dim)}
+.script .md-link{color:var(--time)}
+.script .md-mark{color:var(--dim);font-weight:400}
+.script .md-code,.story .script .md-block{font-family:ui-monospace,Consolas,monospace;font-size:14px;background:var(--field)}
+.script .md-code{padding:2px 4px;border-radius:3px}
+.story .script .md-block{padding:0 12px}
+.story .script .md-quote{padding-left:16px;border-left:3px solid var(--line);color:var(--dim)}
+.script .md-item{text-indent:-1.5em}
+.script .md-bullet{display:inline-block;box-sizing:border-box;min-width:1.5em;padding-right:.4em;text-indent:0;color:var(--dim);white-space:pre}
+.script .md-bullet input{width:15px;height:15px;margin:0;vertical-align:-2px;accent-color:var(--time)}
+.script .md-rule{display:inline-block;width:100%;height:1px;vertical-align:middle;background:var(--dim)}
+.story .script .cm-panels{border:0;background:var(--head);color:var(--ink)}
+.story .script .cm-search{padding:6px 30px 6px 12px;font-size:14px}
+.story .script .cm-search .cm-textfield{width:240px;padding:5px 8px;font-size:14px;border:1px solid transparent;background:var(--field)}
+.story .script .cm-search .cm-textfield:focus{border-color:var(--time)}
+.story .script .cm-search label{font-size:13px;color:var(--dim)}
+.story .script .cm-search input[type=checkbox]{width:auto}
+.story .script .cm-search .cm-button{border:0;font-size:13px;background:var(--hover);color:inherit}
+.story .script .cm-search [name=close]{color:inherit}
 
 .story input[type=search]{flex:none;width:auto;margin:8px 8px 2px}
 .tree .row>button{flex:none;padding:0 6px;color:var(--dim)}
@@ -62,6 +102,7 @@
   .story,.story.talks{grid-template:34% minmax(0,1fr)/minmax(0,1fr)}
   .talks .lib{grid-row:auto}
   .talks aside{display:none}
+  .script .head{flex-wrap:wrap}
   .story input,.story textarea{font-size:16px}
   .tree .row>button{opacity:1!important}
   .phrase>button{opacity:1!important;min-height:36px}
