@@ -92,11 +92,30 @@ void main() {
 const FINAL = `
 varying vec2 vUv;
 uniform sampler2D map, glow;
-uniform float bloom, vignette, grain, time;
+uniform float bloom, vignette, grain, time, aspect, daze, dark;
+uniform vec4 shake;   // right, up in shares of the height, roll, zoom
 void main() {
-  vec3 c = mix(texture2D(map, vUv).rgb, texture2D(glow, vUv).rgb, bloom);
-  vec2 q = vUv - 0.5;
+  vec2 q = vUv - 0.5, uv = vUv;
+  if (shake != vec4(0.0, 0.0, 0.0, 1.0)) {
+    vec2 p = vec2(q.x * aspect, q.y) / shake.w;
+    float s = sin(shake.z), k = cos(shake.z);
+    p = vec2(p.x * k - p.y * s, p.x * s + p.y * k) - shake.xy;
+    uv = vec2(p.x / aspect, p.y) + 0.5;
+  }
+  vec3 c = texture2D(map, uv).rgb;
+  if (daze > 0.0) {
+    // Edges are smeared away from the middle, red the furthest. The middle, where the sights are, stays sharp
+    vec2 way = q * daze * smoothstep(0.03, 0.4, dot(q, q)) * 0.09;
+    float turn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    c = vec3(0.0);
+    for (int i = 0; i < 6; i++) {
+      vec2 at = uv - way * (float(i) + turn) / 6.0;
+      c += vec3(texture2D(map, at - way * 0.22).r, texture2D(map, at).g, texture2D(map, at + way * 0.22).b) / 6.0;
+    }
+  }
+  c = mix(c, texture2D(glow, uv).rgb, bloom);
   c *= 1.0 - vignette * smoothstep(0.15, 0.75, dot(q, q) * 1.6);
+  c *= 1.0 - dark * smoothstep(0.05, 0.5, dot(q, q));
   gl_FragColor = vec4(c, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -124,7 +143,7 @@ export function createPicture(canvas, { quality = 'high', ...look } = {}) {
   const ao = shader(AO, { worldDepth: null, heldDepth: null, worldLens: lens(), heldLens: lens(), dot_: vec(), reach: new THREE.Vector2(...look.aoReach) }, { defines: { SAMPLES: 16 } });
   const blur = shader(BLUR, { map: null, way: vec() }), join = shader(JOIN, { world: null, held: null, corners: white, ao: look.ao });
   const down = shader(DOWN, { map: null, dot_: vec(), first: 0 }), up = shader(UP, { map: null, dot_: vec(), power: 1 }, { blending: THREE.AdditiveBlending, transparent: true });
-  const final = shader(FINAL, { map: null, glow: null, bloom: look.bloom, vignette: look.vignette, grain: look.grain, time: 0 }, { toneMapped: true });
+  const final = shader(FINAL, { map: null, glow: null, bloom: look.bloom, vignette: look.vignette, grain: look.grain, time: 0, aspect: 1, daze: 0, dark: 0, shake: new THREE.Vector4(0, 0, 0, 1) }, { toneMapped: true });
 
   let level = QUALITY[quality] ? quality : 'high', q = QUALITY[level], W = 0, H = 0, targets = null, size = [0, 0, 1], frame = 0;
   const target = (w, h, more) => new THREE.WebGLRenderTarget(Math.max(1, Math.round(w)), Math.max(1, Math.round(h)), { type: THREE.HalfFloatType, depthBuffer: false, ...more });
@@ -168,6 +187,7 @@ export function createPicture(canvas, { quality = 'high', ...look } = {}) {
 
   const picture = {
     renderer, look, canvas,
+    shock: null,   // what shakes the finished picture: { x, y, roll, zoom, daze, dark }, see senses.js
     get quality() { return level; },
     get size() { return { w: W, h: H }; },
     setQuality(id) { if (!QUALITY[id] || id === level) return; level = id; q = QUALITY[id]; if (size[0]) make(); picture.onQuality?.(id); },
@@ -214,7 +234,9 @@ export function createPicture(canvas, { quality = 'high', ...look } = {}) {
       renderer.autoClear = false;   // each level is added to the larger one
       for (let i = glow.length - 1; i > 0; i--) { up.uniforms.dot_.value.set(1 / glow[i].width, 1 / glow[i].height); pass(up, glow[i - 1], { map: glow[i].texture }); }
       renderer.autoClear = true;
-      pass(final, null, { map: joined.texture, glow: glow[0].texture, bloom: look.bloom / glow.length * 2, vignette: look.vignette, grain: look.grain, time: frame++ % 64 / 64 });
+      const { x = 0, y = 0, roll = 0, zoom = 1, daze = 0, dark = 0 } = picture.shock ?? {};
+      final.uniforms.shake.value.set(x, y, roll, zoom);
+      pass(final, null, { aspect: W / H, daze, dark, map: joined.texture, glow: glow[0].texture, bloom: look.bloom / glow.length * 2, vignette: look.vignette, grain: look.grain, time: frame++ % 64 / 64 });
     },
     // Prepares all materials ahead, so that nothing hitches when it is first seen
     async compile(scene, camera) { await renderer.compileAsync(scene, camera); },

@@ -1,6 +1,7 @@
 // Playback of adaptive sounds (adaptive.js), with the echo of the place and other sounds held down after a loud one.
 //   const sfx = createSampler(); sfx.room('range');
 //   sfx.play('slide-front', { force: 0.8 });                       // values the layers follow; { delay, pan, vol } as the third argument
+//   sfx.ears(0.5);                                                 // after loud shots, 0 to 1: a high tone rings and quieter sounds are dull
 //   const rub = sfx.loop('slide-move'); rub.set({ speed: 0.3 }); rub.stop();
 import { CUES, ROOMS, TAKES, createBag, heard, plan, settle } from './adaptive.js';
 import { RATE, render } from './synth.js';
@@ -52,12 +53,14 @@ function echo(ctx, room) {
   return buffer;
 }
 // Quiet sounds pass as they are, loud ones are squeezed, as ears and microphones do it. That makes the echo of a shot dense
+const RING = 0.07;   // loudness of ringing ears at the worst
 const SQUEEZE = Float32Array.from({ length: 4097 }, (_, i) => { const x = i / 2048 - 1; return Math.tanh(x * 4.4) / 2.2; });
 
 // ctx = another audio context than the usual one, such as an OfflineAudioContext
 export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random = Math.random, ctx: given = null } = {}) {
   const pick = createBag(random), buffers = new Map(), buses = new Map(), loops = new Set(), last = new Map(), live = new Set(), watchers = new Set();
   let ctx = given, out, master, send, wet, own = new Map(), ownSounds = new Map(), place = ROOMS[room] ? room : 'dry', loading = null;
+  let hurt = 0, ringing = null;
   const base = new Map(sounds.map(s => [s.id, s]));
   const cueOf = id => own.get(id) ?? CUES.find(c => c.id === id), soundOf = id => ownSounds.get(id) ?? base.get(id);
   if (!given) {
@@ -86,12 +89,32 @@ export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random
   // Sounds of one bus are held down together. The echo goes through the bus as well
   function bus(name = 'weapon') {
     if (!buses.has(name)) {
-      const dry = new GainNode(ctx), side = new GainNode(ctx);
-      dry.connect(out);
+      const dry = new GainNode(ctx), side = new GainNode(ctx), ear = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: ctx.sampleRate / 2, Q: 0.5 });
+      dry.connect(ear).connect(out);
       side.connect(send);
-      buses.set(name, { dry, side });
+      buses.set(name, { dry, side, ear, loud: false });
+      if (hurt) dull(buses.get(name));
     }
     return buses.get(name);
+  }
+  // Hearing after loud sounds. A bus that holds the others down is loud itself and stays as it is, only the rest is dull
+  function dull(b) { b.ear.frequency.setTargetAtTime(b.loud || !hurt ? ctx.sampleRate / 2 : 14000 * 0.12 ** hurt, ctx.currentTime, 0.05); }
+  function ears(level) {
+    level = Math.max(0, Math.min(1, level));
+    if (level === hurt || !ctx || ctx.state === 'closed') return;
+    open();
+    hurt = level;
+    for (const b of buses.values()) dull(b);
+    if (level && !ringing) {
+      // Two tones a little apart, one more in each ear, so that it is inside the head
+      const gain = new GainNode(ctx, { gain: 0 });
+      gain.connect(master);
+      const tones = [[4180, -0.6, 0.7], [4193, 0.6, 0.7], [6270, 0, 0.2]].map(([frequency, pan, vol]) => { const o = new OscillatorNode(ctx, { frequency }); o.connect(new GainNode(ctx, { gain: vol })).connect(new StereoPannerNode(ctx, { pan })).connect(gain); o.start(); return o; });
+      ringing = { gain, tones };
+    }
+    if (!ringing) return;
+    ringing.gain.gain.setTargetAtTime(RING * level ** 1.2, ctx.currentTime, 0.08);
+    if (!level) { for (const o of ringing.tones) o.stop(ctx.currentTime + 0.6); ringing = null; }
   }
   // After a loud sound the ears need a moment: everything of the other buses is quiet and comes back slowly. { to, hold, back } = loudness, s, s
   function duck({ to = 0.2, hold = 0.1, back = 0.8 }, mine, t) {
@@ -154,7 +177,7 @@ export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random
       c.src.onended = () => { live.delete(c); c.gain.disconnect(); c.echoed.disconnect(); };
       c.src.start(t + p.at);
     }
-    if (cue.duck && notes.length) duck(cue.duck, cue.bus ?? 'weapon', t);
+    if (cue.duck && notes.length) { if (!b.loud) { b.loud = true; dull(b); } duck(cue.duck, cue.bus ?? 'weapon', t); }
     for (const fn of watchers) fn({ id, values, notes, delay });
     return notes;
   }
@@ -201,14 +224,14 @@ export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random
   const awake = () => { if (given) { open(); return true; } if (!ctx || ctx.state !== 'running') { if (navigator.userActivation?.hasBeenActive) wake(); } return ctx?.state === 'running'; };
   if (!given) for (const type of ['pointerdown', 'keydown']) addEventListener(type, wake, true);
   return {
-    prepare, play, loop, cueOf,
+    prepare, play, loop, cueOf, ears,
     // Id of the place. Echoes that are still ringing are cut
     room(id) { if (id !== undefined && ROOMS[id] && id !== place) { place = id; if (out) putRoom(); } return place; },
     volume(v) { volume = v; master?.gain.setTargetAtTime(v, ctx.currentTime, 0.03); },
     on(fn) { watchers.add(fn); return () => watchers.delete(fn); },   // what has just been played: { id, values, notes, delay }
     buffer: (take, n = 0) => buffers.get(take + '/' + n) ?? null,
     get context() { open(); return ctx; },
-    stop() { for (const l of [...loops]) l.stop(); for (const c of live) try { c.src.stop(); } catch {} },
+    stop() { ears(0); for (const l of [...loops]) l.stop(); for (const c of live) try { c.src.stop(); } catch {} },
     // For good, for a sampler of one view
     async dispose() { this.stop(); if (!given) { for (const type of ['pointerdown', 'keydown']) removeEventListener(type, wake, true); await ctx?.close(); } }
   };

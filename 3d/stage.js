@@ -17,6 +17,7 @@ import { createInput } from '../2d/input.js';
 import { HELD, createPicture } from './picture.js';
 import { createBody } from './body.js';
 import { createPerson } from './person.js';
+import { createSenses } from './senses.js';
 import { createWatch, QUALITY } from './quality.js';
 import { lightFromScene } from './surroundings.js';
 
@@ -55,6 +56,7 @@ export function createStage3d(host, options = {}) {
   if (body) scene.add(body.root);
   let W = 640, H = HEIGHT, saved = [], moods = {}, screens = [], mood = null, song = false, used = null, drag = null, watch = createWatch(picture), last = live[0], locked = false, free = false, released = -1e9, asking = 0, built = null, turn = 0;
   const input = createInput(paper, { get w() { return W; }, get h() { return H; }, toWorld: (x, y) => ({ x, y }) }, { ...options, actions: { aim: ['Mouse2', 'Pad6'], run: ['ShiftLeft', 'ShiftRight', 'Pad10'], leanLeft: ['KeyQ'], leanRight: ['KeyE'], ...options.actions } });
+  const senses = createSenses();
   const sfx = createEffects({ reach: 60, side: 5, ...options.hearing }), uiSounds = createUiSounds(), music = createMusic();
   const uiHost = {
     get screens() { return screens; }, theme: { skin: SKIN }, data, models,
@@ -128,9 +130,11 @@ export function createStage3d(host, options = {}) {
         lean();
         person.update(real * loop.speed, input.move, input.down('aim'), input.down('run'));
         body?.update();
+        senses.update(real * loop.speed);
         options.frame?.(real * loop.speed, stage);
         if (chosen === 'auto' && !document.hidden) watch(real);
       } else input.step();
+      picture.shock = senses.shock;
       picture.render(scene, person.camera, person.hand.children.length ? person.heldCamera : null);
       ctx.clearRect(0, 0, W, H);
       options.paint?.(ctx, W, H, stage);
@@ -226,7 +230,7 @@ export function createStage3d(host, options = {}) {
   }
 
   const stage = {
-    scene, person, camera: person.camera, picture, input, loop, ui, sfx, uiSounds, music, data, canvas, paper,
+    scene, person, senses, camera: person.camera, picture, input, loop, ui, sfx, uiSounds, music, data, canvas, paper,
     time: 0,   // seconds of the game, it stands while paused
     get paused() { return loop.paused; },
     get size() { return { w: W, h: H }; },
@@ -317,7 +321,7 @@ export function createStage3d(host, options = {}) {
       return stage;
     },
     // Leaves the picture as it is, start() goes on
-    stop() { turn++; clearTimeout(asking); loop.stop(); if (locked) document.exitPointerLock(); input.clear(); sfx.stop(); uiSounds.stop(); music.stop(); song = false; },
+    stop() { turn++; clearTimeout(asking); loop.stop(); senses.reset(); if (locked) document.exitPointerLock(); input.clear(); sfx.stop(); uiSounds.stop(); music.stop(); song = false; },
     resize,
     dispose() {
       stage.stop(); off.abort(); watcher.disconnect();
