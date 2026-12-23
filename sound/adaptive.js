@@ -5,7 +5,7 @@ import { along } from '../weapon/pose.js';
 // Everything comes from the game: extend({ takes, adaptive, rooms })
 export const TAKES = {};      // sets of recordings of the same thing: { id: { name, files: [addresses], source } }
 export const CUES = [];       // { id, name, folder, loop, bus, duck, gap, test, layers }
-export const ROOMS = {        // where it sounds: time = length of the echo in s, wet = its loudness, tone = its treble in Hz, first = first reflections in ms. The rest are values for layers
+export const ROOMS = {        // where it sounds: time = length of the echo in s, wet = its loudness, tone = its treble in Hz, first = first reflections in ms, or size = [width, height, length] in m and at = [x, y, z] of the ears for true reflections. The rest are values for layers
   dry: { name: 'No echo', time: 0, wet: 0, tone: 18000, first: [], open: 0 }
 };
 export function addAdaptive({ takes = {}, adaptive = {}, rooms = {} }) {

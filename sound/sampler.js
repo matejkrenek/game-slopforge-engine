@@ -11,26 +11,48 @@ const files = new Map();   // address: a promise with the bytes, shared by all s
 const bytes = url => files.get(url) ?? files.set(url, fetch(url).then(r => { if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.arrayBuffer(); }).catch(e => { files.delete(url); throw e; })).get(url);
 export const isCue = c => c?.kind === 'cue' && typeof c.id === 'string' && Array.isArray(c.layers) && c.layers.every(l => typeof (l?.take ?? l?.sound) === 'string' && (l.by ?? []).every(b => Array.isArray(b.curve) && b.curve.length > 0 && b.curve.every(p => p.every(Number.isFinite))));
 
-// Echo of a room, computed: first reflections, then noise that dies out, treble sooner than bass. Always the same for the same room
+// Echo of a room, computed and always the same for the same room.
+// A room with a size has true reflections from its walls, for ears at `at`, and then a tail: bass rings longer than treble
 function echo(ctx, room) {
-  const rate = ctx.sampleRate, n = Math.max(1, Math.ceil(room.time * rate)), buffer = ctx.createBuffer(2, n, rate);
+  const rate = ctx.sampleRate, n = Math.max(1, Math.ceil(room.time * 1.3 * rate)), buffer = ctx.createBuffer(2, n, rate);
+  const [W, H, L] = room.size ?? [], [X, Y, Z] = room.at ?? [W / 2, H * 0.6, L / 2], full = room.size ? 0.035 * Math.cbrt(W * H * L) / 6 : 0.02;   // s until the tail is dense
+  let energy = 0;
   for (let side = 0; side < 2; side++) {
     const d = buffer.getChannelData(side);
-    let a = 7 + side * 131, low = 0, sum = 0;
+    let a = 7 + side * 131;
     const rnd = () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 2147483648 - 1; };
-    const start = Math.min(n, Math.round((room.first[0] ?? 0) / 1000 * rate));
-    for (let i = start; i < n; i++) {
-      const t = i / n, cut = 1 - Math.exp(-2 * Math.PI * Math.min(rate * 0.45, room.tone * (1 - 0.8 * t)) / rate);
-      low += (rnd() - low) * cut;
-      d[i] = low / Math.sqrt(cut) * Math.exp(-6.9 * t) * Math.min(1, (i - start) / (0.02 * rate));   // 60 dB down at the end
+    // Tail: three bands of noise, each dies out at its own speed
+    const begin = Math.round((room.first[0] ?? 0) / 1000 * rate), k1 = 1 - Math.exp(-2 * Math.PI * 350 / rate), k2 = 1 - Math.exp(-2 * Math.PI * room.tone / rate);
+    let low = 0, mid = 0;
+    for (let i = begin; i < n; i++) {
+      const t = i / rate, x = rnd();
+      low += (x - low) * k1; mid += (x - mid) * k2;
+      d[i] = (low * 2.2 * Math.exp(-6.9 * t / (room.time * 1.3)) + (mid - low) * Math.exp(-6.9 * t / room.time) + (x - mid) * 0.35 * Math.exp(-6.9 * t / (room.time * 0.4))) * Math.min(1, (i - begin) / (full * rate)) * Math.min(1, (n - i) / (0.05 * rate));
     }
-    room.first.forEach((ms, k) => { const i = Math.round(ms * (1 + side * 0.07) / 1000 * rate); for (let j = 0; j < 24 && i + j < n; j++) d[i + j] += rnd() * 2.4 * 0.75 ** k * (1 - j / 24); });
+    // Reflections: the sound seen in the mirrors of the walls. A wall takes more of the treble, so each one is duller
+    const put = (s, loud, dull) => { let y = 0; const k = 1 - Math.exp(-2 * Math.PI * dull / rate); for (let i = Math.round(s * rate), j = 0; j < 90 && i + j < n; j++) { y += ((j < 3 ? 1 / 3 : 0) - y) * k; d[i + j] += y * loud; } };
+    let sum = 0;
     for (const v of d) sum += v * v;
-    const k = sum ? 1 / Math.sqrt(sum) : 0;
-    for (let i = 0; i < n; i++) d[i] *= k;
+    const tail = Math.sqrt(sum), early = [];
+    if (room.size) {
+      const R = 5, image = (i, size, at) => (i % 2 ? (i + 1) * size - 2 * at : i * size);   // how far the mirrored source is from the ears
+      for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) for (let k = -2; k <= 2; k++) {
+        const x = image(i, W, X), y = image(j, H, Y), z = image(k, L, Z), far = Math.hypot(x, y, z), times = Math.abs(i) + Math.abs(j) + Math.abs(k);
+        if (!times || far > 26) continue;
+        const pan = x / far * (side ? 1 : -1);
+        early.push([far / 343 + (side ? -1 : 1) * x / far * 0.0003, 0.8 ** times / Math.max(1, far) * (1 + pan * 0.55) * (rnd() > -0.12 ? 1 : -1), room.tone * 2.4 / times ** 0.7]);
+      }
+    } else room.first.forEach((ms, k) => early.push([ms * (1 + side * 0.07) / 1000, 0.6 * 0.75 ** k, room.tone]));
+    const power = Math.sqrt(early.reduce((s, [, l]) => s + l * l, 0)) || 1;
+    for (const [s, loud, dull] of early) put(s, loud / power * tail * (room.size ? 2.6 : 1.6), dull);
+    for (const v of d) energy += v * v;
   }
+  const k = energy ? 1 / Math.sqrt(energy / 2) : 0;
+  for (let side = 0; side < 2; side++) { const d = buffer.getChannelData(side); for (let i = 0; i < n; i++) d[i] *= k; }
   return buffer;
 }
+// Quiet sounds pass as they are, loud ones are squeezed, as ears and microphones do it. That makes the echo of a shot dense
+const SQUEEZE = Float32Array.from({ length: 4097 }, (_, i) => { const x = i / 2048 - 1; return Math.tanh(x * 4.4) / 2.2; });
 
 // ctx = another audio context than the usual one, such as an OfflineAudioContext
 export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random = Math.random, ctx: given = null } = {}) {
@@ -52,7 +74,8 @@ export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random
     out.connect(master).connect(ctx.destination);
     wet = new GainNode(ctx, { gain: 0 });
     send = new ConvolverNode(ctx, { disableNormalization: true });
-    send.connect(wet).connect(out);
+    const ear = new WaveShaperNode(ctx, { curve: SQUEEZE }), into = new GainNode(ctx, { gain: 0.5 });   // together 1 for quiet sounds, 0.45 at most
+    send.connect(wet).connect(into).connect(ear).connect(out);
     putRoom();
   }
   function putRoom() {

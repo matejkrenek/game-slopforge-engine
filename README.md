@@ -178,7 +178,7 @@ const rub = sfx.loop('slide-move'); rub.set({ speed: 0.3 }); rub.stop();
 ```
 - **Layer**: values and their defaults are at `CUE_LAYER`, what a curve can move is at `TARGETS`. `when` says for which values the layer sounds, `n` fixes one recording
 - **Sound**: `loop` for lasting ones, `gap` the shortest time in s between two starts, `duck: { to, hold, back }` holds all others down after it, a shot does that, `test` the values the Adaptive tab starts with
-- **Room**: loudness of the echo is `wet`, how much of a layer goes there is `room`. Its other numbers are values for layers too, so `open` can bring in a recorded echo outdoors
+- **Room**: with `size: [width, height, length]` in m and `at` (the ears) the first reflections are computed from the walls, otherwise they are at `first` in ms. The echo of loud sounds is squeezed, as ears do it. A shot should have a `bus` of its own, so its `duck` also covers the mechanics after it. Loudness of the echo is `wet`, how much of a layer goes there is `room`. Its other numbers are values for layers too, so `open` can bring in a recorded echo outdoors
 - **Weapon**: `createWeaponSound(weapon, sfx)` plays the adaptive sound with the name of every event and passes the event as values, `pan` of the event (-1 to 1) is the side it is heard from. `slide-move`, `magazine-move`, `trigger-move` and `spring-move` follow `weapon.feel()`. Call `update(dt)` after `weapon.update(dt)`. There are no times in it, so a slow movement sounds slow
 
 ### Music
