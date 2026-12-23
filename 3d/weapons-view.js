@@ -96,7 +96,7 @@ export function createWeaponsView(root, setSub) {
       if (!whole && !p.layer) { o.material.side = THREE.FrontSide; const f = new THREE.Mesh(o.geometry, inside); f.visible = false; f.userData.fill = true; o.add(f); }
     }
     message.hidden = true;
-    if (weapon.mechanics) { foot.hidden = false; panel = createWeaponPanel(foot, { spec: weapon.mechanics, show(p) { pose = p; place(); } }); }
+    if (weapon.mechanics) { foot.hidden = false; panel = createWeaponPanel(foot, { spec: weapon.mechanics, show(p) { pose = p; place(); keepInView(); } }); }
     else foot.hidden = true;
     filled = weapon.fill?.start ?? 0;
     if (weapon.fill) pose = weapon.fill.pose(filled);
@@ -127,7 +127,7 @@ export function createWeaponsView(root, setSub) {
     picture.look.aoReach = [l * 0.05, l * 0.05];
   }
   function clear() {
-    panel?.dispose(); panel = null; pose = null; picked = null; alone = false;
+    panel?.dispose(); panel = null; pose = null; laid = 0; picked = null; alone = false;
     foot.replaceChildren();
     for (const o of skins) o.material.dispose();
     if (weapon) scene.children.filter(o => o !== sun && o !== sun.target).forEach(o => scene.remove(o));
@@ -145,7 +145,7 @@ export function createWeaponsView(root, setSub) {
     for (const [o, v] of away) {
       const off = pose?.[o.name]?.off;   // a unit taken off lies aside
       if (off) o.visible = true;
-      if (off || spread) o.position.addScaledVector(v, off ? Math.max(spread, 1) : spread);
+      if (off || spread) o.position.addScaledVector(away.get(nodes[pose?.[o.name]?.with]) ?? v, off ? Math.max(spread, 1) : spread);
     }
     for (const o of skins) {
       const p = o.userData.part, mark = o.name.startsWith('markings');
@@ -161,6 +161,14 @@ export function createWeaponsView(root, setSub) {
     }
     if (cut !== null) plane.constant = cut;
     draw();
+  }
+  // Parts laid aside while taking apart would be out of the picture, so the camera steps back when one goes off or on
+  let laid = 0;
+  function keepInView() {
+    const now = Object.values(pose).filter(p => p.off && !p.with).length;
+    if (now === laid) return;
+    laid = now;
+    look(null);
   }
   const inPart = (o, id) => { for (; o; o = o.parent) if (o.name === id) return true; return false; };
 
