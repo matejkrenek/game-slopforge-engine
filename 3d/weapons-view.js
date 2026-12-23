@@ -216,7 +216,7 @@ export function createWeaponsView(root, setSub) {
     b.getCenter(middle); b.getSize(size);
     const to = name ? new THREE.Vector3(...SIDES[name]).normalize() : camera.position.clone().sub(controls.target).normalize();
     const tall = Math.tan(camera.fov * Math.PI / 360), across = name === 'Front' || name === 'Back' ? Math.max(size.x, size.z * 0.35) : Math.max(size.z, size.x);
-    const far = Math.max(size.y / tall, across / tall / camera.aspect, 0.005) * 0.56 + (name === 'Left' || name === 'Right' ? size.x / 2 : size.length() * 0.12);
+    const far = Math.max(size.y / tall, across / tall / camera.aspect, 0.005) * 0.56 + (name === 'Left' || name === 'Right' ? size.x / 2 : size.length() * 0.12 + (across === size.x ? 0 : size.z * 0.45));
     fly = { target: middle.clone(), position: middle.clone().addScaledVector(to, far) };
     if (now) { controls.target.copy(fly.target); camera.position.copy(fly.position); fly = null; }
     draw();
