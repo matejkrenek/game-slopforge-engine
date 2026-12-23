@@ -9,6 +9,7 @@ export const PART = {
   dir: 0, spread: 360,     // degrees, dir is added to the angle given by the game
   life: [0.3, 0.6],        // from, to
   size: [2, 1],            // at the start, at the end
+  width: 1,                // of the stroke, for rings and lines
   colors: ['#ffffff'],     // over its life
   alpha: [1, 1],           // at the start, at the end
   add: 0,                  // 0 paint, 1 light
@@ -16,6 +17,7 @@ export const PART = {
   inherit: 0,              // how much of the speed of the source they take over
   spin: 0                  // turns per second, for sprites
 };
+// An effect: { id, name, folder, parts: [part], sound: id of a sound played with it, vol: its volume, lasting: true = made for stream(), only for the preview }
 export const SHAPES = { dot: 'Dot', disc: 'Disc', glow: 'Glow', ring: 'Ring', line: 'Line', sprite: 'Sprite' };
 const FIRE = ['#fff6c8', '#ffd24a', '#ff7a2a', '#8a2a2a'], SMOKE = ['#6a6470', '#45404c', '#2b2733'];
 export const EFFECTS = [
@@ -83,7 +85,7 @@ export function createParticles({ limit = 12000, seed = 1 } = {}) {
         if (age < 0) continue;
         const p = kinds[i], u = age / data[k + 5], size = (p.size[0] + (p.size[1] - p.size[0]) * u) * data[k + 7];
         if (!g.camera.sees(x, y, size)) continue;
-        const o = { alpha: p.alpha[0] + (p.alpha[1] - p.alpha[0]) * u, add: p.add }, color = tints[i] ?? p.colors[Math.min(p.colors.length - 1, Math.floor(u * p.colors.length))];
+        const o = { alpha: p.alpha[0] + (p.alpha[1] - p.alpha[0]) * u, add: p.add, width: p.width }, color = tints[i] ?? p.colors[Math.min(p.colors.length - 1, Math.floor(u * p.colors.length))];
         if (p.shape === 'dot') { const s = Math.max(1, Math.round(size)); g.rect(x - s / 2, y - s / 2, s, s, color, o); }
         else if (p.shape === 'line') { const vx = data[k + 2], vy = data[k + 3], v = Math.hypot(vx, vy) || 1; g.line(x, y, x - vx / v * size, y - vy / v * size, color, o); }
         else if (p.shape === 'sprite') { o.rot = data[k + 6]; o.scale = size; o.tint = color; o.t = age; g.sprite(p.sprite, x, y, o); }

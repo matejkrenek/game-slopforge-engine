@@ -2,7 +2,7 @@
 // A sprite is a part when it has `part`, its kind. Parts are drawn nose up, those with a side as the right one. All places are pixels [x, y] of the drawing:
 //   joint: where it is attached
 //   sockets: [{ id, name, kinds: [kind], at, both: one on each side (ids get -r and -l), under: drawn below its owner }]
-//   marks: [{ name, at }] places the game asks for, such as muzzles
+//   marks: [{ name, at, effect }] places the game asks for, such as muzzles. effect = id of the effect chosen for it, if any
 // Fitted: { path: id of a part }, path = ids of sockets from the root, 'wing-l/tip'
 import { canvasOf } from '../ui/pixels.js';
 import { allSprites, edgeOf, picture, spriteOf } from './sprites.js';
@@ -14,7 +14,7 @@ export const fits = (part, socket) => socket.kinds.includes(part.part);
 // The same socket on the other side, or null
 export const twin = path => /-[lr](?=\/|$)/.test(path) ? path.replace(/-([lr])(?=\/|$)/, (_, s) => s === 'l' ? '-r' : '-l') : null;
 
-// root = sprite. Result in pixels of the root's drawing: pieces [{ part, x, y (left top corner), flip, path }] from the lowest, sockets [{ path, name, kinds, x, y, part }], marks [{ name, x, y, flip, path }]
+// root = sprite. Result in pixels of the root's drawing: pieces [{ part, x, y (left top corner), flip, path }] from the lowest, sockets [{ path, name, kinds, x, y, part }], marks [{ name, effect, x, y, flip, path, part (its id) }]
 export function assemble(root, fitted) {
   const pieces = [], sockets = [], marks = [];
   (function add(part, left, top, flip, path, depth) {
@@ -27,7 +27,7 @@ export function assemble(root, fitted) {
     const fill = under => { for (const o of own) if (o.fit && !!o.s.under === under) { const [jx, jy] = o.fit.joint ?? middleOf(o.fit); add(o.fit, o.x - (o.turned ? o.fit.w - 1 - jx : jx), o.y - jy, o.turned, o.where, depth + 1); } };
     fill(true);
     pieces.push({ part, x: left, y: top, flip, path });
-    for (const m of part.marks ?? []) { const [x, y] = at(m.at); marks.push({ name: m.name, x, y, flip, path }); }
+    for (const m of part.marks ?? []) { const [x, y] = at(m.at); marks.push({ name: m.name, effect: m.effect, x, y, flip, path, part: part.id }); }
     fill(false);
   })(root, 0, 0, false, '', 0);
   return { pieces, sockets, marks };
@@ -48,5 +48,5 @@ export function compose(root, fitted) {
 // The whole as a sprite of the game: nose to the right like all sprites. Register it with makeSprite(). marks are measured from its middle
 export function wholeSprite(id, name, root, fitted, { turns = 64 } = {}) {
   const { canvas, marks } = compose(root, fitted), [mx, my] = middleOf(root), w = canvas.height, h = canvas.width;
-  return { id, name, w, h, turns, hidden: true, draw(g) { g.translate(w, 0); g.rotate(Math.PI / 2); g.drawImage(canvas, 0, 0); }, marks: marks.map(m => ({ name: m.name, x: my - m.y, y: m.x - mx })) };
+  return { id, name, w, h, turns, hidden: true, draw(g) { g.translate(w, 0); g.rotate(Math.PI / 2); g.drawImage(canvas, 0, 0); }, marks: marks.map(m => ({ ...m, x: my - m.y, y: m.x - mx })) };
 }

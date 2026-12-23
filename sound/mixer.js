@@ -16,6 +16,9 @@ export function createMixer(get) {
   // The browser allows audio only after the first click or key
   for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => start().catch(() => {}), true);
 
+  // A view opened by a click is made after it, then the audio can start by itself
+  const awake = () => { if (!ctx && navigator.userActivation?.hasBeenActive) start().catch(() => {}); return ctx?.state === 'running'; };
+
   function wave(id) {
     const sound = get(id), old = cache.get(id);
     if (!sound || old?.sound === sound) return old;
@@ -66,7 +69,7 @@ export function createMixer(get) {
   function loop(id, o = {}) {
     let now = { vol: 1, rate: 1, pan: 0, ...o }, nodes = null, ended = false;
     const open = () => {
-      const w = !nodes && !ended && ctx?.state === 'running' && wave(id);
+      const w = !nodes && !ended && awake() && wave(id);
       if (!w) return;
       const src = new AudioBufferSourceNode(ctx, { buffer: w.loop ??= seamless(w.data), loop: true, playbackRate: now.rate }), gain = new GainNode(ctx, { gain: 0 }), side = new StereoPannerNode(ctx, { pan: now.pan });
       src.connect(gain).connect(side).connect(out);
@@ -93,7 +96,7 @@ export function createMixer(get) {
     stopLoops() { for (const l of [...loops]) l.stop(); },
     volume(v) { volume = v; if (master) master.gain.setTargetAtTime(v, ctx.currentTime, 0.03); },
     prepare(ids) { queue = [...new Set(ids)].filter(Boolean); if (queue.length) timer ??= setTimeout(work, 40); },
-    play(id, o) { if (ctx?.state === 'running') begin(id, o); },
+    play(id, o) { if (awake()) begin(id, o); },
     // On a click: waits until the browser wakes the audio up
     async click(id, o) { try { await start(); begin(id, o); } catch (e) { console.error(e); } },
     stop,
