@@ -78,6 +78,7 @@ export { createStage3d } from './3d/stage.js';
 export { createPicture } from './3d/picture.js';
 export { QUALITY } from './3d/quality.js';
 export { createPerson } from './3d/person.js';
+export { createBody } from './3d/body.js';
 export { createFirearm } from './3d/firearm.js';
 export { createArms, FINGERS } from './3d/arms.js';
 export { createHands, openGrips } from './3d/grips.js';
