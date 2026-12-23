@@ -10,8 +10,8 @@ const matrix = new THREE.Matrix4(), box = new THREE.Box3(), ray = new THREE.Ray(
 
 // eye = height of the eyes, low = the same in a crouch, radius of the body, speed of walking, in a hurry, while aiming and in a crouch (m/s), leap = speed of the feet off the ground in a jump (m/s, 2.9 is 43 cm high), fov of the view and of the thing in the hand (degrees, vertical),
 // slip = a slide out of a run: { push: how many times quicker than the run it starts, drag: how quickly it slows down (m/s2), least: it ends at this speed, steer: how much the controls turn it (rad/s), down: how much lower than a crouch the eyes are (m), roll: how the head rolls to the left (rad), wide: degrees added to fov, rest: s before the next one }
-// zoom = how many times closer the view is while aiming, sense = radians per pixel of the mouse, stride = length of a step, tilt = how far the head goes to the side and down (m) and how much it rolls while leaning, sway = breathing and unsteady hands, 0 to turn off
-export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, radius = 0.28, speed = 1.7, runSpeed = 5, aimSpeed = 0.8, lowSpeed = 1, leap = 2.9, fov = 62, heldFov = 46, zoom = 1.35, sense = 0.0021, stride = 0.74, tilt = [0.34, 0.06, 0.24], sway = 1, slip = {} } = {}) {
+// zoom = how many times closer the view is while aiming, sense = radians per pixel of the mouse, stride = length of a step, tilt = how far the head goes to the side and down (m) and how much it rolls while leaning, sway = breathing and unsteady hands, 0 to turn off, outside = nobody looks through these eyes, somebody else sees the person (figure.js), so the thing in the hand really is where it is
+export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, radius = 0.28, speed = 1.7, runSpeed = 5, aimSpeed = 0.8, lowSpeed = 1, leap = 2.9, fov = 62, heldFov = 46, zoom = 1.35, sense = 0.0021, stride = 0.74, tilt = [0.34, 0.06, 0.24], sway = 1, slip = {}, outside = false } = {}) {
   slip = { push: 1.2, drag: 5, least: 1.8, steer: 0.9, down: 0.26, roll: 0.085, wide: 7, rest: 0.4, ...slip };
   const walls = [], lagX = spring(190, 19), lagY = spring(190, 19), dip = spring(150, 13), knees = spring(130, 15), squat = spring(110, 18), camera = new THREE.PerspectiveCamera(fov, 1, 0.04, 200), heldCamera = new THREE.PerspectiveCamera(heldFov, 1, 0.01, 6);
   heldCamera.layers.set(1);
@@ -103,12 +103,13 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     },
     // Things in the hand are drawn by a camera with another angle. Where in the world a point of theirs appears to be, and how many times larger it looks there
     seen(point) {
+      if (outside) return point;
       const k = person.larger;
       point.applyMatrix4(camera.matrixWorldInverse);
       point.x *= k; point.y *= k;
       return point.applyMatrix4(camera.matrixWorld);
     },
-    get larger() { return Math.tan(camera.fov * PI / 360) / Math.tan(heldCamera.fov * PI / 360); },
+    get larger() { return outside ? 1 : Math.tan(camera.fov * PI / 360) / Math.tan(heldCamera.fov * PI / 360); },
     // move = { x, y } from the controls, y down is back. run = in a hurry, aiming is stronger
     update(dt, move = { x: 0, y: 0 }, aiming = false, run = false) {
       if (person.focus) { move = STILL; aiming = run = false; person.leaning = 0; person.crouching = false; }

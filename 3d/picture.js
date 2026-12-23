@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { QUALITY } from './quality.js';
 
 export const HELD = 1;   // layer of things in the hand, see hold() in stage.js
+export const SHADE = 2;  // layer of things that only cast a shadow, no camera sees them: the body of the player, see figure.js
 
 const VERTEX = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 const shader = (fragmentShader, uniforms, more) => new THREE.ShaderMaterial({ vertexShader: VERTEX, fragmentShader, uniforms: Object.fromEntries(Object.entries(uniforms).map(([k, value]) => [k, { value }])), depthTest: false, depthWrite: false, blending: THREE.NoBlending, toneMapped: false, ...more });
@@ -196,6 +197,7 @@ export function createPicture(canvas, { quality = 'high', ...look } = {}) {
 
   const picture = {
     renderer, look, canvas,
+    shade: false,  // the player has a body: it casts a shadow into the world, and the arms and the thing in the hand with it
     shock: null,   // what shakes the finished picture: { x, y, roll, zoom, daze, dark }, see senses.js
     get quality() { return level; },
     get size() { return { w: W, h: H }; },
@@ -209,7 +211,7 @@ export function createPicture(canvas, { quality = 'high', ...look } = {}) {
       renderer.info.reset();
       sized(scene, q.shadow);
       renderer.toneMappingExposure = look.exposure;
-      casting = touching ? 1 | 1 << HELD : 1; near = null;
+      casting = picture.shade ? 1 | 1 << HELD | 1 << SHADE : touching ? 1 | 1 << HELD : 1; near = null;
       renderer.shadowMap.needsUpdate = true;
       renderer.setRenderTarget(world);
       renderer.setClearColor(0, 1);

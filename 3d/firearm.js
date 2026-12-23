@@ -14,6 +14,7 @@
 // }
 // gun.attach('sight', option, object) puts a sight or another thing on the weapon, option is described at `attachments` in weapons.js, null takes it off
 // More weapons: createFirearm(stage, {...}, { held: false }) for those that wait, then gun.take() swaps the one in the hand. update() is called for all of them, what a waiting one has shot goes on
+// stage.outside = true: somebody else holds it and it is seen in the world, see figure.js
 // Sends case-hit, case-rest and bullet-hit to weapon.bus, so sound hears everything in one place
 import * as THREE from 'three';
 import { applyPose, createPistol, faceOf, magazinePose, poseOf, valuesOf } from '../weapon/index.js';
@@ -33,8 +34,8 @@ const ROUND = /^(case|primer|bullet|case_fired)$/, MM = 0.001, HELD_TIME = 0.06,
 const rnd = k => 1 + (Math.random() * 2 - 1) * k;
 
 export async function createFirearm(stage, { model, round, mechanics, shooting, hands: worn = null }, { most = 200, fire = {}, held = true } = {}) {
-  const { scene, person } = stage, C = shooting.case, weapon = createPistol(mechanics);
-  const [gun, one, arms] = await Promise.all([loadModel(model), loadModel(round), worn && createArms(worn.model, worn)]), nodes = Object.fromEntries(gun.parts), rounds = [];
+  const { scene, person, outside = false } = stage, C = shooting.case, weapon = createPistol(mechanics);
+  const [gun, one, arms] = await Promise.all([loadModel(model), loadModel(round), worn && createArms(worn.model, { ...worn, outside })]), nodes = Object.fromEntries(gun.parts), rounds = [];
   const put = (name, into) => { const g = into ?? new THREE.Group(); if (!into) { g.name = name; gun.root.add(g); nodes[name] = g; } const copy = one.root.clone(true); copy.traverse(o => { o.castShadow = false; }); g.add(copy); rounds.push([name, copy]); };
   for (const name of gun.parts.keys()) if (/^mag_round_/.test(name)) put(name, nodes[name]);
   put('round_chamber'); put('round_feed');
@@ -44,8 +45,8 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   if (skin?.now.model) await arms.wear(skin.now.model).catch(console.error);
   if (hands) { for (const side of ['right', 'left']) hands.hold(side, worn[side] ?? null, { time: 0 }); }
 
-  const recoil = createRecoil(shooting.recoil), gunfire = createGunfire(scene, fire), marks = new Map(), queue = [];
-  const limits = new Map(), known = new Set();   // object: the most marks on it, surfaces with marks ready
+  const recoil = createRecoil(shooting.recoil), gunfire = createGunfire(scene, { held: !outside, ...fire }), marks = new Map(), queue = [];
+  const clean = new Set(), limits = new Map(), known = new Set();   // object: the most marks on it, surfaces with marks ready
   const bullets = createBallistics({ drag: shooting.drag, parent: scene, onHit: struck });
   bullets.look = pick(['bullet']);
   const bodies = createBodies({
@@ -76,8 +77,9 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     weapon.bus.emit(name, { t: end - late, at: point.toArray(), distance, pan: distance ? 0.8 * v.x / distance : 0, ...data });
   }
   function struck(hit) {
-    gunfire.hit(hit);
     const { object, surface, point, normal } = hit;
+    if (clean.has(object)) return;
+    gunfire.hit(hit);
     if (!marks.has(object)) {
       const m = createMarks(surface, { radius: C.radius * 0.92, most: limits.get(object) });
       // On the thing itself, so that the mark moves with it
@@ -124,7 +126,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     const n = { case: [0, 0], live: [0, 0] }, larger = person.larger;
     for (const b of bodies.list) {
       // It leaves the picture of the hand for the picture of the world, which has another angle, without a jump
-      const held = b.age < HELD_TIME ? 1 : 0, k = held ? 0 : Math.max(0, 1 - (b.age - HELD_TIME) / BLEND), soft = k * k * (3 - 2 * k);
+      const held = !outside && b.age < HELD_TIME ? 1 : 0, k = held ? 0 : Math.max(0, 1 - (b.age - HELD_TIME) / BLEND), soft = k * k * (3 - 2 * k);
       v.copy(b.position);
       if (soft) v.lerp(person.seen(w.copy(b.position)), soft);
       m4.compose(v, b.quaternion, size.setScalar(larger ** soft));
@@ -146,9 +148,10 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     extra: {},     // more numbers that fingers can follow, see `by` in grips.js
     // One of them goes to a value in `time` s, from wherever it is and at whatever speed
     ease(name, to, time = 0.2) { const g = eased[name] ??= glide(time); if (g.x === null) g.set(firearm.extra[name] ?? 0); g.time = time; g.to = to; },
-    // What bullets hit: object = a mesh, surface = name from marks.js and gunfire.js, through = share of the speed left behind it, onHit(hit), marks = the most marks that stay on it (300)
+    // What bullets hit: object = a mesh, surface = name from marks.js and gunfire.js, through = share of the speed left behind it, onHit(hit), marks = the most marks that stay on it (300), 0 = nothing is seen or heard there, only onHit is called
     target(object, surface, { marks: n, ...options } = {}) {
       if (n) limits.set(object, n);
+      if (n === 0) { clean.add(object); return bullets.target(object, surface, options); }
       if (!known.has(surface)) { known.add(surface); scene.add(createMarks(surface, { most: 1 }).mesh); }   // its picture is computed now, not at the first hit
       return bullets.target(object, surface, options);
     },

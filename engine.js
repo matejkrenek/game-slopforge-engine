@@ -89,6 +89,8 @@ export { createRecoil } from './3d/recoil.js';
 export { createSenses, SENSES } from './3d/senses.js';
 export { aimed, createBallistics } from './3d/ballistics.js';
 export { SURFACES, createBodies } from './3d/bodies.js';
+// Somebody else with the same arms and weapon as the player, seen from the outside
+export { createDouble, createFigure } from './3d/figure.js';
 // Figures on joints that walk, strike and fall, and the way for a crowd of them
 export { PARTS, createPuppets } from './3d/puppet.js';
 export { createRagdoll } from './3d/ragdoll.js';
