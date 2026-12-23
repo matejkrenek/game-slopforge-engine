@@ -87,6 +87,16 @@
 .question>.question{margin:6px 0 8px 18px}
 .question>.add{margin-left:18px}
 
+.talks .voice{display:flex;align-items:center;gap:8px;margin-left:-9px}
+.talks .voice button{color:var(--time)}
+.saying{color:var(--dim);font-size:13px}
+.voices main{overflow-y:auto;min-height:0;padding:20px;background:var(--panel)}
+.voices main>*{max-width:560px}
+.voices main h1{font-size:20px;margin-bottom:12px}
+.voices main h2{margin:24px 0 8px}
+.voices textarea{resize:vertical}
+.voices main>.row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}
+
 .talks aside .head h2{flex:1}
 .talks aside>button{margin:12px}
 .talks .said{flex:0 1 auto;overflow-y:auto;min-height:0;padding:12px;display:flex;flex-direction:column;gap:8px}
