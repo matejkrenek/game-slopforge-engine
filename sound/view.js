@@ -9,11 +9,13 @@ import { isFolders } from '../lib/clip.js';
 import { setIcon } from '../lib/editor.js';
 import { createMusicView } from './music-view.js';
 import { SONGS } from './music.js';
+import { createAdaptiveView } from './adaptive-view.js';
+import { CUES } from './adaptive.js';
 import { canFilm, film, toMp3 } from './files.js';
 import { breathe, createDownload, fileName, project, zip } from '../lib/download.js';
 
 const HTML = `
-<nav class="lib" id="z-lib" aria-label="Sounds"><div id="z-kind" class="tabs"></div><div id="z-list" class="stories"></div><div id="z-songs" class="stories" hidden></div><div id="z-add" class="foot"></div></nav>
+<nav class="lib" id="z-lib" aria-label="Sounds"><div id="z-kind" class="tabs"></div><div id="z-list" class="stories"></div><div id="z-songs" class="stories" hidden></div><div id="z-cues" class="stories" hidden></div><div id="z-add" class="foot"></div></nav>
 <main id="z-editor" class="waves">
   <div class="line"><span class="gutter"></span><canvas id="z-ruler"></canvas></div>
   <div class="line big"><span class="gutter">Wave</span><canvas id="z-wave"></canvas></div>
@@ -38,6 +40,8 @@ const HTML = `
 <aside id="z-side" class="side" aria-label="Sound properties"><div class="tabs" id="z-tabs"></div><div class="head" id="z-title"></div><div id="z-props"></div></aside>
 <main id="z-music" class="waves" hidden></main>
 <aside id="z-mix" class="side" aria-label="Situation properties" hidden></aside>
+<main id="z-adaptive" class="waves" hidden></main>
+<aside id="z-follow" class="side" aria-label="Layer properties" hidden></aside>
 <svg hidden>
   <symbol id="i-loop" viewBox="0 0 16 16"><path d="M11 1l3.500 3L11 7V5H5a2 2 0 0 0-2 2v1H1V7a4 4 0 0 1 4-4h6zM5 15l-3.500-3L5 9v2h6a2 2 0 0 0 2-2V8h2v1a4 4 0 0 1-4 4H5z"/></symbol>
   <symbol id="i-dice" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M3 1.500h10A1.500 1.500 0 0 1 14.500 3v10a1.500 1.500 0 0 1-1.500 1.500H3A1.500 1.500 0 0 1 1.500 13V3A1.500 1.500 0 0 1 3 1.500zM5 4a1.300 1.300 0 1 0 0 2.600A1.300 1.300 0 0 0 5 4zm6 5.400a1.300 1.300 0 1 0 0 2.600 1.300 1.300 0 0 0 0-2.600zM8 6.700a1.300 1.300 0 1 0 0 2.600 1.300 1.300 0 0 0 0-2.600z"/></symbol>
@@ -156,6 +160,7 @@ export function createSoundView(root, onHash) {
   });
   const downloads = createDownload($('lib'), () => {
     if (music.open) return music.downloads(downloads.entry);
+    if (adaptive?.open) return adaptive.downloads(downloads.entry);
     const groups = folders.groups(), mine = groups.find(g => g.keys.includes(id)), f = mine?.name;
     return ['This sound', asMp3(`${sound.name}, MP3`, id), ...(f ? ['Folder ' + f, asZip('MP3 in a ZIP', f, [mine]), asVideo('Video with names', f, [mine])] : []), 'Everything', asZip('All sounds, MP3 in a ZIP', 'sounds', groups), asVideo('Video of all sounds', 'Sounds', groups)];
   });
@@ -305,10 +310,11 @@ export function createSoundView(root, onHash) {
     if (typing) return;
     if (!document.getElementById('menu').contains(e.target)) e.stopPropagation();
     const mod = e.ctrlKey || e.metaKey;
-    if (music.open) {
+    const other = music.open ? music : adaptive?.open ? adaptive : null;
+    if (other) {
       if (mod || e.altKey) return;
-      if (e.key === ' ') { e.preventDefault(); if (!e.repeat) music.toggle(); }
-      else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && e.target.type !== 'range') { e.preventDefault(); music.step(e.key === 'ArrowDown' ? 1 : -1); }
+      if (e.key === ' ') { e.preventDefault(); if (!e.repeat) other.toggle(); }
+      else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && e.target.type !== 'range') { e.preventDefault(); other.step(e.key === 'ArrowDown' ? 1 : -1); }
       return;
     }
     if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); return back(); }
@@ -326,14 +332,19 @@ export function createSoundView(root, onHash) {
   addEventListener('pagehide', flush);
   new ResizeObserver(() => { if (active && sound) { paint(); drawTracks(); } }).observe(root);
 
-  // Sounds | Music tabs. Music keeps playing on the Sounds tab so a sound can be heard over it.
+  // Sounds | Music | Adaptive tabs, the last two only in projects that have some. Music keeps playing on the Sounds tab so a sound can be heard over it.
   const music = createMusicView({ list: $('songs'), main: $('music'), side: $('mix') });
-  function showKind(on) {
-    on &&= SONGS.length > 0;   // a project without music has no such tab
-    for (const k of ['list', 'add', 'editor', 'side']) $(k).hidden = on;
+  const adaptive = CUES.length ? createAdaptiveView({ list: $('cues'), main: $('adaptive'), side: $('follow') }) : null;
+  const known = which => which === 'music' && SONGS.length > 0 || which === 'adaptive' && !!adaptive ? which : '';
+  function showKind(kind) {   // '' = sounds
+    const on = kind === 'music';
+    for (const k of ['list', 'add', 'editor', 'side']) $(k).hidden = !!kind;
     for (const k of ['songs', 'music', 'mix']) $(k).hidden = !on;
-    $('kind').replaceChildren(button('Sounds', !on, () => { showKind(false); if (!sound) open(sounds[0].id, false); else draw(); onHash(id); }), ...(SONGS.length ? [button('Music', on, () => { showKind(true); onHash('music'); })] : []));
-    if (on) { player.stop(); showPlay(); music.show(); } else music.hide();
+    for (const k of ['cues', 'adaptive', 'follow']) $(k).hidden = kind !== 'adaptive';
+    $('kind').replaceChildren(button('Sounds', !kind, () => { showKind(''); if (!sound) open(sounds[0].id, false); else draw(); onHash(id); }), ...(SONGS.length ? [button('Music', on, () => { showKind('music'); onHash('music'); })] : []), ...(adaptive ? [button('Adaptive', kind === 'adaptive', () => { showKind('adaptive'); onHash('adaptive'); })] : []));
+    if (kind) { player.stop(); showPlay(); }
+    if (on) music.show(); else music.hide();
+    if (kind === 'adaptive') adaptive.show(); else adaptive?.hide();
   }
 
   function frame() {
@@ -347,11 +358,13 @@ export function createSoundView(root, onHash) {
     show(which) {
       const first = !active;
       active = true;
-      showKind(which === 'music');
-      if (which === 'music' && SONGS.length) onHash('music');
+      const kind = known(which);
+      if (which === 'music' || which === 'adaptive') which = undefined;
+      showKind(kind);
+      if (kind) onHash(kind);
       else if (!sound || which && which !== id) open(which ?? id, false); else { draw(); onHash(id); }
       if (first) { frame(); $('list').querySelector('.row.on')?.scrollIntoView({ block: 'nearest' }); }
     },
-    hide() { active = false; flush(); player.stop(); showPlay(); music.hide(); music.stop(); }
+    hide() { active = false; flush(); player.stop(); showPlay(); music.hide(); music.stop(); adaptive?.hide(); }
   };
 }

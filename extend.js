@@ -12,6 +12,7 @@ import { SETS } from './lib/types.js';
 import { SETS as SET_MATERIALS } from './lib/impact.js';
 import { FONTS, SKINS, setSkin } from './ui/pixels.js';
 import { addSounds, clearSounds, sounds } from './sound/sounds.js';
+import { addAdaptive } from './sound/adaptive.js';
 import { ENEMY, STEPS } from './sound/pairing.js';
 import { SONGS, SITUATIONS } from './sound/music.js';
 import { BASE, ENEMIES, addWorlds } from './world/rules.js';
@@ -46,6 +47,7 @@ export function extend(game) {
   Object.assign(SETS, game.sets);                           // gear sets and their material when hit
   Object.assign(SET_MATERIALS, game.setMaterials);
   addSounds(game.soundFolders ?? {});                       // sounds by folder, a character's voice has the id <model>-<role>
+  addAdaptive(game);                                        // recordings: { takes, adaptive: { folder: [sound of layers] }, rooms }, format in README.md, Adaptive sounds
   Object.assign(ENEMY, game.cues);                          // sounds for animations and characters' steps
   Object.assign(STEPS, game.steps);
   SONGS.push(...(game.songs ?? []));                        // music

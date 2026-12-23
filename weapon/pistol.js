@@ -27,6 +27,21 @@ export function newState(spec) {
   };
 }
 
+// What hands feel and sound follows, 0 to 1, computed from any state, a recorded one too
+export function feelOf(spec, s) {
+  const { slide: S, trigger: T, magazine: M } = spec, g = s.trigger, m = s.magazine, spring = x => x > 0 ? S.spring[0] + S.spring[1] * x : 0;
+  const wall = clamp((g.x - T.wall) / (T.break - T.wall), 0, 1);
+  return {
+    trigger: s.striker.set && g.connected ? 0.25 * clamp(g.x / T.wall, 0, 1) + 0.75 * wall : 0.15 * clamp(g.x / T.travel, 0, 1),
+    triggerSpeed: Math.abs(g.v) / T.back,
+    slide: spring(s.slide.x) / spring(S.travel),
+    slideSpeed: s.off.slide ? 0 : Math.abs(s.slide.v) / S.kick,
+    magazine: m && !m.seated ? 1 - clamp(m.depth / M.length, 0, 1) : 0,
+    magazineSpeed: m && !m.seated ? Math.abs(m.v) / M.fast : 0,
+    magazineLoad: m ? m.mag.state.rounds.length / M.rounds : 0
+  };
+}
+
 export function createPistol(spec, { bus = createBus(), random = Math.random, state = newState(spec) } = {}) {
   const S = spec.slide, T = spec.trigger, K = spec.striker, M = spec.magazine, D = spec.takedown;
   let s = state, debt = 0;
@@ -327,16 +342,7 @@ export function createPistol(spec, { bus = createBus(), random = Math.random, st
     },
 
     // What hands feel and sound follows all the time, 0 to 1
-    feel() {
-      const g = s.trigger, wall = clamp((g.x - T.wall) / (T.break - T.wall), 0, 1);
-      return {
-        trigger: s.striker.set && g.connected ? 0.25 * clamp(g.x / T.wall, 0, 1) + 0.75 * wall : 0.15 * clamp(g.x / T.travel, 0, 1),
-        slide: spring(s.slide.x) / spring(S.travel),
-        slideSpeed: Math.abs(s.slide.v) / S.kick,
-        magazine: s.magazine && !s.magazine.seated ? 1 - clamp(s.magazine.depth / M.length, 0, 1) : 0,
-        magazineSpeed: s.magazine ? Math.abs(s.magazine.v) / M.fast : 0
-      };
-    },
+    feel: () => feelOf(spec, s),
     get ready() { return closed() && s.chamber?.kind === 'live' && s.striker.set; }
   };
   // Straight into a situation, without events: { rounds, chamber, magazine: false, striker: false, off: true = taken apart }
