@@ -7,13 +7,14 @@
 //   first  = one patch always lies this far from the start (px), 0 = none
 import { random } from '../world/helpers.js';
 
-const UNEVEN = 0.24, SIZES = [0.8, 1.2];   // how far the edge wanders in and out against the radius, sizes of patches against that of the row
+const UNEVEN = 0.24, SIZES = [0.8, 1.2], TURNS = 16;   // how far the edge wanders in and out against the radius, sizes of patches against that of the row, how many directions from the start are tried for a first patch
 const REST = 0.01;   // so that squares are never all full because of rounding
 
 // rows() = biomes there are. only = a row: the whole world is one patch of it at 0, 0, for an editor. Call clear() after the rows have changed
+// choose(random, x, y) => { row, r } or null: the game itself decides what is in the square around x, y, and may put the row together from more parts. Without it rows are taken by `common` and `from`
 // places(x, y, r) = the game says itself where patches lie, such as on orbits around suns: [{ key: its own for ever, row, x, y, r }] of all that may reach into a circle, instead of the squares. They must not lie over each other, and one that would meet a `first` patch is left out
 // A patch: { key, row, x, y, r, far: the farthest its edge reaches from the middle }
-export function createBiomes({ seed = 1, rows, square = 3600, only = null, places = null }) {
+export function createBiomes({ seed = 1, rows, square = 3600, only = null, choose = null, places = null }) {
   const squares = new Map();
   let firsts = null;
   function patch(row, x, y, r, key) {
@@ -26,8 +27,13 @@ export function createBiomes({ seed = 1, rows, square = 3600, only = null, place
     if (only) return firsts = [patch(only, 0, 0, only.size, only.id)];
     firsts = [];
     for (const row of rows()) if (row.first > 0) {
-      const a = random('biome-first', seed, row.id)() * Math.PI * 2, d = Math.max(row.first, row.from + row.size * (1 + UNEVEN)), p = patch(row, Math.cos(a) * d, Math.sin(a) * d, row.size, 'first/' + row.id);
-      if (!firsts.some(o => meet(o, p))) firsts.push(p);
+      const a = random('biome-first', seed, row.id)() * Math.PI * 2, d = Math.max(row.first, row.from + row.size * (1 + UNEVEN));
+      for (let i = 0; i < TURNS; i++) {   // another one may lie there already
+        const b = a + i / TURNS * Math.PI * 2, p = patch(row, Math.cos(b) * d, Math.sin(b) * d, row.size, 'first/' + row.id);
+        if (firsts.some(o => meet(o, p))) continue;
+        firsts.push(p);
+        break;
+      }
     }
     return firsts;
   }
@@ -37,9 +43,14 @@ export function createBiomes({ seed = 1, rows, square = 3600, only = null, place
     if (squares.size > 500) squares.clear();
     const rnd = random('biome', seed, cx, cy), x = rnd(), y = rnd(), size = SIZES[0] + rnd() * (SIZES[1] - SIZES[0]);
     // Where a patch of this row would lie, all of it inside of the square
-    const place = row => { const r = Math.min(row.size * size, square / 2 / (1 + UNEVEN)), free = square - 2 * r * (1 + UNEVEN); return patch(row, cx * square + (x - 0.5) * free, cy * square + (y - 0.5) * free, r, key); };
-    const all = rows().filter(row => row.common > 0).map(place).filter(p => Math.hypot(p.x, p.y) - p.far >= (p.row.from ?? 0)), sum = all.reduce((s, p) => s + p.row.common, 0);
-    let p = rnd.weighted([...all.map(p => [p, p.row.common]), [null, Math.max(REST, 1 - sum)]]);
+    const place = (row, wide = row.size * size) => { const r = Math.min(wide, square / 2 / (1 + UNEVEN)), free = square - 2 * r * (1 + UNEVEN); return patch(row, cx * square + (x - 0.5) * free, cy * square + (y - 0.5) * free, r, key); };
+    const clear = p => Math.hypot(p.x, p.y) - p.far >= (p.row.from ?? 0);
+    let p = null;
+    if (choose) { const one = choose(rnd, cx * square, cy * square); if (one) p = place(one.row, one.r); if (p && !clear(p)) p = null; }
+    else {
+      const all = rows().filter(row => row.common > 0).map(row => place(row)).filter(clear), sum = all.reduce((s, p) => s + p.row.common, 0);
+      p = rnd.weighted([...all.map(p => [p, p.row.common]), [null, Math.max(REST, 1 - sum)]]);
+    }
     if (p && early().some(o => meet(o, p))) p = null;
     squares.set(key, p);
     return p;
@@ -62,10 +73,11 @@ export function createBiomes({ seed = 1, rows, square = 3600, only = null, place
       for (const p of api.near(x, y)) { const d = deep(p, x, y); if (d > 0) return { row: p.row, patch: p, deep: d }; }
       return null;
     },
-    // The nearest patch of a biome, null = there is none within `rings` squares
+    // The nearest patch of a biome, null = there is none within `rings` squares. id can be a function too: (patch) => is it the one?
     find(id, x, y, rings = 6) {
+      const fits = typeof id === 'function' ? id : p => p.row.id === id;
       let best = null, least = Infinity;
-      for (const p of api.near(x, y, rings * square)) { const d = Math.hypot(p.x - x, p.y - y); if (p.row.id === id && d < least) { least = d; best = p; } }
+      for (const p of api.near(x, y, rings * square)) { const d = Math.hypot(p.x - x, p.y - y); if (d < least && fits(p)) { least = d; best = p; } }
       return best;
     },
     clear() { squares.clear(); firsts = null; }
