@@ -10,7 +10,7 @@ const matrix = new THREE.Matrix4(), box = new THREE.Box3(), ray = new THREE.Ray(
 
 // eye = height of the eyes, low = the same in a crouch, radius of the body, speed of walking, in a hurry, while aiming and in a crouch (m/s), leap = speed of the feet off the ground in a jump (m/s, 2.9 is 43 cm high), fov of the view and of the thing in the hand (degrees, vertical),
 // zoom = how many times closer the view is while aiming, sense = radians per pixel of the mouse, stride = length of a step, tilt = how far the head goes to the side and down (m) and how much it rolls while leaning, sway = breathing and unsteady hands, 0 to turn off
-export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, radius = 0.28, speed = 1.7, runSpeed = 3, aimSpeed = 0.8, lowSpeed = 1, leap = 2.9, fov = 62, heldFov = 46, zoom = 1.35, sense = 0.0021, stride = 0.74, tilt = [0.34, 0.06, 0.24], sway = 1 } = {}) {
+export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, radius = 0.28, speed = 1.7, runSpeed = 5, aimSpeed = 0.8, lowSpeed = 1, leap = 2.9, fov = 62, heldFov = 46, zoom = 1.35, sense = 0.0021, stride = 0.74, tilt = [0.34, 0.06, 0.24], sway = 1 } = {}) {
   const walls = [], lagX = spring(190, 19), lagY = spring(190, 19), dip = spring(150, 13), knees = spring(130, 15), squat = spring(110, 18), camera = new THREE.PerspectiveCamera(fov, 1, 0.04, 200), heldCamera = new THREE.PerspectiveCamera(heldFov, 1, 0.01, 6);
   heldCamera.layers.set(1);
   const hand = new THREE.Group();   // moves with the eyes, the thing in the hand is in it
@@ -132,8 +132,8 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     fly(dt);
     moving += ((air ? 0 : min(1, v / speed)) - moving) * (1 - exp(-dt * 8));
     haste += (max(0, min(1, (v - speed) / (runSpeed - speed))) - haste) * (1 - exp(-dt * 8));
-    if (!air) phase += min(v, meant) * dt / (stride * mix(1, 0.8, squatted) * Math.sqrt(max(1, v / speed))) * PI;   // quicker steps are longer too
-    if (Math.floor(phase / PI) !== foot) { foot = Math.floor(phase / PI); if (v > 0.25) { dip.v -= 0.16 + 0.12 * v; person.onStep?.(foot & 1, v); } }
+    if (!air) phase += min(v, meant) * dt / (stride * mix(1, 0.8, squatted) * max(1, v / speed) ** 0.7) * PI;   // quicker steps are longer too
+    if (Math.floor(phase / PI) !== foot) { foot = Math.floor(phase / PI); if (v > 0.25) { dip.v -= 0.16 + 0.12 * min(v, 4); person.onStep?.(foot & 1, v); } }
     dip.step(dt); knees.step(dt);
     rise += (vy + squat.v * (low - person.eye) - rise) * (1 - exp(-dt * 14));
     // Hurrying lowers the thing in the hand, it comes up quicker than it goes down
