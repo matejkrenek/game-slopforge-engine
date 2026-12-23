@@ -1,7 +1,7 @@
 {
   "name": "game-slopforge-engine",
-  "version": "1.22.0",
-  "description": "Slopforge Engine: a browser engine and editors for 3D and 2D pixel art games",
+  "version": "1.29.0",
+  "description": "Slopforge Engine: a browser engine and editors for 3D and 2D games",
   "private": true,
   "type": "module",
   "main": "engine.js",

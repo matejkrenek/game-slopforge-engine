@@ -66,4 +66,27 @@ export { createParticles, effectOf } from './2d/particles.js';
 export { createInput } from './2d/input.js';
 export { frameCount, makeSprite, onSprite, picture, pointOf, spriteIcon, spriteOf } from './2d/sprites.js';
 export { createEffects } from './sound/effects.js';
+// Recordings in layers that follow the force of what happened (sound/adaptive.js)
+export { ROOMS } from './sound/adaptive.js';
+export { createSampler } from './sound/sampler.js';
 export { noise, random } from './world/helpers.js';
+// Weapons as machines: state, movement of parts, events, journal of steps (weapon/)
+export { EVENTS as WEAPON_EVENTS, along, applyPose, createBus, createJournal, createMagazine, createPistol, createWeaponSound, feelOf, magazinePose, makeRound, poseOf, record as recordWeapon } from './weapon/index.js';
+export { createWeaponPanel } from './weapon/panel.js';
+// Realistic 3D in first person (3d/)
+export { createStage3d } from './3d/stage.js';
+export { createPicture } from './3d/picture.js';
+export { QUALITY } from './3d/quality.js';
+export { createPerson } from './3d/person.js';
+export { createFirearm } from './3d/firearm.js';
+export { createRecoil } from './3d/recoil.js';
+export { aimed, createBallistics } from './3d/ballistics.js';
+export { SURFACES, createBodies } from './3d/bodies.js';
+export { MARKS3D, createMarks } from './3d/marks.js';
+export { createGunfire } from './3d/gunfire.js';
+export { PARTICLE_SHAPES, createParticles3d } from './3d/particles.js';
+export { spring } from './3d/spring.js';
+export { lightFromScene } from './3d/surroundings.js';
+export { loadModel } from './3d/models.js';
+export { makeSurface, rough, tiled } from './3d/surfaces.js';
+export { box, turned } from './3d/shapes.js';

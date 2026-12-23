@@ -19,13 +19,15 @@ A game imports only from `'engine'`. `engine.js` lists everything public, the re
 Raise `version` in `package.json` on every change of the public interface and say in the commit what games have to adjust.
 
 ## Publish
-`npm run files` prints the files of the page as `[{ as, path }]`. The page uses two artifact capabilities, `db` (saved edits) and `downloads` (without it the Download buttons are hidden). Every published project has its own database.
+`npm run files` prints the files of the page as `[{ as, path }]`. That is code, sounds (OGG, MP3, WAV), models (GLB, `.gltf.json`) and pictures (PNG, JPG, WebP), never the folder `tools`. The page uses two artifact capabilities, `db` (saved edits) and `downloads` (without it the Download buttons are hidden). Every published project has its own database.
 
 ## Folders
 - `lib/`: `kit` building blocks, `shapes` shared shapes, `forge` armor tools, `bake` joins gear parts into one mesh, `types` model types and slots, `item` item preview, `gear` who wears what, `ik` second hand on two-handed weapons, `viewer` 3D canvas, `fx` particles, trails and dust, `pixel` the pixel art look, `impact` hits, `editor` animation editor, `timeline`, `library` list with folders, `download` files made in the page, `sheet` large pictures of sprites, `clip` custom animations, `store` saving, `views` the bar of views, `app` the Models view
 - `models/`, `sound/`, `world/`, `cutscenes/`, `story/`, `ui/`: one view each, plus what games use from it
 - `2d/`: everything for 2D games, see below
-- `demo/`: demo content of the standalone engine, `bugs.js` is a small 2D game
+- `weapon/`: weapons as machines, see below
+- `3d/`: realistic 3D in first person, see below
+- `demo/`: demo content of the standalone engine, `bugs.js` is a small 2D game, `room.js` a small first person scene
 
 Look of the models: `lib/pixel.js` converts the materials of every model by itself (banded shading, texels, outlines, low resolution). Details below about 0.03 units disappear.
 Look of the editors: a dark workspace like Premiere or Cinema 4D. Blue is time, darker blue is selection, red, green and blue are the X, Y and Z axes.
@@ -117,6 +119,34 @@ A table with `folder` holds generated sprites (asteroids, planets): it is a fold
 
 The Sprites view edits both (it shows up as soon as the project has a sprite). An edited sprite becomes a drawing by hand and wins over the default.
 
+## Realistic 3D in first person
+Smallest example: `demo/room.js`. Nothing here touches the pixel art look of the other views, both can live in one project. Loop, controls, screens and sounds are the same as in `createStage2d`.
+
+```js
+const stage = createStage3d(element, {
+  live: ['hud'], away: 'pause', light: [0, 1.5, 0], person: { z: 1 },
+  async build(s) { s.scene.add(...); s.person.solid(wall); s.hold(model.root, { sight: [0, 0.06, 0.03] }); },
+  update(dt, s) { /* fixed step of 1/60 s */ }, frame(dt, s) { /* once per picture, parts that follow the hand */ }
+});
+stage.start();   // opens the screen `away`, a click on it locks the mouse and goes on to the live one
+```
+- **Units**: metres, seconds, radians. Forward is -Z, up is +Y, also for models and things in the hand
+- **Stage** (`3d/stage.js`) has `scene, person, camera, picture, input, loop, ui, sfx, music, data`. Outside the `live` screens the game stands and the mouse is free. `stage.enter()` from a click locks the mouse, Esc opens `away`. Where a page may not lock it, looking is dragging. `stage.play(id, { at: [x, y, z] })` is a sound at a place, `loop.speed` slow motion
+- **Player** (`3d/person.js`): walks, bumps into what was given to `person.solid`, breathes, sways, aims by the action `aim`, hurries by `run` (Shift), leans by `leanLeft` and `leanRight` (Q and E: one press leans, the same key again or hurrying straightens). `person.leaning` = the wanted side, `person.lean` = how far it is now, -1 to 1; the head, the view and the thing in the hand go together, a wall stops it. `person.onStep` = a foot on the ground, `person.sightLine()` = where the thing in the hand points
+- **In the hand**: `stage.hold(object, pose)`, the pose says where it is at the hip and where its rear sight is. It has a camera with an angle of its own, never cuts into a wall and pulls back in front of one; while aiming both angles meet, so what is seen over the sights is what will be hit. After adding a part to it call `hold` again. `stage.release(object)` gives it back to the world
+- **Picture** (`3d/picture.js`): physical materials, soft shadows, shaded corners, glow, film tones, values in `look`. A light with `castShadow` gets a shadow map by the quality, `light.userData.detail` = its share of the largest one (1 for the main light, 0.5 without it). A shadow map covers the whole cone of a lamp, so keep its angle under 1.25
+- **Light of the surroundings** (`3d/surroundings.js`) is taken from the scene itself at `light`, so metal reflects the real room. After a large change `stage.relight()`. Lamps need a bright shape too (`emissiveIntensity` about 18), otherwise there is nothing to reflect
+- **Quality** (`3d/quality.js`): `high`, `medium`, `low` or `auto`, which starts high and goes down until it is smooth. `stage.setQuality(id)` is remembered in the browser
+- **Shooting** (`3d/firearm.js`): `const gun = await createFirearm(stage, { model, round, mechanics, shooting })` puts a weapon into the hand that really shoots. In `frame`: `gun.trigger(stage.input.down('fire')); gun.update(dt)`. The state of the weapon says when, so a click without a reset of the trigger does nothing. `gun.target(mesh, 'paper', { through, onHit })` is what bullets hit, `gun.solid(mesh, 'wood')` what cases fall on, `gun.marksOn(mesh)` the holes in it to count. Recoil, flash and flight of cases are data in `shooting`, described at the top of the file. It is made of parts that work alone too:
+  - `recoil.js` springs of the wrist, arms and head kicked by events, given to `person.kick`. Hands follow the weapon and can read `turn` and `push`
+  - `ballistics.js` bullets with speed, drop and drag, `aimed()` sets the sights right for a distance
+  - `bodies.js` small cylinders that bounce, roll and stay lying, solids are boxes along the axes
+  - `gunfire.js` flash with its light, gas, sparks, smoke of a warm barrel, dust and crumbs of what was hit. `particles.js` draws them all at once, `marks.js` holes and pits
+  - Things in the hand are seen by a camera with another angle: `person.seen(point)` says where in the world a point of theirs appears to be. Start there whatever leaves the weapon
+- **Models**: `loadModel(url)` reads `.gltf.json` (glTF with geometry in base64 and PNG beside it, works in a published page for everyone) and `.glb` (there only for the owner). Returns `{ root, part(name), parts, clips }`
+- **Objects view** (`3d/weapons-view.js`): `extend({ weapons: [...] })` adds it. Every weapon, magazine, round or other thing is there on its own: turn it around, spread it apart, cut it open, pick a part, and with `mechanics` play how it works. Format in `3d/weapons.js`
+- **Surfaces and shapes in code**: `makeSurface({ metres, paint(p, x, y) })` computes colour, bumps, roughness and metal of a repeating surface, `rough` and `tiled` are its noises. `box(w, h, d, edge)` has rounded edges and `turned(profile)` is a part from a lathe, both with uv in metres. Sharp edges look artificial, round them a little
+
 ## Downloads
 Sprites and Sounds have a Download button under the list, single things and folders also have it in their menus. Always the current state with saved edits.
 - Sprites: PNG enlarged 16 times (frames side by side), a folder or everything as one large picture or a ZIP
@@ -125,11 +155,31 @@ Sprites and Sounds have a Download button under the list, single things and fold
 - A view of a game: `const d = createDownload(box, () => ['Heading', d.entry('Name', async say => ['file.png', blob])])`. The artifact saves only some types: PNG, ZIP, MP3 and MP4 yes, WAV no
 
 ## Sounds
-Everything is computed in code. `synth.js` is the synthesizer (layers, effects, WAV; also runs in Node), `sounds.js` default sounds by folder, `player.js` and `mixer.js` playback, `parts.js` building parts.
+Two kinds: sounds computed in code, below, and adaptive sounds made of recordings, which only games bring. `synth.js` is the synthesizer (layers, effects, WAV; also runs in Node), `sounds.js` default sounds by folder, `player.js` and `mixer.js` playback, `parts.js` building parts.
 - Values of a layer and of the whole sound are described at `LAYER` and `MASTER` in `synth.js`
 - `extend({ soundFolders })` adds folders. A folder that exists (`Interface`) is extended, a sound with the id of a default one replaces it
 - `pairing.js` pairs sounds with animations: `'Animation': [loop length, [[time, sound, volume]], { idle }]`. A sound is an id or a role: `'@attack'` is the sound `<model>-attack`, `'@swing'` depends on the held weapon
 - `lib/fx.js` fires `step` and `swing`, the mouth moves with the loudness of the voice
+
+### Adaptive sounds
+A recording always sounds the same, a hand never does. An adaptive sound has layers, every layer picks one of several recordings (never the same one twice in a row), differs a little in pitch and loudness and follows values such as the force of a hit. `adaptive.js` is the data and arithmetic and runs in Node, `sampler.js` plays, `adaptive-view.js` is the Adaptive tab of the Sounds view. The tab shows only when a game has such sounds.
+```js
+extend({
+  takes: { knock: { name: 'Knock', source: 'Author, CC0', files: [url1, url2, url3] } },   // recordings of the same thing
+  rooms: { hall: { name: 'Hall', time: 2.1, wet: 0.8, tone: 4200, first: [11, 19, 34], open: 0 } },   // computed echo of a place
+  adaptive: { 'Slide': [{ id: 'slide-front', name: 'Slide closes', test: { force: 0.5 }, layers: [
+    { take: 'knock', vol: 0.8, by: [{ value: 'force', to: 'vol', curve: [[0, 0.1], [1, 1]] }] },
+    { sound: 'ring', vol: 0.3, when: { fed: false } }                                      // a computed sound as a layer
+  ] }] }
+});
+const sfx = createSampler({ room: 'hall' });
+sfx.play('slide-front', { force: 0.8 });            // third argument { delay, pan, vol }
+const rub = sfx.loop('slide-move'); rub.set({ speed: 0.3 }); rub.stop();
+```
+- **Layer**: values and their defaults are at `CUE_LAYER`, what a curve can move is at `TARGETS`. `when` says for which values the layer sounds, `n` fixes one recording
+- **Sound**: `loop` for lasting ones, `gap` the shortest time in s between two starts, `duck: { to, hold, back }` holds all others down after it, a shot does that, `test` the values the Adaptive tab starts with
+- **Room**: with `size: [width, height, length]` in m and `at` (the ears) the first reflections are computed from the walls, otherwise they are at `first` in ms. The echo of loud sounds is squeezed, as ears do it. A shot should have a `bus` of its own, so its `duck` also covers the mechanics after it. Loudness of the echo is `wet`, how much of a layer goes there is `room`. Its other numbers are values for layers too, so `open` can bring in a recorded echo outdoors
+- **Weapon**: `createWeaponSound(weapon, sfx)` plays the adaptive sound with the name of every event and passes the event as values, `pan` of the event (-1 to 1) is the side it is heard from. `slide-move`, `magazine-move`, `trigger-move` and `spring-move` follow `weapon.feel()`. Call `update(dt)` after `weapon.update(dt)`. There are no times in it, so a slow movement sounds slow
 
 ### Music
 A song (`SONGS`) is a loop of aligned stems that always play together, a situation (`SITUATIONS`) picks a song and mixes the stems. All stems of a song must have exactly the same length. `const music = createMusic(); await music.play(); music.set(situation)`, `music.prepare([ids])` loads ahead, `music.muffle(true)` takes the treble away smoothly and `false` gives it back, `music.linger(9)` before a `set` lets the song that plays now ring out for about 9 s under the next one. It can only start after a click.
@@ -160,5 +210,25 @@ Cuts on a timeline, everything is a function of time (`timing.js`). `places.js` 
 - In a game: `await playCutscene(element, models, cutscene, { world, hero: { model, gear } })`
 - `place: 'world:<id>'` plays in a generated world around its start. An actor with `hero: true` is replaced by the chosen hero
 
+## Weapons
+`weapon/` is a weapon as a machine, without graphics: one state (slide, barrel, trigger, striker, rounds, what is taken off) moved by steps of 1/8000 s. Parts, hands, particles and sound only read it, so any movement can be stopped, slowed down or spoiled and nothing falls apart. Runs in Node too, there import `weapon/index.js`, not the whole engine.
+```js
+const weapon = createPistol(spec, { bus }).set({ rounds: 15, chamber: false });
+const journal = createJournal(weapon.bus);
+weapon.on(e => { if (e.name === 'slide-front') sound('slide-front', e.force); });
+weapon.pull(9); weapon.free();                       // finger: how far the trigger is pulled, in mm
+weapon.grab(); weapon.drag(42); weapon.let();        // hand on the slide, mm back
+weapon.update(dt); applyPose(nodes, poseOf(spec, weapon.state));
+```
+- **Another pistol is only another `spec`**: lengths, springs and speeds, the places on the way of the slide where something happens, `moves` (which part follows which number, how far), `units` and `strip` (what comes off and in which order), `demos`. The example is `weapons/glock-19/mechanics.js` in `game-makeitquick-slop`. Lengths in mm, time in s, force in N, mass in kg. A pistol with another principle, such as a revolver, needs its own machine beside `pistol.js`
+- **Order on the way back**: `battery < disconnect < unlock < cock < eject < pickup < stop < travel`
+- **Hands**: `pull / free` the trigger, `grab / drag / let` the slide, `thumb(1 | -1 | 0)` the slide stop, `insert(magazine) / push(depth) / letMagazine / catch(on)` the magazine, `unlock(on)` the slide lock, `take(part) / put(part)` units taken off, `blocked(part)` says what is in the way. The slide comes off by dragging it to `-takedown.rail`. What does not go now sends `refused` with `why`
+- **Magazine** (`magazine.js`): `weapon.magazine(rounds)` makes one on the same bus, filled by hand by `offer`, `press(0 to 1)`, `tuck(0 to 1)`, `let`, emptied by `take`
+- **Events** are listed in `events.js`, every one has `t`, `speed` in mm/s and `force` 0 to 1. `weapon.feel()` has what changes all the time: resistance of the trigger and slide, speed of the slide and magazine
+- **Journal**: time, precision and mistakes of every step of the player, for scores
+- **Pose**: `{ part: { pos, rot, scale, visible, off, kind } }`, a difference from the rest position in metres and radians. A part with `off` is placed by whoever holds it, one with `with` still lies in that other part. Rounds: `round_chamber`, `round_feed` and those in the magazine, `kind` is `live` or `case`. What was ejected comes in the event, the game takes it from there
+- **Panel**: `createWeaponPanel(element, { spec, show(pose) })` plays `demos` slowly, by moments and by events. With `sound: sfx` it is heard too
+- **Sound**: `createWeaponSound(weapon, sfx)`, see Adaptive sounds
+
 ## Saved edits
-Collections of the artifact database: `anims` (custom animations and folders), `icons`, `sounds` (also `kind: 'music'`), `cues` (pairing, `ui` = UI sounds), `ui` (one record per screen, `theme`), `worlds`, `cutscenes`, `sprites` and `effects` (2D), `tables` (rows of the Database view), `scripts` (one record per file, one for the folders) and `dialogues` (one record per root of the tree). An edited default has the same id as the default and wins over it, so ids must not change.
+Collections of the artifact database: `anims` (custom animations and folders), `icons`, `sounds` (also `kind: 'music'`), `adaptive` (adaptive sounds), `cues` (pairing, `ui` = UI sounds), `ui` (one record per screen, `theme`), `worlds`, `cutscenes`, `sprites` and `effects` (2D), `tables` (rows of the Database view), `scripts` (one record per file, one for the folders) and `dialogues` (one record per root of the tree). An edited default has the same id as the default and wins over it, so ids must not change.

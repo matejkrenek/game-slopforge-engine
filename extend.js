@@ -12,6 +12,7 @@ import { SETS } from './lib/types.js';
 import { SETS as SET_MATERIALS } from './lib/impact.js';
 import { FONTS, SKINS, setSkin } from './ui/pixels.js';
 import { addSounds, clearSounds, sounds } from './sound/sounds.js';
+import { addAdaptive } from './sound/adaptive.js';
 import { ENEMY, STEPS } from './sound/pairing.js';
 import { SONGS, SITUATIONS } from './sound/music.js';
 import { BASE, ENEMIES, addWorlds } from './world/rules.js';
@@ -19,6 +20,7 @@ import { SPRITES } from './2d/sprites.js';
 import { KINDS as PART_KINDS, MARKS } from './2d/modular.js';
 import { BUILDING } from './2d/building.js';
 import { EFFECTS } from './2d/particles.js';
+import { WEAPONS } from './3d/weapons.js';
 import { TABLES } from './lib/tables.js';
 import { ACTIONS as TALK_ACTIONS, addDialogues } from './story/dialogues.js';
 import { PROJECT } from './project.js';
@@ -38,6 +40,7 @@ export function extend(game) {
   Object.assign(MARKS, game.parts?.marks);
   Object.assign(BUILDING, game.building);                   // buildings on a grid: { cell, kinds: { id: name }, link: id of a sprite }, see 2d/building.js
   Object.assign(PART_KINDS, game.building?.kinds);
+  WEAPONS.push(...(game.weapons ?? []));                    // realistic weapons and other things for the Objects view, format in 3d/weapons.js
   TABLES.push(...(game.tables ?? []));                      // data of the game for the Database view, format in lib/tables.js
   addDialogues(game.dialogues ?? []);                       // what characters say, a tree edited in the Story view, format in story/dialogues.js
   Object.assign(TALK_ACTIONS, game.talkActions);            // what may happen after an answer: { id: name }, the game does it itself
@@ -46,6 +49,7 @@ export function extend(game) {
   Object.assign(SETS, game.sets);                           // gear sets and their material when hit
   Object.assign(SET_MATERIALS, game.setMaterials);
   addSounds(game.soundFolders ?? {});                       // sounds by folder, a character's voice has the id <model>-<role>
+  addAdaptive(game);                                        // recordings: { takes, adaptive: { folder: [sound of layers] }, rooms }, format in README.md, Adaptive sounds
   Object.assign(ENEMY, game.cues);                          // sounds for animations and characters' steps
   Object.assign(STEPS, game.steps);
   SONGS.push(...(game.songs ?? []));                        // music

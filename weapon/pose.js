@@ -1,0 +1,102 @@
+// Where every part is, computed from the state of the weapon alone. Plain data: { part: { pos, rot, scale, visible, off } },
+// a difference from the rest position (everything closed and in place), in metres and radians, in the coordinates of the part's parent
+const RAD = Math.PI / 180, MM = 0.001;
+
+// Straight lines between points [[value, amount], ...] in order, the ends stay
+export function along(curve, v) {
+  if (v <= curve[0][0]) return curve[0][1];
+  for (let i = 1; i < curve.length; i++) if (v <= curve[i][0]) {
+    const [a, from] = curve[i - 1], [b, to] = curve[i];
+    return from + (to - from) * (v - a) / (b - a);
+  }
+  return curve.at(-1)[1];
+}
+
+// Numbers that parts can follow (`by` in spec.moves)
+export function valuesOf(spec, s) {
+  const m = s.magazine?.mag.state, hand = m?.hand, { cover, pitch } = spec.magazine;
+  // The slide presses the rounds in the grip down a little until it is behind them
+  const pressed = m && cover && !s.off[spec.strip[0]] ? along(cover, s.slide.x) * Math.max(0, 1 - s.magazine.depth / 5) / pitch : 0;
+  return {
+    slide: s.slide.x, trigger: s.trigger.x, touch: s.trigger.touch, disconnect: s.trigger.connected ? 0 : 1,
+    striker: s.striker.x, stop: s.stop.up, lock: s.takedown.down, catch: s.latch.catch,
+    magazine: s.magazine?.depth ?? spec.magazine.length,
+    pressed,
+    column: m ? m.rounds.length + (hand?.press ?? 0) + m.rise + pressed : 0,   // height of the rounds over the follower, in rounds
+    grip: s.bolt || s.chamber ? 1 : 0                                 // the extractor holds something
+  };
+}
+
+// The column of a magazine that lies on the table is shown by magazinePose
+export function poseOf(spec, s) {
+  const pose = {}, v = valuesOf(spec, s);
+  const of = part => pose[part] ??= { pos: [0, 0, 0], rot: [0, 0, 0], scale: [1, 1, 1], visible: true };
+  follow(spec.moves, v, of);
+  // What is still inside the slide goes away with it: `with` = the part it lies in
+  const [first] = spec.strip;
+  for (const [unit, parts] of Object.entries(spec.units)) if (s.off[first] || s.off[unit]) for (const p of parts) { of(p).off = true; if (!s.off[unit]) of(p).with = spec.units[first][0]; }
+  if (s.magazine) column(spec, s.magazine.mag.state, of, v.pressed);
+  else of(spec.magazine.part).visible = false;
+  const chamber = of('round_chamber'), feed = of('round_feed');
+  round(chamber, s.chamber);
+  round(feed, s.bolt?.round);
+  const barrel = pose[spec.barrel.part];
+  chamber.pos[2] = barrel?.pos[2] ?? 0;   // it sits in the barrel until the barrel drops
+  feed.pos[2] = s.slide.x * MM;           // it stands on the face of the slide
+  if (s.bolt?.fresh) { feed.pos[1] = along(spec.feed.height, s.slide.x) * MM; feed.rot[0] = along(spec.feed.nose, s.slide.x) * RAD; }
+  return pose;
+}
+
+// The magazine alone, for filling it out of the weapon
+export function magazinePose(spec, m) {
+  const pose = {}, of = part => pose[part] ??= { pos: [0, 0, 0], rot: [0, 0, 0], scale: [1, 1, 1], visible: true };
+  follow(spec.moves.filter(x => x.by === 'column'), { column: m.rounds.length + (m.hand?.press ?? 0) + m.rise }, of);
+  column(spec, m, of);
+  return pose;
+}
+
+function follow(moves, v, of) {
+  for (const { part, by, curve, move, turn, scale, local } of moves) {
+    const p = of(part), n = along(curve, v[by]);
+    if (local) p.local = true;
+    for (let i = 0; i < 3; i++) {
+      if (move) p.pos[i] += move[i] * n * MM;
+      if (turn) p.rot[i] += turn[i] * n * RAD;
+      if (scale) p.scale[i] *= scale[i] ? n : 1;
+    }
+  }
+}
+const round = (p, r) => { p.visible = !!r; p.kind = r?.kind ?? ''; };
+
+// Rounds in the magazine, 01 is the top one. After one is gone the rest rises from one place lower
+function column(spec, m, of, pressed = 0) {
+  const n = m.rounds.length, down = m.rise + (m.hand?.press ?? 0) + pressed;
+  for (let i = 1; i <= spec.magazine.rounds; i++) {
+    const p = of(spec.magazine.round(i));
+    p.visible = i <= n;
+    p.kind = p.visible ? m.rounds[n - i].kind : '';
+    p.pos[1] = -down * spec.magazine.pitch * MM;
+  }
+}
+
+// Puts a pose on 3D objects, nodes = { part: Object3D }. The rest position of an object is remembered the first time.
+// Parts taken off are left alone, whoever holds them places them
+const RESTS = new WeakMap();
+export function applyPose(nodes, pose) {
+  for (const [part, p] of Object.entries(pose)) {
+    const o = nodes[part];
+    if (!o) continue;
+    let rest = RESTS.get(o);
+    if (!rest) RESTS.set(o, rest = { position: o.position.clone(), quaternion: o.quaternion.clone(), scale: o.scale.clone(), turned: o.position.clone(), turn: o.quaternion.clone(), euler: o.rotation.clone() });
+    o.visible = p.visible;
+    if (p.off) continue;
+    // `local: true` in the pose moves along the part's own axes
+    rest.turned.set(...p.pos);
+    if (p.local) rest.turned.applyQuaternion(rest.quaternion);
+    o.position.copy(rest.position).add(rest.turned);
+    rest.euler.set(...p.rot);
+    o.quaternion.copy(rest.quaternion).multiply(rest.turn.setFromEuler(rest.euler));
+    o.scale.copy(rest.scale);
+    o.scale.x *= p.scale[0]; o.scale.y *= p.scale[1]; o.scale.z *= p.scale[2];
+  }
+}
