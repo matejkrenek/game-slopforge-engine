@@ -46,8 +46,8 @@ export const EVENTS = {
   'round-slip': 'Let go too early, the round jumped out. count',
   'round-out': 'The top round was pushed out. round, count',
   // taking apart
-  'takedown-open': 'The slide lock is down, the slide can go forward. x',
-  'takedown-close': 'The slide lock jumped back up',
+  'takedown-open': 'The slide lock is down, the slide can go forward, or the lever is turned and frees its unit. x',
+  'takedown-close': 'The slide lock jumped back up, or the lever is turned back',
   'slide-off': 'The slide left the rails',
   'slide-start': 'The slide is at the front of the rails, on its way back',
   'slide-on': 'The slide is on the frame',
