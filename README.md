@@ -183,7 +183,7 @@ Two kinds: sounds computed in code, below, and adaptive sounds made of recording
 A recording always sounds the same, a hand never does. An adaptive sound has layers, every layer picks one of several recordings (never the same one twice in a row), differs a little in pitch and loudness and follows values such as the force of a hit. `adaptive.js` is the data and arithmetic and runs in Node, `sampler.js` plays, `adaptive-view.js` is the Adaptive tab of the Sounds view. The tab shows only when a game has such sounds.
 ```js
 extend({
-  takes: { knock: { name: 'Knock', source: 'Author, CC0', files: [url1, url2, url3] } },   // recordings of the same thing
+  takes: { knock: { name: 'Knock', source: 'Author, CC0', files: [url1, url2, url3] } },   // recordings of the same thing. 'knock.wav#t=0.52,1.04' is a piece of a file in seconds: a published page may have 512 files at most, so keep a set in one
   rooms: { hall: { name: 'Hall', time: 2.1, wet: 0.8, tone: 4200, first: [11, 19, 34], open: 0 } },   // computed echo of a place
   adaptive: { 'Slide': [{ id: 'slide-front', name: 'Slide closes', test: { force: 0.5 }, layers: [
     { take: 'knock', vol: 0.8, by: [{ value: 'force', to: 'vol', curve: [[0, 0.1], [1, 1]] }] },

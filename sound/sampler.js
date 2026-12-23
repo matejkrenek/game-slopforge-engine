@@ -11,6 +11,13 @@ import { openStore } from '../lib/store.js';
 
 const files = new Map();   // address: a promise with the bytes, shared by all samplers
 const bytes = url => files.get(url) ?? files.set(url, fetch(url).then(r => { if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.arrayBuffer(); }).catch(e => { files.delete(url); throw e; })).get(url);
+// One recording out of the address of a take. '#t=0.52,1.04' at its end is a piece of the file in seconds, so many takes can be in one file
+function piece(ctx, whole, span) {
+  if (!span) return whole;
+  const [from, to] = span.split(',').map(s => Math.round(s * whole.sampleRate)), part = ctx.createBuffer(whole.numberOfChannels, to - from, whole.sampleRate);
+  for (let c = 0; c < whole.numberOfChannels; c++) part.copyToChannel(whole.getChannelData(c).subarray(from, to), c);
+  return part;
+}
 export const isCue = c => c?.kind === 'cue' && typeof c.id === 'string' && Array.isArray(c.layers) && c.layers.every(l => typeof (l?.take ?? l?.sound) === 'string' && (l.by ?? []).every(b => Array.isArray(b.curve) && b.curve.length > 0 && b.curve.every(p => p.every(Number.isFinite))));
 
 // Echo of a room, computed and always the same for the same room.
@@ -161,7 +168,8 @@ export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random
   function prepare() {
     return loading ??= (async () => {
       open();
-      const jobs = Object.entries(TAKES).flatMap(([id, t]) => t.files.map((url, n) => decode(id + '/' + n, async () => ctx.decodeAudioData((await bytes(url)).slice(0)))));
+      const wholes = new Map(), whole = file => wholes.get(file) ?? wholes.set(file, bytes(file).then(b => ctx.decodeAudioData(b.slice(0)))).get(file);
+      const jobs = Object.entries(TAKES).flatMap(([id, t]) => t.files.map((url, n) => decode(id + '/' + n, async () => { const [file, span] = url.split('#t='); return piece(ctx, await whole(file), span); })));
       const failed = (await Promise.allSettled(jobs)).filter(r => r.status === 'rejected');
       for (const f of failed) console.error(f.reason);
       loading = failed.length ? null : loading;   // the next prepare() tries again
