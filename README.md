@@ -25,6 +25,7 @@ Raise `version` in `package.json` on every change of the public interface and sa
 - `lib/`: `kit` building blocks, `shapes` shared shapes, `forge` armor tools, `bake` joins gear parts into one mesh, `types` model types and slots, `item` item preview, `gear` who wears what, `ik` second hand on two-handed weapons, `viewer` 3D canvas, `fx` particles, trails and dust, `pixel` the pixel art look, `impact` hits, `editor` animation editor, `timeline`, `library` list with folders, `download` files made in the page, `sheet` large pictures of sprites, `clip` custom animations, `store` saving, `views` the bar of views, `app` the Models view
 - `models/`, `sound/`, `world/`, `cutscenes/`, `story/`, `ui/`: one view each, plus what games use from it
 - `2d/`: everything for 2D games, see below
+- `weapon/`: weapons as machines, see below
 - `demo/`: demo content of the standalone engine, `bugs.js` is a small 2D game
 
 Look of the models: `lib/pixel.js` converts the materials of every model by itself (banded shading, texels, outlines, low resolution). Details below about 0.03 units disappear.
@@ -159,6 +160,25 @@ Measured in game pixels: 360 high, 640 wide at 16:9 (`HEIGHT` in `runtime.js`). 
 Cuts on a timeline, everything is a function of time (`timing.js`). `places.js` places, `particles.js` effects, `shots.js` ready-made shots, `demo.js` the default list.
 - In a game: `await playCutscene(element, models, cutscene, { world, hero: { model, gear } })`
 - `place: 'world:<id>'` plays in a generated world around its start. An actor with `hero: true` is replaced by the chosen hero
+
+## Weapons
+`weapon/` is a weapon as a machine, without graphics: one state (slide, barrel, trigger, striker, rounds, what is taken off) moved by steps of 1/8000 s. Parts, hands, particles and sound only read it, so any movement can be stopped, slowed down or spoiled and nothing falls apart. Runs in Node too, there import `weapon/index.js`, not the whole engine.
+```js
+const weapon = createPistol(spec, { bus }).set({ rounds: 15, chamber: false });
+const journal = createJournal(weapon.bus);
+weapon.on(e => { if (e.name === 'slide-front') sound('slide-front', e.force); });
+weapon.pull(9); weapon.free();                       // finger: how far the trigger is pulled, in mm
+weapon.grab(); weapon.drag(42); weapon.let();        // hand on the slide, mm back
+weapon.update(dt); applyPose(nodes, poseOf(spec, weapon.state));
+```
+- **Another pistol is only another `spec`**: lengths, springs and speeds, the places on the way of the slide where something happens, `moves` (which part follows which number, how far), `units` and `strip` (what comes off and in which order), `demos`. The example is `weapons/glock-19/mechanics.js` in `game-makeitquick-slop`. Lengths in mm, time in s, force in N, mass in kg. A pistol with another principle, such as a revolver, needs its own machine beside `pistol.js`
+- **Order on the way back**: `battery < disconnect < unlock < cock < eject < pickup < stop < travel`
+- **Hands**: `pull / free` the trigger, `grab / drag / let` the slide, `thumb(1 | -1 | 0)` the slide stop, `insert(magazine) / push(depth) / letMagazine / catch(on)` the magazine, `unlock(on)` the slide lock, `take(part) / put(part)` units taken off, `blocked(part)` says what is in the way. The slide comes off by dragging it to `-takedown.rail`. What does not go now sends `refused` with `why`
+- **Magazine** (`magazine.js`): `weapon.magazine(rounds)` makes one on the same bus, filled by hand by `offer`, `press(0 to 1)`, `tuck(0 to 1)`, `let`, emptied by `take`
+- **Events** are listed in `events.js`, every one has `t`, `speed` in mm/s and `force` 0 to 1. `weapon.feel()` has what changes all the time: resistance of the trigger and slide, speed of the slide and magazine
+- **Journal**: time, precision and mistakes of every step of the player, for scores
+- **Pose**: `{ part: { pos, rot, scale, visible, off, kind } }`, a difference from the rest position in metres and radians. A part with `off` is placed by whoever holds it. Rounds: `round_chamber`, `round_feed` and those in the magazine, `kind` is `live` or `case`. What was ejected comes in the event, the game takes it from there
+- **Panel**: `createWeaponPanel(element, { spec, show(pose) })` plays `demos` slowly, by moments and by events
 
 ## Saved edits
 Collections of the artifact database: `anims` (custom animations and folders), `icons`, `sounds` (also `kind: 'music'`), `cues` (pairing, `ui` = UI sounds), `ui` (one record per screen, `theme`), `worlds`, `cutscenes`, `sprites` and `effects` (2D), `tables` (rows of the Database view), `scripts` (one record per file, one for the folders) and `dialogues` (one record per root of the tree). An edited default has the same id as the default and wins over it, so ids must not change.
