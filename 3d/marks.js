@@ -15,6 +15,11 @@ export const MARKS3D = {
   rubber: { size: 3.4, rough: 1, pixel(r, n, f) { const hole = soft(0.75 + n * 0.3, 0.3, r), torn = soft(1.7 + n * 0.8, 0.8, r); return [0.03 + 0.1 * torn * f * (1 - hole), 0.03 + 0.1 * torn * f * (1 - hole), 0.032 + 0.1 * torn * f * (1 - hole), Math.max(hole, torn * 0.8)]; } },
   concrete: { size: 7, rough: 1, pixel(r, n, f) { const pit = soft(1.6 + n * 1.6, 0.5, r), dust = soft(3.4, 1, r + n); const c = 0.62 + 0.25 * f - pit * 0.4 * soft(1.6, 0, r); return [c, c * 0.98, c * 0.95, Math.max(pit, dust * 0.35)]; } },
   wood: { size: 4.5, rough: 0.9, pixel(r, n, f) { const hole = soft(0.95 + n * 0.2, 0.7, r), torn = soft(1.4 + n * 1.6, 1, r); return hole > 0.5 ? [0.03, 0.02, 0.015, 1] : [0.62 + f * 0.15, 0.47 + f * 0.12, 0.3 + f * 0.1, torn * 0.9]; } },
+  plastic: { size: 4, rough: 0.8, pixel(r, n, f) {   // a dark hole, its edge pushed in and white from the strain
+    const hole = soft(1.0 + n * 0.15, 0.8, r), white = soft(2.0 + n * 1.2, 0.9, r) * soft(0.25, 0.6, f);
+    const c = hole > 0.5 ? 0.015 : 0.78;
+    return [c, c * 0.95, c * 0.85, Math.max(hole, white * 0.7)];
+  } },
   metal: { size: 5, rough: 0.35, metal: 1, pixel(r, n, f) { const pit = soft(1.3, 0.6, r), ring = soft(2.2 + n, 1.2, r); const c = 0.75 - pit * 0.45; return [c, c, c * 0.98, Math.max(pit, ring * 0.7)]; } }
 };
 function textureOf(kind) {

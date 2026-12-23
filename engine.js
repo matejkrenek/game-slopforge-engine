@@ -87,6 +87,10 @@ export { createRecoil } from './3d/recoil.js';
 export { createSenses, SENSES } from './3d/senses.js';
 export { aimed, createBallistics } from './3d/ballistics.js';
 export { SURFACES, createBodies } from './3d/bodies.js';
+// Figures on joints that walk, strike and fall, and the way for a crowd of them
+export { PARTS, createPuppets } from './3d/puppet.js';
+export { createRagdoll } from './3d/ragdoll.js';
+export { createFlow } from './3d/flow.js';
 export { MARKS3D, createMarks } from './3d/marks.js';
 export { createGunfire } from './3d/gunfire.js';
 export { createGlass, createMark, fitOptic } from './3d/optics.js';

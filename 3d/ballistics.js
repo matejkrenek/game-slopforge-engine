@@ -21,6 +21,8 @@ export function createBallistics({ drag = 0.0029, reach = 200, onHit = () => {},
     // through = share of the speed left behind it, 0 = it stops the bullet
     target(object, surface, { through = 0, onHit: own = null } = {}) { targets.push(object); info.set(object, { surface, through, onHit: own }); return object; },
     set look(o) { look = o; },
+    // The first thing on the way from one place to another, null = nothing
+    between(from, to) { step.subVectors(to, from); const long = step.length(); return long > 1e-6 ? first(from, step, long) : null; },
     // way = unit vector, spread = radians of chance, late = how long ago it left the barrel, s
     fire(from, way, speed, { spread = 0, late = 0 } = {}) {
       const v = way.clone();

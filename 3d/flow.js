@@ -1,0 +1,84 @@
+// The way to one place around everything that stands in between, for many who go there at once: one map for all of them.
+//   const flow = createFlow({ min: [-11, -11], max: [11, 11], solids: person.walls, radius: 0.3 });
+//   flow.aim(player.x, player.z);  const [dx, dz] = flow.way(enemy.x, enemy.z);
+// Seen from above, x and z in metres. solids = boxes { min, max } with x, y, z, those lower than `step` or higher than `head` are not in the way. Runs in Node
+const { min, max, floor, ceil, hypot, SQRT2 } = Math;
+
+export function createFlow({ min: lo, max: hi, cell = 0.35, radius = 0.3, solids = [], step = 0.25, head = 1.8 }) {
+  const W = ceil((hi[0] - lo[0]) / cell), H = ceil((hi[1] - lo[1]) / cell), shut = new Uint8Array(W * H), far = new Float32Array(W * H), queue = [];
+  const middle = i => [lo[0] + (i % W + 0.5) * cell, lo[1] + (floor(i / W) + 0.5) * cell];
+  const cx = x => max(0, min(W - 1, floor((x - lo[0]) / cell))), cz = z => max(0, min(H - 1, floor((z - lo[1]) / cell)));
+  const boxes = solids.filter(b => b.max.y > step && b.min.y < head);
+  const gap = (x, z) => boxes.reduce((d, b) => min(d, hypot(max(b.min.x - x, 0, x - b.max.x), max(b.min.z - z, 0, z - b.max.z))), Infinity);
+  for (let i = 0; i < W * H; i++) shut[i] = gap(...middle(i)) < radius ? 1 : 0;
+  let goal = null, at = -1;
+  // The nearest open cell, for someone pressed to a wall
+  function open(x, z) {
+    const a = cx(x), b = cz(z);
+    for (let r = 0; r < 5; r++) {
+      let best = -1, d = Infinity;
+      for (let j = max(0, b - r); j <= min(H - 1, b + r); j++) for (let i = max(0, a - r); i <= min(W - 1, a + r); i++) {
+        const k = j * W + i, [mx, mz] = middle(k), e = hypot(mx - x, mz - z);
+        if (!shut[k] && e < d) { best = k; d = e; }
+      }
+      if (best >= 0) return best;
+    }
+    return -1;
+  }
+  const flow = {
+    // Whether a body fits there
+    free: (x, z) => x > lo[0] && x < hi[0] && z > lo[1] && z < hi[1] && !shut[cz(z) * W + cx(x)],
+    // Whether one can go straight
+    straight(x0, z0, x1, z1) {
+      const n = ceil(hypot(x1 - x0, z1 - z0) / (cell * 0.5));
+      for (let i = 1; i < n; i++) if (shut[cz(z0 + (z1 - z0) * i / n) * W + cx(x0 + (x1 - x0) * i / n)]) return false;
+      return true;
+    },
+    // Where all of them go. Cheap when it is still the same cell
+    aim(x, z) {
+      goal = [x, z];
+      const start = open(x, z);
+      if (start === at) return;
+      at = start;
+      far.fill(Infinity);
+      if (start < 0) return;
+      // Dijkstra with buckets: steps are 1 or 1.41, so whole numbers of cells are fine enough to sort by
+      far[start] = 0; queue.length = 0; (queue[0] = []).push(start);
+      for (let d = 0; d < queue.length; d++) for (const i of queue[d] ?? []) {
+        if (floor(far[i]) < d) continue;
+        const x = i % W, z = floor(i / W);
+        for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+          const u = x + dx, v = z + dz, k = v * W + u;
+          if (!(dx || dz) || u < 0 || v < 0 || u >= W || v >= H || shut[k] || dx && dz && (shut[z * W + u] || shut[v * W + x])) continue;   // not over a corner
+          const e = far[i] + (dx && dz ? SQRT2 : 1);
+          if (e < far[k] - 1e-4) { far[k] = e; (queue[floor(e)] ??= []).push(k); }
+        }
+      }
+    },
+    // How far it is along the way, metres
+    distance(x, z) { const i = open(x, z); return i < 0 ? Infinity : far[i] * cell; },
+    // Direction of the next step, [0, 0] = there, or no way
+    way(x, z) {
+      if (!goal) return [0, 0];
+      let tx = goal[0], tz = goal[1];
+      if (!flow.straight(x, z, tx, tz)) {
+        // A few cells ahead, as far as it goes straight, so that the way is not made of eighths of a circle
+        let i = open(x, z), seen = i;
+        if (i < 0 || far[i] === Infinity) return [0, 0];
+        for (let n = 0; n < 12; n++) {
+          let next = i;
+          const a = i % W, b = floor(i / W);
+          for (let v = max(0, b - 1); v <= min(H - 1, b + 1); v++) for (let u = max(0, a - 1); u <= min(W - 1, a + 1); u++) { const k = v * W + u; if (far[k] < far[next] && !(u !== a && v !== b && (shut[b * W + u] || shut[v * W + a]))) next = k; }
+          if (next === i) break;
+          i = next;
+          if (n && !flow.straight(x, z, ...middle(i))) break;
+          seen = i;
+        }
+        [tx, tz] = middle(seen);
+      }
+      const d = hypot(tx - x, tz - z);
+      return d < 1e-3 ? [0, 0] : [(tx - x) / d, (tz - z) / d];
+    }
+  };
+  return flow;
+}
