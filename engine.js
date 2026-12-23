@@ -48,6 +48,7 @@ export { createPool, place } from './2d/pool.js';
 export { createGrid, collide, rayCircle } from './2d/grid.js';
 export { createChunks } from './2d/chunks.js';
 export { createBiomes, createScatter } from './2d/biomes.js';
+export { createGround, inked, ringNoise } from './2d/ground.js';
 export { createTilemap } from './2d/tilemap.js';
 export { TUMBLE, tumbled, tumbleFrame } from './2d/tumble.js';
 export { createRibbon } from './2d/ribbon.js';
