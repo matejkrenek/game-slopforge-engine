@@ -44,7 +44,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   if (hands) { for (const side of ['right', 'left']) hands.hold(side, worn[side] ?? null, { time: 0 }); }
 
   const recoil = createRecoil(shooting.recoil), gunfire = createGunfire(scene, fire), marks = new Map(), queue = [];
-  scene.add(createMarks().mesh);   // empty, only so that its shader is ready before the first hit
+  const limits = new Map(), known = new Set();   // object: the most marks on it, surfaces with marks ready
   const bullets = createBallistics({ drag: shooting.drag, parent: scene, onHit: struck });
   bullets.look = pick(['bullet']);
   const bodies = createBodies({
@@ -78,7 +78,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     gunfire.hit(hit);
     const { object, surface, point, normal } = hit;
     if (!marks.has(object)) {
-      const m = createMarks(surface, { radius: C.radius * 0.92 });
+      const m = createMarks(surface, { radius: C.radius * 0.92, most: limits.get(object) });
       // On the thing itself, so that the mark moves with it
       object.add(m.mesh);
       marks.set(object, m);
@@ -92,7 +92,10 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     'bullet-exit'(e, late) {
       const muzzle = person.seen(at(shooting.muzzle)), speed = e.speed * MM;
       sight ??= person.sightLine();
-      bullets.fire(muzzle, aimed(muzzle, sight, { speed, zero: shooting.zero, drag: shooting.drag }), speed, { spread: shooting.spread, late });
+      const way = aimed(muzzle, sight, { speed, zero: shooting.zero, drag: shooting.drag });
+      // Something so close that the muzzle is already in it is hit too: the bullet starts at the eye
+      const eye = muzzle.clone().addScaledVector(way, -way.dot(v.copy(muzzle).sub(person.camera.position)));
+      bullets.fire(bullets.between(eye, muzzle) ? eye : muzzle, way, speed, { spread: shooting.spread, late });
       gunfire.shot(muzzle, sight.way, shooting.fire ?? 1);
       hot = 1;
     },
@@ -142,8 +145,12 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     extra: {},     // more numbers that fingers can follow, see `by` in grips.js
     // One of them goes to a value in `time` s, from wherever it is and at whatever speed
     ease(name, to, time = 0.2) { const g = eased[name] ??= glide(time); if (g.x === null) g.set(firearm.extra[name] ?? 0); g.time = time; g.to = to; },
-    // What bullets hit: object = a mesh, surface = name from marks.js and gunfire.js, through = share of the speed left behind it, onHit(hit)
-    target: bullets.target,
+    // What bullets hit: object = a mesh, surface = name from marks.js and gunfire.js, through = share of the speed left behind it, onHit(hit), marks = the most marks that stay on it (300)
+    target(object, surface, { marks: n, ...options } = {}) {
+      if (n) limits.set(object, n);
+      if (!known.has(surface)) { known.add(surface); scene.add(createMarks(surface, { most: 1 }).mesh); }   // its picture is computed now, not at the first hit
+      return bullets.target(object, surface, options);
+    },
     // What cases fall on, see bodies.js
     solid: bodies.solid,
     marksOn: object => marks.get(object)?.list ?? [],
