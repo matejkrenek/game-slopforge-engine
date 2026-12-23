@@ -38,7 +38,7 @@ export function extend(game) {
   Object.assign(BUILDING, game.building);                   // buildings on a grid: { cell, kinds: { id: name }, link: id of a sprite }, see 2d/building.js
   Object.assign(PART_KINDS, game.building?.kinds);
   TABLES.push(...(game.tables ?? []));                      // data of the game for the Database view, format in lib/tables.js
-  VIEWS.push(...(game.views ?? []));                        // the game's own views in the bar: { id, name, icon, root, load }
+  for (const v of game.views ?? []) { const i = VIEWS.findIndex(x => x.id === v.id); if (i < 0) VIEWS.push(v); else VIEWS[i] = v; }   // the game's own views in the bar: { id, name, icon, root, load }. One with the id of an engine's view takes its place
   cutscenes.unshift(...(game.cutscenes ?? []));             // default cutscenes
   Object.assign(SETS, game.sets);                           // gear sets and their material when hit
   Object.assign(SET_MATERIALS, game.setMaterials);

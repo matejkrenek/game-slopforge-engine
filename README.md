@@ -31,7 +31,7 @@ Look of the models: `lib/pixel.js` converts the materials of every model by itse
 Look of the editors: a dark workspace like Premiere or Cinema 4D. Blue is time, darker blue is selection, red, green and blue are the X, Y and Z axes.
 
 ## Views
-A view is a row in `VIEWS` (`lib/views.js`), games add theirs through `extend({ views })`: `{ id, name, icon, root, load }`. `load()` resolves to `create(root, setSub)`, which returns `{ show(sub), hide() }`. The address is `#id` or `#id-sub`.
+A view is a row in `VIEWS` (`lib/views.js`), games add theirs through `extend({ views })`: `{ id, name, icon, root, load }`. `load()` resolves to `create(root, setSub)`, which returns `{ show(sub), hide() }`. The address is `#id` or `#id-sub`. A game's view with the id of an engine's one takes its place, such as `cutscenes` in a 2D game, whose films are not made of 3D models.
 
 ## Models
 One file per model, listed in `models/index.js`. The simplest example is `models/knot.js`, a character with a face is `models/sheep.js`.
