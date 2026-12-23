@@ -200,6 +200,7 @@ extend({
 const sfx = createSampler({ room: 'hall' });
 sfx.play('slide-front', { force: 0.8 });            // third argument { delay, pan, vol }
 const rub = sfx.loop('slide-move'); rub.set({ speed: 0.3 }); rub.stop();
+sfx.fade('step', 0.12);                                       // what is left of a sound goes silent
 ```
 - **Layer**: values and their defaults are at `CUE_LAYER`, what a curve can move is at `TARGETS`. `when` says for which values the layer sounds, `n` fixes one recording
 - **Sound**: `loop` for lasting ones, `gap` the shortest time in s between two starts, `duck: { to, hold, back }` holds all others down after it, a shot does that, `test` the values the Adaptive tab starts with
