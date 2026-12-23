@@ -190,10 +190,13 @@ export function createPicture(canvas, { quality = 'high', ...look } = {}) {
       renderer.setClearColor(0, 0);
       renderer.clear();
       if (held) {
-        scene.traverse(o => { if (o.isLight) o.layers.enable(HELD); });   // lights are seen by layers too
+        // Lights are seen by layers too. userData.held = share of a light that reaches the things in the hand, when they stand in its way themselves
+        const dimmed = [];
+        scene.traverse(o => { if (!o.isLight) return; o.layers.enable(HELD); if (o.userData.held !== undefined) { dimmed.push([o, o.intensity]); o.intensity *= o.userData.held; } });
         scene.background = null;
         renderer.render(scene, held);
         scene.background = back;
+        for (const [light, full] of dimmed) light.intensity = full;
       }
       if (q.ao && look.ao) {
         ao.uniforms.reach.value.set(...look.aoReach);

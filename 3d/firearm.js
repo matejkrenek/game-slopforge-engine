@@ -11,6 +11,7 @@
 //   fire: how strong the flash and smoke are, about 1
 //   case: { radius, length, mass, away: [right, up, back] m/s, spin: [x, y, z] rad/s, vary: share of chance }
 // }
+// gun.attach('sight', option, object) puts a sight or another thing on the weapon, option is described at `attachments` in weapons.js, null takes it off
 // Sends case-hit, case-rest and bullet-hit to weapon.bus, so sound hears everything in one place
 import * as THREE from 'three';
 import { applyPose, createPistol, magazinePose, poseOf, valuesOf } from '../weapon/index.js';
@@ -60,6 +61,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   }))]));
   function pick(names) { const g = new THREE.Group(); for (const n of names) g.add(one.part(n).clone(true)); g.traverse(o => { o.visible = true; }); return g; }
 
+  const attached = new Map();   // slot: { option, object }
   let pulling = false, end = 0, sight = null, hot = null;
   const v = new THREE.Vector3(), w = new THREE.Vector3(), m4 = new THREE.Matrix4(), size = new THREE.Vector3(), q = new THREE.Quaternion();
   const at = name => nodes[name].getWorldPosition(new THREE.Vector3()), turned = list => new THREE.Vector3(...list).applyQuaternion(q);
@@ -145,11 +147,25 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
       else if (pulling) weapon.free();
       pulling = on;
     },
+    // slot = name of the place, only one thing is in it. object = the thing, usually await option.build(). The last one with `pose` decides how the weapon is aimed
+    attach(slot, option, object) {
+      const old = attached.get(slot);
+      if (old) { old.object.removeFromParent(); for (const n of old.option.hide ?? []) nodes[n].visible = true; attached.delete(slot); }
+      if (option && object) {
+        for (const n of option.hide ?? []) nodes[n].visible = false;
+        object.position.set(...(option.at ?? [0, 0, 0]));
+        (option.parent ? nodes[option.parent] : gun.root).add(object);
+        attached.set(slot, { option, object });
+      }
+      stage.hold(gun.root, Object.assign({}, shooting.pose, ...[...attached.values()].map(a => a.option.pose)));
+      firearm.place();
+    },
     // Before the first picture and after a jump to another state
     place() { pose(); person.place(); hands?.update(0, values()); },
     // dt = time of the world in s. Call it after the player moved
     update(dt) {
       end = weapon.state.t + dt;
+      gunfire.pace = stage.loop?.speed ?? 1;
       gunfire.update(dt); recoil.update(dt); bullets.update(dt); bodies.update(dt);
       // In steps, so that the finger slows down at the wall whatever the frame rate
       for (let left = dt; left > 1e-9; left -= 0.002) { if (pulling) firearm.trigger(true); weapon.update(Math.min(left, 0.002)); }
