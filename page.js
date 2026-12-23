@@ -1,6 +1,7 @@
 // Page skeleton: icons, panels and places for views. Inserted by start() from engine.js
 export default `
 <svg hidden>
+  <symbol id="i-biome" viewBox="0 0 16 16"><path d="M2 5.5 5 2l3.5 1.5L8 7 4 8.5zM10 7l3-1.5 1.5 3L12 11l-2.5-1.5zM4 11l2.5-1L9 12l-1 2.5-3.5-.5z"/></symbol>
   <symbol id="i-play" viewBox="0 0 16 16"><path d="M4 2.5v11l9-5.5z"/></symbol>
   <symbol id="i-pause" viewBox="0 0 16 16"><path d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/></symbol>
   <symbol id="i-start" viewBox="0 0 16 16"><path d="M3 3h2v10H3zM13 3v10L6 8z"/></symbol>
