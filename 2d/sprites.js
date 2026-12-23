@@ -1,10 +1,20 @@
 // Sprites: from a definition to pictures. Definitions are added by extend({ sprites }), the format is in README.md. Angle 0 points right, angles grow clockwise (y goes down)
 import { canvasOf, INK } from '../ui/pixels.js';
+import { TABLES, onTable, rowOf, rowsOf as tableRows } from '../lib/tables.js';
 
 export const SPRITES = [];
 const made = new Map(), edits = new Map(), base = new Map(), listeners = new Set();
 let loads = new Map();
-export const spriteOf = id => edits.get(id) ?? made.get(id) ?? base.get(id) ?? base.set(id, SPRITES.find(s => s.id === id)).get(id);
+// Sprites generated from tables with a `folder` (lib/tables.js), kept until a table or a drawing changes
+const grown = new Map(), tableFor = id => TABLES.find(t => t.folder && id?.startsWith?.(t.id + '-'));
+function grow(id) {
+  const t = tableFor(id), row = t && rowOf(t.id, id.slice(t.id.length + 1));
+  if (row) grown.set(id, { ...t.look(row, 1), id, name: row.name, folder: t.folder, hidden: false, table: t.id, row: row.id });
+  return grown.get(id);
+}
+function regrow() { const ids = [...grown.keys()]; grown.clear(); for (const id of ids) changed(id); }
+onTable(regrow);
+export const spriteOf = id => edits.get(id) ?? made.get(id) ?? grown.get(id) ?? grow(id) ?? base.get(id) ?? base.set(id, SPRITES.find(s => s.id === id)).get(id);
 export const defaultSprite = id => SPRITES.find(s => s.id === id);
 // A sprite made while the game runs, or its new version
 export function makeSprite(s) { made.set(s.id, s); changed(s.id); }
@@ -14,10 +24,11 @@ export function setEdits(list) {
   edits.clear();
   for (const s of list) edits.set(s.id, s);
   for (const id of new Set([...before.keys(), ...edits.keys()])) if (JSON.stringify(before.get(id)) !== JSON.stringify(edits.get(id))) changed(id);
+  regrow();
 }
 export function changed(id) { icons.clear(); for (const fn of listeners) fn(id); }
 export const onSprite = fn => { listeners.add(fn); return () => listeners.delete(fn); };
-export const allSprites = () => [...SPRITES.map(s => spriteOf(s.id)), ...[...edits.values()].filter(s => !defaultSprite(s.id))];
+export const allSprites = () => [...SPRITES.map(s => spriteOf(s.id)), ...TABLES.filter(t => t.folder).flatMap(t => tableRows(t.id).map(r => spriteOf(t.id + '-' + r.id))), ...[...edits.values()].filter(s => !defaultSprite(s.id))];
 
 export const CODE = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';   // colours of an edited sprite: the letter is the index in `colors`
 const alpha = c => c.length > 7 ? parseInt(c.slice(7), 16) : 255;

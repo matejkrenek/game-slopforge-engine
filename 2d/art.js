@@ -1,6 +1,7 @@
 // The user's edits of sprites and effects from the Sprites view. Every 2D game opens them once
 import { openStore } from '../lib/store.js';
 import { isFolders } from '../lib/clip.js';
+import { TABLES, openTables } from '../lib/tables.js';
 import { setEdits } from './sprites.js';
 import { setEffectEdits } from './particles.js';
 
@@ -15,6 +16,7 @@ export function openArt(changed) {
   if (changed) listeners.add(changed);
   const tell = () => { for (const fn of listeners) fn(); }, told = s => { status = s; tell(); };
   const store = (name, ok, set) => openStore(list => { artFolders[name] = list.filter(isFolders); set(list.filter(ok)); tell(); }, told, name, d => isFolders(d) || ok(d));
+  if (TABLES.length) openTables();
   open ??= { sprites: store('sprites', isSprite, setEdits), effects: store('effects', isEffect, setEffectEdits) };
   return open;
 }

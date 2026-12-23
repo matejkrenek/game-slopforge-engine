@@ -1,6 +1,7 @@
 // Sprites view: sprites and particle effects of a 2D game. List on the left, drawing board or a live effect in the middle, properties on the right
 import { createDownload, fileName, pngOf, project, zip } from '../lib/download.js';
 import { createFolders, showMenu } from '../lib/library.js';
+import { TABLES, onTable, tableStatus } from '../lib/tables.js';
 import { drawSheet, enlarged } from '../lib/sheet.js';
 import { PROJECT } from '../project.js';
 import { canvasOf } from '../ui/pixels.js';
@@ -8,6 +9,7 @@ import { artFolders, artStatus, openArt } from './art.js';
 import { createEffects } from '../sound/effects.js';
 import { createFx } from './fx.js';
 import { createCamera } from './camera.js';
+import { createGenerated } from './generated.js';
 import { createGraphics } from './graphics.js';
 import { KINDS, MARKS, middleOf } from './modular.js';
 import { PART, SHAPES, allEffects, createParticles, defaultEffect, effectOf } from './particles.js';
@@ -18,8 +20,8 @@ const HTML = `
 <nav class="lib" id="p-lib" aria-label="Sprites and effects"><div class="tabs"><button id="p-tab-sprites" type="button">Sprites</button><button id="p-tab-effects" type="button">Effects</button></div><div id="p-list" class="stories"></div><div id="p-add" class="foot"></div></nav>
 <main id="p-main"><div class="ik-tools" id="p-tools"></div>
   <div class="ik-board" id="p-board"><canvas aria-label="Drawing board"></canvas></div><div class="ik-colors" id="p-colors"></div>
-  <div id="p-stage"></div><div id="p-strip"></div></main>
-<aside class="side" aria-label="Properties"><div class="head"><input id="p-name" type="text" maxlength="40" aria-label="Name"></div><canvas id="p-show" width="260" height="130"></canvas><div id="p-props"></div><div id="p-foot" class="foot"></div></aside>`;
+  <div id="p-stage"></div><div id="p-made" hidden></div><div id="p-strip"></div></main>
+<aside class="side" aria-label="Properties"><div class="head"><input id="p-name" type="text" maxlength="40" aria-label="Name"></div><canvas id="p-show" width="260" height="130"></canvas><div id="p-props"></div><div id="p-values" hidden></div><div id="p-foot" class="foot"></div></aside>`;
 const TOOLS = [['pen', 'Pencil', 'B'], ['rub', 'Eraser', 'E'], ['fill', 'Fill', 'G'], ['pick', 'Eyedropper', 'I'], ['move', 'Move', 'M']], SPOT = ['spot', 'Points', 'P'], MAIN = ['#3fdc78', '#35c9d6', '#3f7ddc', '#8a5cf0', '#e05aa8', '#e04848', '#f08a35', '#f0cc3f'], MAX = 128, EMPTY = '.';
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const button = (text, click, props) => { const b = el('button', { type: 'button', textContent: text, ...props }); b.addEventListener('click', click); return b; };
@@ -45,8 +47,15 @@ export function createSpritesView(root, onHash) {
   const source = id => tab === 'sprites' ? spriteOf(id) : effectOf(id), base = id => tab === 'sprites' ? defaultSprite(id) : defaultEffect(id);
   const all = () => tab === 'sprites' ? allSprites().filter(s => !s.hidden) : allEffects(), first = () => all()[0]?.id;
 
+  // A generated sprite has values instead of a drawing. gen = the open one, then cur is empty
+  let gen = null;
+  const values = createGenerated($('made'), $('values'), { changed: () => { list(); state(); }, open: (table, row) => open(table + '-' + (row ?? '')) });
+  onTable(() => { if (!active) return; if (gen && !values.refresh()) return open(first()); list(); state(); });
+  const openId = () => cur?.id ?? gen;
+  function copyRow() { values.add(values.table.id, values.row, values.row.name + ' 2'); $('name').select(); }
+
   // --- Saving
-  const flush = () => { if (!timer) return; clearTimeout(timer); timer = null; store[tab].save(cur); };
+  const flush = () => { values.flush(); if (!timer) return; clearTimeout(timer); timer = null; store[tab].save(cur); };
   const later = () => { clearTimeout(timer); timer = setTimeout(flush, 400); };
   const mark = () => { undo.push(JSON.stringify(cur)); if (undo.length > 80) undo.shift(); };
   const change = fn => { mark(); fn(); later(); panel(); paint(); };
@@ -56,11 +65,13 @@ export function createSpritesView(root, onHash) {
     const s = source(id) ?? source(first());
     undo = []; frame = part = 0; hover = null; spot = 'joint';
     if (tool === 'spot') tool = 'pen';
-    cur = !s ? null : tab === 'sprites' ? toEdit(s) : structuredClone(s);
+    gen = tab === 'sprites' && s?.table ? s.id : null;
+    if (gen) values.show(s.table, s.row);
+    cur = !s || gen ? null : tab === 'sprites' ? toEdit(s) : structuredClone(s);
     if (cur && tab === 'sprites') color = cur.colors[0] ?? color;
     live?.particles.clear(); live?.fx.clear(); wait = 0; steady = tab === 'effects' && !!cur?.lasting;
     list(); tools(); panel(); paint();
-    if (cur && active) onHash(tab + '-' + cur.id);
+    if (openId() && active) onHash(tab + '-' + openId());
   }
   function add(copy, place, kind) {
     flush();
@@ -96,20 +107,22 @@ export function createSpritesView(root, onHash) {
     return [fileName(project(), title) + '.zip', await zip(files)];
   });
   const downloads = createDownload($('lib'), () => {
-    const groups = folders.groups(), mine = groups.find(g => g.keys.includes(cur?.id)), f = mine?.name;
-    return [...(cur ? ['This sprite', asPng(`${nameOf(cur.id)}, PNG`, cur.id)] : []), ...(f ? ['Folder ' + f, asSheet('One picture', f, () => [mine]), asZip('PNG in a ZIP', f, () => [mine])] : []), 'Everything', asSheet('One large picture', 'sprites', () => groups, true), asZip('All PNG in a ZIP', 'sprites', () => groups, true)];
+    const groups = folders.groups(), mine = groups.find(g => g.keys.includes(openId())), f = mine?.name;
+    return [...(openId() ? ['This sprite', asPng(`${nameOf(openId())}, PNG`, openId())] : []), ...(f ? ['Folder ' + f, asSheet('One picture', f, () => [mine]), asZip('PNG in a ZIP', f, () => [mine])] : []), 'Everything', asSheet('One large picture', 'sprites', () => groups, true), asZip('All PNG in a ZIP', 'sprites', () => groups, true)];
   });
   function list() {
     for (const t of ['sprites', 'effects']) $('tab-' + t).setAttribute('aria-pressed', t === tab);
     downloads.hide(tab !== 'sprites');
     const base = {};
     for (const s of all()) if (s.folder) (base[s.folder] ??= []).push(s.id);
-    folders.draw({ id: tab, folders: { [tab]: base } }, tab, artFolders[tab], all().map(s => ({ key: s.id, name: (s.id === cur?.id ? cur.name : s.name) ?? s.id, folder: s.folder, on: s.id === cur?.id, open: () => open(s.id), more: [['Duplicate', () => add(s.id === cur?.id ? cur : tab === 'sprites' ? toEdit(s) : s)], tab === 'sprites' && asPng('Download PNG', s.id)] })),
-      { label: 'New', make: place => { const kinds = tab === 'sprites' ? Object.entries(KINDS) : []; if (kinds.length) showMenu($('add'), [['Picture', () => add(null, place)], 'Part', ...kinds.map(([k, name]) => [name, () => add(null, place, k)])]); else add(null, place); } });
+    folders.draw({ id: tab, folders: { [tab]: base } }, tab, artFolders[tab], all().map(s => ({ key: s.id, name: (s.id === cur?.id ? cur.name : s.id === gen ? values.row.name : s.name) ?? s.id, folder: s.folder, on: s.id === openId(), open: () => open(s.id), more: [s.table && ['Duplicate', () => { open(s.id); copyRow(); }], [s.table ? 'Copy as a drawing' : 'Duplicate', () => add(s.id === cur?.id ? cur : tab === 'sprites' ? toEdit(s) : s)], tab === 'sprites' && asPng('Download PNG', s.id)] })),
+      { label: 'New', make: place => { const sprites = tab === 'sprites', kinds = sprites ? Object.entries(KINDS) : [], made = sprites ? TABLES.filter(t => t.folder) : []; if (kinds.length || made.length) showMenu($('add'), [['Picture', () => add(null, place)], ...(made.length ? ['Generated', ...made.map(t => [t.one, () => { const id = t.id + '-' + values.add(t.id); place?.(id); $('name').select(); }])] : []), ...(kinds.length ? ['Part', ...kinds.map(([k, name]) => [name, () => add(null, place, k)])] : [])]); else add(null, place); } });
   }
   function tools() {
     const sprites = tab === 'sprites', mk = (name, on, click, title = name) => { const b = button(name, click, { title }); b.setAttribute('aria-pressed', on); return b; };
-    $('board').hidden = $('colors').hidden = $('strip').hidden = $('show').hidden = !sprites;
+    $('board').hidden = $('colors').hidden = $('strip').hidden = $('show').hidden = !sprites || !!gen;
+    $('made').hidden = $('values').hidden = !gen;
+    $('tools').hidden = $('props').hidden = !!gen;
     $('stage').hidden = sprites || !cur;
     $('tools').replaceChildren(...(sprites ? [...[...TOOLS, ...(cur?.part ? [SPOT] : [])].map(([id, name, key]) => mk(name, id === tool, () => { tool = id; tools(); }, `${name} (${key})`)), mk('Mirror', mirror, () => { mirror = !mirror; tools(); }, 'Draws on both halves')]
       : [mk('Burst', !steady, () => { steady = false; wait = 0; tools(); }), mk('Lasting', steady, () => { steady = true; tools(); }), mk('Sound', loud, () => { loud = !loud; hear().mute(!loud); tools(); }, 'Plays the sound with the effect')]), button('Undo', back, { title: 'Undo (Ctrl+Z)' }));
@@ -261,9 +274,10 @@ export function createSpritesView(root, onHash) {
     own.addEventListener('change', () => set(own.value));
     return [el('h2', { textContent: 'Main colour' }), el('div', { className: 'presets p-hues' }, own, ...MAIN.map(c => { const b = button('', () => set(c), { title: c }); b.style.background = c; b.setAttribute('aria-label', 'Main colour ' + c); b.setAttribute('aria-pressed', c === main); return b; }))];
   }
-  const state = () => { const s = $('foot').querySelector('span'); if (!s) return; s.textContent = artStatus(); s.previousSibling.disabled = !!base(cur.id) && !timer && source(cur.id) === base(cur.id); };
+  const state = () => { const s = $('foot').querySelector('span'); if (!s) return; if (gen) { s.textContent = tableStatus(); s.previousSibling.disabled = values.original && !values.edited; return; } s.textContent = artStatus(); s.previousSibling.disabled = !!base(cur.id) && !timer && source(cur.id) === base(cur.id); };
   function panel() {
-    $('name').disabled = !cur;
+    $('name').disabled = !cur && !gen;
+    if (gen) { if (document.activeElement !== $('name')) $('name').value = values.row.name; $('foot').replaceChildren(button(values.original ? 'Restore original' : 'Delete', values.reset), el('span')); return state(); }
     if (!cur) { $('name').value = ''; $('props').replaceChildren(); return $('foot').replaceChildren(); }
     if (document.activeElement !== $('name')) $('name').value = cur.name ?? cur.id;
     $('foot').replaceChildren(button(base(cur.id) ? 'Restore original' : 'Delete', reset), el('span'));
@@ -312,6 +326,7 @@ export function createSpritesView(root, onHash) {
     raf = requestAnimationFrame(tick);
     const dt = Math.max(0, Math.min(0.05, (now - last) / 1000 || 0));
     last = now; clock += dt;
+    if (gen) return values.tick(now);
     if (!cur) return;
     if (tab === 'sprites') {
       const c = $('show'), q = c.getContext('2d'), f = Math.floor(clock * (cur.fps || 8)) % cur.frames.length, n = cur.turns || 64, k = Math.max(1, Math.floor(110 / (Math.hypot(cur.w, cur.h) + 2) / 1.0)), sign = f + '/' + Math.floor(clock * 6);
@@ -342,11 +357,11 @@ export function createSpritesView(root, onHash) {
 
   $('tab-sprites').addEventListener('click', () => { flush(); tab = 'sprites'; open(first()); });
   $('tab-effects').addEventListener('click', () => { flush(); tab = 'effects'; open(first()); });
-  $('name').addEventListener('change', () => { const v = $('name').value.trim(); if (v) change(() => { cur.name = v; }); });
+  $('name').addEventListener('change', () => { const v = $('name').value.trim(); if (!v) return; if (gen) { values.row.name = v; values.change(); } else change(() => { cur.name = v; }); });
   addEventListener('keydown', e => {
     if (!active || e.target.matches?.('input[type=text],input[type=number]')) return;
     const k = e.key.toLowerCase(), t = [...TOOLS, ...(cur?.part ? [SPOT] : [])].find(x => x[2].toLowerCase() === k), mod = e.ctrlKey || e.metaKey;
-    if (mod && k === 'z') back(); else if (!mod && t && tab === 'sprites') { tool = t[0]; tools(); } else if (tab === 'sprites' && cur && (k === ',' || k === '.')) { frame = (frame + (k === ',' ? -1 : 1) + cur.frames.length) % cur.frames.length; paint(); } else return;
+    if (gen) return; if (mod && k === 'z') back(); else if (!mod && t && tab === 'sprites') { tool = t[0]; tools(); } else if (tab === 'sprites' && cur && (k === ',' || k === '.')) { frame = (frame + (k === ',' ? -1 : 1) + cur.frames.length) % cur.frames.length; paint(); } else return;
     e.preventDefault();
     e.stopPropagation();
   }, true);
@@ -357,7 +372,7 @@ export function createSpritesView(root, onHash) {
       active = true;
       const [, t, id] = sub?.match(/^(sprites|effects)-(.+)$/) ?? [];
       if (t) { if (t !== tab) { flush(); tab = t; cur = null; } }
-      if (!cur || id && id !== cur.id) open(id ?? first()); else { list(); panel(); paint(); }
+      if (!openId() || gen || id && id !== openId()) open(id ?? openId() ?? first()); else { list(); panel(); paint(); }
       last = performance.now();
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(tick);

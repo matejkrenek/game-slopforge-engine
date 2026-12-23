@@ -33,3 +33,7 @@
 #p-props .p-hues{display:flex;flex-wrap:wrap;gap:4px}
 #p-props .presets.p-hues button{width:23px;min-width:0;height:30px;min-height:0;padding:0}
 #p-props .p-hues button[aria-pressed=true]{outline:2px solid #fff;outline-offset:-2px}
+#p-made{position:relative;flex:1;min-height:0;overflow:hidden}
+#p-made canvas{position:absolute;inset:0}
+#p-made .again{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);background:var(--head)}
+#sprites [hidden]{display:none}
