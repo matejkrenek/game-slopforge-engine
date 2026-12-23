@@ -7,6 +7,8 @@ import { createWeaponPanel } from '../weapon/panel.js';
 import { createGripsView } from './grips-view.js';
 import { loadModel } from './models.js';
 import { createPicture } from './picture.js';
+import { createShots } from './shots.js';
+import { createSampler } from '../sound/sampler.js';
 import { lightFromScene } from './surroundings.js';
 import { WEAPONS } from './weapons.js';
 
@@ -54,7 +56,7 @@ export function createWeaponsView(root, setSub) {
 
   const plane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0);   // keeps what is left of it
   const inside = new THREE.MeshBasicMaterial({ color: '#8c4a43', side: THREE.BackSide, clippingPlanes: [plane] });   // the inner side of a cut wall seen through the cut looks like the cut itself
-  let weapon = null, nodes = {}, rests = new Map(), away = new Map(), skins = [], rounds = [], panel = null, pose = null, hands = null;
+  let weapon = null, nodes = {}, rests = new Map(), away = new Map(), skins = [], rounds = [], panel = null, pose = null, hands = null, shots = null, moment = null, sfx = null;
   let fitted = {}, hidden = [];   // chosen attachments: { slot: { option, object } }, names of parts they hide
   let spread = 0, filled = 0, cut = null, names = false, writing = true, picked = null, alone = false, shown = false, dirty = true, frame = 0, turn = 0, fly = null;
   const draw = () => { dirty = true; };
@@ -86,10 +88,21 @@ export function createWeaponsView(root, setSub) {
     prepare(model.root);
     message.hidden = true;
     if (weapon.hands) hands = createGripsView({ weapon, nodes, root: model.root, scene, changed: () => place(), panel: () => { if (weapon === next) drawSide(); } });
-    if (weapon.mechanics) { foot.hidden = false; panel = createWeaponPanel(foot, { spec: weapon.mechanics, show(p, { state }) { pose = p; hands?.live(state); place(); keepInView(); } }); }
+    if (weapon.shooting && weapon.mechanics && round) {
+      shots = createShots({ scene, root: model.root, nodes, round, mechanics: weapon.mechanics, shooting: weapon.shooting, onLand: force => { if (panel.loud) sfx.play('case-hit', { surface: 'concrete', force, distance: 1.4 }); } });
+      sfx ??= createSampler();
+      sfx.prepare();
+    }
+    if (weapon.mechanics) {
+      foot.hidden = false;
+      panel = createWeaponPanel(foot, {
+        spec: weapon.mechanics, ...shots ? { sound: sfx, speed: 1, tail: 2.5 } : {},
+        show(p, now) { pose = p; moment = now; hands?.live(now.state); place(); shots?.burn(now.run, now.time, now); keepInView(); }
+      });
+    }
     else foot.hidden = true;
     filled = weapon.fill?.start ?? 0;
-    if (weapon.fill) pose = weapon.fill.pose(filled);
+    if (weapon.fill && !panel) pose = weapon.fill.pose(filled);
     place();
     fit();
     look(weapon.side ?? 'Left', true);
@@ -150,7 +163,7 @@ export function createWeaponsView(root, setSub) {
     picture.look.aoReach = [l * 0.05, l * 0.05];
   }
   function clear() {
-    panel?.dispose(); hands?.dispose(); panel = null; pose = null; hands = null; laid = 0; picked = null; alone = false;
+    panel?.dispose(); hands?.dispose(); shots?.dispose(); panel = null; pose = null; hands = null; shots = null; moment = null; laid = 0; picked = null; alone = false;
     foot.replaceChildren();
     for (const o of skins) o.material.dispose();
     if (weapon) scene.children.filter(o => o !== sun && o !== sun.target).forEach(o => scene.remove(o));
@@ -171,6 +184,7 @@ export function createWeaponsView(root, setSub) {
       if (off) o.visible = true;
       if (off || spread) o.position.addScaledVector(away.get(nodes[wanted?.[o.name]?.with]) ?? v, off ? Math.max(spread, 1) : spread);
     }
+    if (shots && moment) shots.move(moment.run, moment.time);
     for (const o of skins) {
       const p = o.userData.part, mark = o.name.startsWith('markings');
       const show = !(mark && !writing) && !(alone && picked && !inPart(o, picked)) && !hidden.some(id => inPart(o, id)) && !(only && !only.some(id => inPart(o, id)));
@@ -281,7 +295,7 @@ export function createWeaponsView(root, setSub) {
     const cutRange = range('Place of the cut', -wide, wide, 0.0002, cut ?? 0, v => { cut = v; place(); });
     cutRange.hidden = cut === null;
     side.replaceChildren(
-      ...weapon.fill ? [range(weapon.fill.name, 0, weapon.fill.max, 1, filled, v => { filled = v; pose = weapon.fill.pose(v); place(); })] : [],
+      ...weapon.fill && !panel ? [range(weapon.fill.name, 0, weapon.fill.max, 1, filled, v => { filled = v; pose = weapon.fill.pose(v); place(); })] : [],
       ...(weapon.attachments ?? []).flatMap(({ id, name, options }) => [el('h2', { textContent: name }), el('div', { className: 'w-buttons' },
         ...[{ name: 'Own' }, ...options].map(o => button(o.name, (fitted[id]?.option.id ?? undefined) === o.id, () => attach(id, o.id ? o : null).catch(console.error))))]),
       ...eyeOf() ? [el('div', { className: 'w-buttons' }, button('Look through the sight', null, lookThrough))] : [],
@@ -351,13 +365,13 @@ export function createWeaponsView(root, setSub) {
   }
 
   return {
-    get weapon() { return weapon; }, get nodes() { return nodes; }, get hands() { return hands; }, camera, controls, open, look, pick, attach, lookThrough,
+    get weapon() { return weapon; }, get nodes() { return nodes; }, get hands() { return hands; }, get panel() { return panel; }, camera, controls, open, look, pick, attach, lookThrough,
     set({ spread: s = spread, cut: c = cut, names: n = names }) { spread = s; cut = c; names = n; place(); drawSide(); },
     render() { fly && (camera.position.copy(fly.position), controls.target.copy(fly.target), fly = null); controls.update(); drawNames(); picture.render(scene, camera); },
     show(sub) {
       if (!shown) { shown = true; resize(); frame = requestAnimationFrame(tick); }
       open(sub).catch(e => { console.error(e); message.hidden = false; message.textContent = 'The model did not load: ' + e.message; });
     },
-    hide() { shown = false; cancelAnimationFrame(frame); panel?.stop(); }
+    hide() { shown = false; cancelAnimationFrame(frame); panel?.stop(); sfx?.stop(); }
   };
 }

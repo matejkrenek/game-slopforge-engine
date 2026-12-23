@@ -233,14 +233,16 @@ weapon.grab(); weapon.drag(42); weapon.let();        // hand on the slide, mm ba
 weapon.update(dt); applyPose(nodes, poseOf(spec, weapon.state));
 ```
 - **Another pistol is only another `spec`**: lengths, springs and speeds, the places on the way of the slide where something happens, `moves` (which part follows which number, how far), `units` and `strip` (what comes off and in which order), `demos`. The example is `weapons/glock-19/mechanics.js` in `game-makeitquick-slop`. Lengths in mm, time in s, force in N, mass in kg. A pistol with another principle, such as a revolver, needs its own machine beside `pistol.js`
+- **A self-loading rifle** is the same machine, its bolt carrier is the slide. `slide.stop` beyond `travel` = nothing holds it open, `striker.cam` = a hammer in the frame that the carrier pushes down, `feed.face` = how far back the bolt is by the carrier, `magazine.curved` = rounds follow their places in the model instead of going straight, `set({ auto: true })` = automatic fire, parts can follow `auto`. The example is `weapons/ak-47/mechanics.js` in the same game
 - **Order on the way back**: `battery < disconnect < unlock < cock < eject < pickup < stop < travel`
 - **Hands**: `pull / free` the trigger, `grab / drag / let` the slide, `thumb(1 | -1 | 0)` the slide stop, `insert(magazine) / push(depth) / letMagazine / catch(on)` the magazine, `unlock(on)` the slide lock, `take(part) / put(part)` units taken off, `blocked(part)` says what is in the way. The slide comes off by dragging it to `-takedown.rail`. What does not go now sends `refused` with `why`
 - **Magazine** (`magazine.js`): `weapon.magazine(rounds)` makes one on the same bus, filled by hand by `offer`, `press(0 to 1)`, `tuck(0 to 1)`, `let`, emptied by `take`
 - **Events** are listed in `events.js`, every one has `t`, `speed` in mm/s and `force` 0 to 1. `weapon.feel()` has what changes all the time: resistance of the trigger and slide, speed of the slide and magazine
 - **Journal**: time, precision and mistakes of every step of the player, for scores
 - **Pose**: `{ part: { pos, rot, scale, visible, off, kind } }`, a difference from the rest position in metres and radians. A part with `off` is placed by whoever holds it, one with `with` still lies in that other part. Rounds: `round_chamber`, `round_feed` and those in the magazine, `kind` is `live` or `case`. What was ejected comes in the event, the game takes it from there
-- **Panel**: `createWeaponPanel(element, { spec, show(pose) })` plays `demos` slowly, by moments and by events. With `sound: sfx` it is heard too
-- **Sound**: `createWeaponSound(weapon, sfx)`, see Adaptive sounds
+- **Panel**: `createWeaponPanel(element, { spec, show(pose) })` plays `demos` slowly, by moments and by events. With `sound: sfx` it is heard too. A demo with `quick: 'Shoot'` has a button of its own
+- **Shooting in the Objects view** (`3d/shots.js`): a weapon with `mechanics` and `shooting` there is kicked, flashes, smokes and throws cases while a demo plays, at any speed and when time goes back
+- **Sound**: `createWeaponSound(weapon, sfx)`, see Adaptive sounds. `spec.sounds` gives events other sounds than those of the same name
 
 ## Saved edits
 Collections of the artifact database: `anims` (custom animations and folders), `icons`, `sounds` (also `kind: 'music'`), `adaptive` (adaptive sounds), `cues` (pairing, `ui` = UI sounds), `ui` (one record per screen, `theme`), `worlds`, `cutscenes`, `sprites` and `effects` (2D), `tables` (rows of the Database view), `scripts` (one record per file, one for the folders) and `dialogues` (one record per root of the tree). An edited default has the same id as the default and wins over it, so ids must not change.

@@ -14,7 +14,7 @@
 // gun.attach('sight', option, object) puts a sight or another thing on the weapon, option is described at `attachments` in weapons.js, null takes it off
 // Sends case-hit, case-rest and bullet-hit to weapon.bus, so sound hears everything in one place
 import * as THREE from 'three';
-import { applyPose, createPistol, magazinePose, poseOf, valuesOf } from '../weapon/index.js';
+import { applyPose, createPistol, faceOf, magazinePose, poseOf, valuesOf } from '../weapon/index.js';
 import { createArms } from './arms.js';
 import { createHands } from './grips.js';
 import { HELD } from './picture.js';
@@ -96,7 +96,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
       hot = 1;
     },
     eject(e, late) {
-      const position = new THREE.Vector3(0, 0, mechanics.slide.eject * MM - C.length / 2).applyMatrix4(gun.root.matrixWorld), k = 0.45 + 0.55 * Math.min(1, e.force * 1.1);
+      const position = new THREE.Vector3(0, 0, faceOf(mechanics, mechanics.slide.eject) * MM - C.length / 2).applyMatrix4(gun.root.matrixWorld), k = 0.45 + 0.55 * Math.min(1, e.force * 1.1);
       const velocity = turned(C.away.map(x => x * k * rnd(C.vary))), spin = turned(C.spin.map(x => x * k * rnd(C.vary * 1.6)));
       bodies.add({ position, quaternion: q, velocity, spin, radius: C.radius, length: C.length, mass: e.live ? C.mass * 3 : C.mass, bounce: e.live ? 0.6 : 1, kind: e.live ? 'live' : 'case', late });
       if (hot) { gunfire.chamber(at(shooting.port), turned([0.8, 0.6, 0.1]).normalize(), shooting.fire ?? 1); hot = null; }

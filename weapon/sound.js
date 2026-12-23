@@ -4,6 +4,9 @@
 // Sounds with `loop` and the names slide-move, magazine-move, trigger-move and spring-move follow { speed, tension, load } the whole time
 export const LASTING = ['slide-move', 'magazine-move', 'trigger-move', 'spring-move'];
 
+// A weapon may have sounds of its own: spec.sounds = { event: id of the sound }
+export const soundName = (spec, event) => spec.sounds?.[event] ?? event;
+
 export function soundValues(e, spec) {
   const v = {};
   for (const [k, x] of Object.entries(e)) if (['number', 'boolean', 'string'].includes(typeof x)) v[k] = x;
@@ -22,14 +25,14 @@ export function lastingValues(f) {
 }
 
 export function createWeaponSound(weapon, sfx) {
-  const loops = Object.fromEntries(LASTING.map(id => [id, sfx.loop(id)]));
+  const loops = Object.fromEntries(LASTING.map(id => [id, sfx.loop(soundName(weapon.spec, id))]));
   let waiting = [], before = weapon.state.t;
   const off = weapon.on(e => waiting.push(e));
   return {
     // After weapon.update. dt = real time of the frame in s: events keep their distances inside it, in slow motion they spread
     update(dt) {
       const now = weapon.state.t, span = now - before, scale = span > 0 ? dt / span : 0;
-      for (const e of waiting) sfx.play(e.name, soundValues(e, weapon.spec), { delay: Math.min(dt, Math.max(0, e.t - before) * scale), pan: e.pan ?? 0 });
+      for (const e of waiting) sfx.play(soundName(weapon.spec, e.name), soundValues(e, weapon.spec), { delay: Math.min(dt, Math.max(0, e.t - before) * scale), pan: e.pan ?? 0 });
       waiting = [];
       before = now;
       const values = lastingValues(weapon.feel());

@@ -1,11 +1,12 @@
 // Playback of one weapon's demos: play, slow down, step by moments or by events, drag along the timeline.
 // Knows nothing about 3D: show(pose, moment) gets the pose to put on the model. root = an empty element at the bottom of a view.
-// sound = createSampler() to hear what is played, at any speed
+// sound = createSampler() to hear what is played, at any speed. speed = how fast it plays at first, tail = s for which it goes on after the end, for smoke that is still in the air: moment.time is then after the end
+// A demo with `quick: 'Shoot'` has a button of that name
 import { icon } from '../lib/library.js';
 import { EVENTS } from './events.js';
 import { feelOf } from './pistol.js';
 import { record } from './record.js';
-import { LASTING, lastingValues, soundValues } from './sound.js';
+import { LASTING, lastingValues, soundName, soundValues } from './sound.js';
 
 const SPEEDS = [[1, 'Real speed'], [0.2, '5× slower'], [0.05, '20× slower'], [0.01, '100× slower']];
 // Lines on the timeline: name, colour, value 0 to 1 from the state
@@ -17,11 +18,11 @@ const LINES = [
 const TITLES = { 'trigger-touch': 'Finger on the trigger' };
 const title = e => TITLES[e.name] ?? (e.name[0].toUpperCase() + e.name.slice(1)).replaceAll('-', ' ');
 
-export function createWeaponPanel(root, { spec, show, sound = null }) {
+export function createWeaponPanel(root, { spec, show, sound = null, speed = 0.05, tail = 0 }) {
   if (!document.getElementById('weapon-panel-css')) document.head.append(Object.assign(document.createElement('link'), { id: 'weapon-panel-css', rel: 'stylesheet', href: new URL('./panel.css', import.meta.url).href }));
   const el = (tag, className, text = '') => Object.assign(document.createElement(tag), { className, textContent: text });
   const runs = new Map();
-  let demo = null, run = null, time = 0, speed = 0.05, playing = false, frame = 0, last = 0, loops = {};
+  let demo = null, run = null, time = 0, over = 0, loud = true, playing = false, frame = 0, last = 0, rest = 0, loops = {};
 
   root.classList.add('weapon-panel');
   const bar = el('div', 'wp-bar'), line = el('div', 'wp-line'), canvas = el('canvas', ''), head = el('i', 'wp-head'), info = el('div', 'wp-info');
@@ -33,7 +34,10 @@ export function createWeaponPanel(root, { spec, show, sound = null }) {
   const button = (name, label, fn) => { const b = el('button', ''); b.type = 'button'; b.title = label; b.setAttribute('aria-label', label); if (name.startsWith('i:')) b.append(icon(name.slice(2))); else b.textContent = name; b.addEventListener('click', fn); return b; };
   const playButton = button('i:play', 'Play', () => play(!playing));
   playButton.classList.add('round');
-  bar.append(pick, button('⏮', 'Previous event', () => jump(-1)), button('◂', 'One moment back', () => step(-1)), playButton, button('▸', 'One moment forward', () => step(1)), button('⏭', 'Next event', () => jump(1)), rate, clock, info);
+  const quick = spec.demos.filter(d => d.quick).map(d => { const b = button(d.quick, d.name, () => { play(false); open(d.id); play(true); }); b.classList.add('wp-quick'); return b; });
+  const mute = button('i:sound', 'Sound', () => { loud = !loud; mute.setAttribute('aria-pressed', loud); if (!loud) { silence(); sound.stop(); } });
+  mute.setAttribute('aria-pressed', true);
+  bar.append(...quick, pick, button('⏮', 'Previous event', () => jump(-1)), button('◂', 'One moment back', () => step(-1)), playButton, button('▸', 'One moment forward', () => step(1)), button('⏭', 'Next event', () => jump(1)), rate, ...sound ? [mute] : [], clock, info);
   line.append(canvas, head);
   line.tabIndex = 0;
   line.setAttribute('role', 'slider');
@@ -63,6 +67,7 @@ export function createWeaponPanel(root, { spec, show, sound = null }) {
   }
   function go(t) {
     time = Math.min(run.length, Math.max(0, t));
+    over = 0;
     head.style.left = time / run.length * 100 + '%';
     clock.textContent = (time * 1000).toFixed(1) + ' ms';
     const now = run.events.findLast(e => e.t <= time + 1e-6);
@@ -70,7 +75,7 @@ export function createWeaponPanel(root, { spec, show, sound = null }) {
     line.setAttribute('aria-valuemax', Math.round(run.length * 1000));
     line.setAttribute('aria-valuenow', Math.round(time * 1000));
     line.setAttribute('aria-valuetext', clock.textContent + (now ? ', ' + title(now) : ''));
-    show(run.pose(time), { time, state: run.state(time), event: now });
+    show(run.pose(time), { time, state: run.state(time), event: now, run, speed, playing });
   }
   function step(way) { play(false); go((Math.round(time / run.step) + way) * run.step); }
   function jump(way) {
@@ -87,22 +92,29 @@ export function createWeaponPanel(root, { spec, show, sound = null }) {
     cancelAnimationFrame(frame);
     if (!on) return silence();
     if (time >= run.length) time = 0;
+    over = rest = 0;
     last = 0;
     frame = requestAnimationFrame(tick);
   }
   // Events between two moments, each at its own time inside the frame
   function voice(from, to, dt) {
-    for (const e of run.events) if (e.t > from && e.t <= to || from === 0 && e.t === 0) sound.play(e.name, soundValues(e, spec), { delay: (e.t - from) / (to - from || 1) * dt });
+    for (const e of run.events) if (e.t > from && e.t <= to || from === 0 && e.t === 0) sound.play(soundName(spec, e.name), soundValues(e, spec), { delay: (e.t - from) / (to - from || 1) * dt });
     const values = lastingValues(feelOf(spec, run.state(to)));
-    for (const id of LASTING) (loops[id] ??= sound.loop(id)).set(values[id]);
+    for (const id of LASTING) (loops[id] ??= sound.loop(soundName(spec, id))).set(values[id]);
   }
   function silence() { for (const l of Object.values(loops)) l.stop(); loops = {}; }
   function tick(now) {
-    const from = time;
-    if (last) go(time + (now - last) / 1000 * speed);
-    if (last && sound) voice(from, time, (now - last) / 1000);
+    const from = time, dt = last ? (now - last) / 1000 : 0;
+    if (from >= run.length) {   // only what is around the weapon still moves
+      over += dt; rest += dt * speed;
+      show(run.pose(time), { time: run.length + rest, state: run.state(time), event: null, run, speed, playing });
+    } else if (dt) {
+      go(time + dt * speed);
+      if (sound && loud) voice(from, time, dt);
+      if (time >= run.length) { rest = 0; silence(); }
+    }
     last = now;
-    if (time >= run.length) play(false); else frame = requestAnimationFrame(tick);
+    if (time >= run.length && over >= tail) play(false); else frame = requestAnimationFrame(tick);
   }
   function draw() {
     const w = line.clientWidth, h = line.clientHeight, k = devicePixelRatio || 1;
@@ -123,5 +135,5 @@ export function createWeaponPanel(root, { spec, show, sound = null }) {
     });
   }
   open(spec.demos[0].id);
-  return { open, play, go, step, jump, get time() { return time; }, get run() { return run; }, stop() { play(false); }, dispose() { play(false); sized.disconnect(); root.replaceChildren(); } };
+  return { open, play, go, step, jump, get time() { return time; }, get run() { return run; }, get loud() { return loud; }, stop() { play(false); }, dispose() { play(false); sized.disconnect(); root.replaceChildren(); } };
 }
