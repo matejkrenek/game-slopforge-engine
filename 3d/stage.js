@@ -28,7 +28,7 @@ const KEY = 'quality3d', LOCK_REST = 1300;   // a browser refuses to take the mo
 //   look           values of the picture, see picture.js
 //   person         values of the player, see person.js
 //   quality        'auto' (from the highest down until it is smooth), 'high', 'medium' or 'low'. What the player chose by setQuality wins
-//   actions        controls, see 2d/input.js. `aim` is the right button of the mouse
+//   actions        controls, see 2d/input.js. `aim` is the right button of the mouse, `run` Shift, `leanLeft` and `leanRight` Q and E
 //   live           ids of screens during which the game runs and the mouse belongs to it (['hud'])
 //   away           id of the screen shown when the player lets the mouse go by Esc. A click on it outside its buttons goes back
 //   data, models, render, hearing, rate   as in createStage2d. Places of sounds are metres
@@ -50,7 +50,7 @@ export function createStage3d(host, options = {}) {
   const scene = new THREE.Scene(), person = createPerson(options.person), picture = createPicture(canvas, { ...options.look, quality: chosen === 'auto' ? 'high' : chosen });
   scene.add(person.hand);
   let W = 640, H = HEIGHT, saved = [], moods = {}, screens = [], mood = null, song = false, used = null, drag = null, watch = createWatch(picture), last = live[0], locked = false, free = false, released = -1e9, asking = 0, built = null, turn = 0;
-  const input = createInput(paper, { get w() { return W; }, get h() { return H; }, toWorld: (x, y) => ({ x, y }) }, { ...options, actions: { aim: ['Mouse2', 'Pad6'], ...options.actions } });
+  const input = createInput(paper, { get w() { return W; }, get h() { return H; }, toWorld: (x, y) => ({ x, y }) }, { ...options, actions: { aim: ['Mouse2', 'Pad6'], run: ['ShiftLeft', 'ShiftRight', 'Pad10'], leanLeft: ['KeyQ'], leanRight: ['KeyE'], ...options.actions } });
   const sfx = createEffects({ reach: 60, side: 5, ...options.hearing }), uiSounds = createUiSounds(), music = createMusic();
   const uiHost = {
     get screens() { return screens; }, theme: { skin: SKIN }, data, models,
@@ -103,6 +103,16 @@ export function createStage3d(host, options = {}) {
     person.look(e.movementX, e.movementY);
   });
 
+  // One press leans, the same key again straightens, the other one goes to the other side. Read every frame, fixed steps are rare in slow motion
+  const leanKeys = { leanLeft: false, leanRight: false };
+  function lean() {
+    for (const [action, side] of [['leanLeft', -1], ['leanRight', 1]]) {
+      const now = input.down(action);
+      if (now && !leanKeys[action]) person.leaning = person.leaning === side ? 0 : side;
+      leanKeys[action] = now;
+    }
+  }
+
   const loop = createLoop({
     rate: options.rate,
     before() { input.poll(); if (input.way === 'pad' && !isLive() && ui.screen === away && input.hit('Pad0')) enter(); },
@@ -111,7 +121,8 @@ export function createStage3d(host, options = {}) {
       if (!loop.paused) {
         const a = input.aim;
         if (a) person.look(a.x * Math.abs(a.x) * real * 1500, a.y * Math.abs(a.y) * real * 1000);
-        person.update(real * loop.speed, input.move, input.down('aim'));
+        lean();
+        person.update(real * loop.speed, input.move, input.down('aim'), input.down('run'));
         options.frame?.(real * loop.speed, stage);
         if (chosen === 'auto' && !document.hidden) watch(real);
       } else input.step();
