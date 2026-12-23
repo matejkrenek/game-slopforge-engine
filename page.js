@@ -31,6 +31,7 @@ export default `
   <symbol id="i-panel" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M1 2h14v12H1zm1.500 1.500V6h11V3.500zm0 4v5H6v-5zm5 0v5h6v-5z"/></symbol>
   <symbol id="i-land" viewBox="0 0 16 16"><path d="M6 3l4 6 1.500-2L15.500 13.500H.500zM12.500 2a1.700 1.700 0 1 1 0 3.400 1.700 1.700 0 0 1 0-3.400z"/></symbol>
   <symbol id="i-film" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M1 6.500h14V14H1zM1 2h2.500l1.500 3H1zm4.500 0h3L10 5H7zm5 0h3L15 5h-3z"/></symbol>
+  <symbol id="i-table" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M1 2h14v12H1zM2.500 6v2h3V6zM7 6v2h6.500V6zM2.500 9.500v3h3v-3zM7 9.500v3h6.500v-3z"/></symbol>
   <symbol id="i-pad" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M4.500 3.500h7A4 4 0 0 1 15.500 8l.300 3.200a1.900 1.900 0 0 1-3.300 1.300L10.800 10.500H5.200L3.500 12.500a1.900 1.900 0 0 1-3.300-1.300L.500 8a4 4 0 0 1 4-4.500zM4.300 5v1.300H3v1.400h1.300V9h1.400V7.700H7V6.300H5.700V5zm6.200 2.200a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm1.800-2a1 1 0 1 0 0 2 1 1 0 0 0 0-2z"/></symbol>
 </svg>
 
