@@ -18,6 +18,7 @@ export { createKit } from './lib/kit.js';
 export { block, dome, domeRim, horn, loft } from './lib/shapes.js';
 export { createPixelRenderer, pixelate } from './lib/pixel.js';
 export { createMusic, SITUATIONS } from './sound/music.js';
+export { createScore, mixAt } from './sound/score.js';
 export { resolve, voicesOf, idleOf, beats } from './sound/pairing.js';
 export * as soundParts from './sound/parts.js';
 export { CHESTS as CRATE_KINDS, CHEST_SOUNDS } from './sound/crates.js';
@@ -90,6 +91,7 @@ export { aimed, createBallistics } from './3d/ballistics.js';
 export { SURFACES, createBodies } from './3d/bodies.js';
 // Somebody else with the same arms and weapon as the player, seen from the outside
 export { createDouble, createFigure } from './3d/figure.js';
+export { TAKE_STEP, createTake } from './3d/take.js';
 // Figures on joints that walk, strike and fall, and the way for a crowd of them
 export { PARTS, createPuppets } from './3d/puppet.js';
 export { createRagdoll } from './3d/ragdoll.js';

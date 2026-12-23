@@ -65,7 +65,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   function pick(names) { const g = new THREE.Group(); for (const n of names) g.add(one.part(n).clone(true)); g.traverse(o => { o.visible = true; }); return g; }
 
   const attached = new Map();   // slot: { option, object }
-  let pulling = false, end = 0, sight = null, hot = null;
+  let pulling = false, end = 0, sight = null, hot = null, posed = {};
   const v = new THREE.Vector3(), w = new THREE.Vector3(), m4 = new THREE.Matrix4(), size = new THREE.Vector3(), q = new THREE.Quaternion(), tilt = new THREE.Quaternion(), angles = new THREE.Euler();
   const at = name => nodes[name].getWorldPosition(new THREE.Vector3()), turned = list => new THREE.Vector3(...list).applyQuaternion(q);
   weapon.on(e => { if (HANDLED[e.name] || shooting.felt?.[e.name]) queue.push(e); });
@@ -114,6 +114,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   function pose() {
     const p = poseOf(mechanics, weapon.state), { carried } = firearm;
     if (carried && !weapon.state.magazine) { Object.assign(p, magazinePose(mechanics, carried.magazine.state)); p[mechanics.magazine.part].visible = true; }
+    posed = p;
     applyPose(nodes, p);
     if (carried) {
       const node = nodes[mechanics.magazine.part];
@@ -178,6 +179,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
       if (isHeld()) firearm.take();
     },
     get held() { return isHeld(); },
+    get posed() { return posed; },   // where its parts are now, as from poseOf()
     // Into the hand, instead of what is there
     take() {
       stage.hold(gun.root, Object.assign({}, shooting.pose, ...[...attached.values()].map(a => a.option.pose)));

@@ -1,5 +1,6 @@
 // A person seen by somebody else: the body, legs and head around the same arms and the same weapon as in first person, so every move of the hands is seen from the outside too.
 //   const actor = createDouble(stage, { person: { eye: 1.62 }, sfx });              a stage of his own in the same scene: his person, his hand, nobody's eyes
+//     with outside: false his arms are those of first person, for what is only looked at, see take.js
 //   const gun = await createFirearm(actor, weapon);                                  the same data as for the player
 //   const figure = await createFigure(actor, { model, parts, tint: { hood: '#222' } });
 //   every frame: actor.person.update(dt, move, aim, run); figure.pose(dt, gun.hands.arms); gun.update(dt); figure.draw();
@@ -17,14 +18,14 @@ const { sin, cos } = Math, SIDES = [['R', 'right', 1], ['L', 'left', -1]];
 const LOOSE = { thumb: [12, 14, 10, 0, 0], index: [22, 28, 16, 0, 0], middle: [28, 34, 20, 0, 0], ring: [32, 38, 22, 0, 0], little: [34, 40, 24, 0, 0] };   // fingers that hold nothing
 
 // What createFirearm and other parts of a stage need, for somebody else than the player. input = what he does: input.press('fire', true)
-export function createDouble(stage, { person: options = {} } = {}) {
-  const { scene } = stage, person = createPerson({ ...options, outside: true }), held = new Set();
+export function createDouble(stage, { person: options = {}, outside = true } = {}) {
+  const { scene } = stage, person = createPerson({ ...options, outside }), held = new Set();
   person.walls.push(...stage.person.walls);
   scene.add(person.hand);
   let worn = null;
   const plain = o => { o?.traverse(m => { m.layers.set(0); if (m.isMesh) m.castShadow = m.receiveShadow = true; }); return o; }, quiet = { volume() {}, play() {} };
   const actor = {
-    outside: true, scene, person, picture: stage.picture, sfx: quiet, uiSounds: quiet, senses: { ears: 0, level: 'off', feel() {}, setLevel() {} }, data: {},
+    outside, scene, person, picture: stage.picture, sfx: quiet, uiSounds: quiet, senses: { ears: 0, level: 'off', feel() {}, setLevel() {} }, data: {},
     input: { wheel: 0, down: action => held.has(action), press(action, on) { if (on) held.add(action); else held.delete(action); }, clear() { held.clear(); } },
     loop: { get speed() { return stage.loop.speed; }, set speed(v) {} },   // the time belongs to the player
     get worn() { return worn; },

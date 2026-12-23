@@ -9,7 +9,8 @@ const { min, max, abs, exp } = Math, STEP = 1 / 600;
 export const SURFACES = {
   snow: { bounce: 0.04, grip: 0.95, roll: 24 },
   concrete: { bounce: 0.42, grip: 0.35, roll: 2.2 }, wood: { bounce: 0.36, grip: 0.32, roll: 2 }, rubber: { bounce: 0.2, grip: 0.7, roll: 6 },
-  mat: { bounce: 0.15, grip: 0.8, roll: 9 }, metal: { bounce: 0.5, grip: 0.25, roll: 1.4 }, foam: { bounce: 0.08, grip: 0.8, roll: 14 }, paper: { bounce: 0.05, grip: 0.4, roll: 8 }
+  mat: { bounce: 0.15, grip: 0.8, roll: 9 }, metal: { bounce: 0.5, grip: 0.25, roll: 1.4 }, foam: { bounce: 0.08, grip: 0.8, roll: 14 }, paper: { bounce: 0.05, grip: 0.4, roll: 8 },
+  sand: { bounce: 0.06, grip: 0.95, roll: 18 }, clay: { bounce: 0.34, grip: 0.45, roll: 3 }, cloth: { bounce: 0.06, grip: 0.8, roll: 12 }
 };
 const a = new THREE.Vector3(), n = new THREE.Vector3(), rel = new THREE.Vector3(), p = new THREE.Vector3(), vel = new THREE.Vector3(), t = new THREE.Vector3(), u = new THREE.Vector3(), j = new THREE.Vector3(), dq = new THREE.Quaternion();
 

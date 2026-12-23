@@ -2,6 +2,7 @@
 // Knows nothing about 3D: show(pose, moment) gets the pose to put on the model. root = an empty element at the bottom of a view.
 // sound = createSampler() to hear what is played, at any speed. speed = how fast it plays at first, tail = s for which it goes on after the end, for smoke that is still in the air: moment.time is then after the end
 // A demo with `quick: 'Shoot'` has a button of that name
+// moves = { list: [{ id, name, group }], play: async id => run } more to play, each with sounds of its own in run.sounds: [{ t, name, values, options }]. onOpen(id of the move or null) = something else was chosen
 import { icon } from '../lib/library.js';
 import { EVENTS } from './events.js';
 import { feelOf } from './pistol.js';
@@ -16,20 +17,26 @@ const LINES = [
   ['Striker', '#7ed957', (s, spec) => s.striker.x / spec.striker.stroke]
 ];
 const TITLES = { 'trigger-touch': 'Finger on the trigger' };
+const MOVE = 'move:';   // before the id of a move in the list
 const title = e => TITLES[e.name] ?? (e.name[0].toUpperCase() + e.name.slice(1)).replaceAll('-', ' ');
 
-export function createWeaponPanel(root, { spec, show, sound = null, speed = 0.05, tail = 0 }) {
+export function createWeaponPanel(root, { spec, show, sound = null, speed = 0.05, tail = 0, moves = null, onOpen = () => {} }) {
   if (!document.getElementById('weapon-panel-css')) document.head.append(Object.assign(document.createElement('link'), { id: 'weapon-panel-css', rel: 'stylesheet', href: new URL('./panel.css', import.meta.url).href }));
   const el = (tag, className, text = '') => Object.assign(document.createElement(tag), { className, textContent: text });
   const runs = new Map();
-  let demo = null, run = null, time = 0, over = 0, loud = true, playing = false, frame = 0, last = 0, rest = 0, loops = {};
+  let demo = null, run = null, time = 0, over = 0, loud = true, playing = false, frame = 0, last = 0, rest = 0, loops = {}, turn = 0, move = null;
 
   root.classList.add('weapon-panel');
   const bar = el('div', 'wp-bar'), line = el('div', 'wp-line'), canvas = el('canvas', ''), head = el('i', 'wp-head'), info = el('div', 'wp-info');
   const pick = el('select', ''), rate = el('select', ''), clock = el('b', 'wp-clock');
   pick.setAttribute('aria-label', 'What to play');
   rate.setAttribute('aria-label', 'Speed');
-  for (const d of spec.demos) pick.append(new Option(d.name, d.id));
+  const group = (label, list) => { const g = el('optgroup', ''); g.label = label; g.append(...list); pick.append(g); };
+  if (!moves) for (const d of spec.demos) pick.append(new Option(d.name, d.id));
+  else {
+    group('The weapon alone', spec.demos.map(d => new Option(d.name, d.id)));
+    for (const name of new Set(moves.list.map(m => m.group))) group(name, moves.list.filter(m => m.group === name).map(m => new Option(m.name, MOVE + m.id)));
+  }
   for (const [v, name] of SPEEDS) rate.append(new Option(name, v, false, v === speed));
   const button = (name, label, fn) => { const b = el('button', ''); b.type = 'button'; b.title = label; b.setAttribute('aria-label', label); if (name.startsWith('i:')) b.append(icon(name.slice(2))); else b.textContent = name; b.addEventListener('click', fn); return b; };
   const playButton = button('i:play', 'Play', () => play(!playing));
@@ -44,7 +51,7 @@ export function createWeaponPanel(root, { spec, show, sound = null, speed = 0.05
   line.setAttribute('aria-label', 'Time');
   root.append(bar, line);
 
-  pick.addEventListener('change', () => { open(pick.value); play(true); });
+  pick.addEventListener('change', () => { if (pick.value.startsWith(MOVE)) perform(pick.value.slice(MOVE.length)); else { open(pick.value); play(true); } });
   rate.addEventListener('change', () => { speed = +rate.value; });
   const drag = e => { const r = line.getBoundingClientRect(); play(false); go((e.clientX - r.left) / r.width * run.length); };
   line.addEventListener('pointerdown', e => { line.setPointerCapture(e.pointerId); drag(e); });
@@ -57,13 +64,32 @@ export function createWeaponPanel(root, { spec, show, sound = null, speed = 0.05
   const sized = new ResizeObserver(draw);
   sized.observe(line);
 
+  // A move is recorded first, that takes a moment
+  async function perform(id) {
+    const mine = ++turn;
+    play(false);
+    pick.value = MOVE + id;
+    info.replaceChildren(el('span', '', 'Getting ready…'));
+    let next;
+    try { next = await moves.play(id); } catch (e) { console.error(e); if (mine === turn) info.replaceChildren(el('span', '', e.message)); return; }
+    if (mine !== turn) return;
+    run = next; move = id;
+    onOpen(id);
+    draw();
+    go(0);
+    play(true);
+  }
   function open(id) {
+    turn++;
+    const was = move;
+    move = null;
     demo = spec.demos.find(d => d.id === id) ?? spec.demos[0];
     if (!runs.has(demo.id)) runs.set(demo.id, record(spec, demo));
     run = runs.get(demo.id);
     pick.value = demo.id;
     draw();
     go(0);
+    if (was) onOpen(null);
   }
   function go(t) {
     time = Math.min(run.length, Math.max(0, t));
@@ -99,6 +125,7 @@ export function createWeaponPanel(root, { spec, show, sound = null, speed = 0.05
   // Events between two moments, each at its own time inside the frame
   function voice(from, to, dt) {
     for (const e of run.events) if (e.t > from && e.t <= to || from === 0 && e.t === 0) sound.play(soundName(spec, e.name), soundValues(e, spec), { delay: (e.t - from) / (to - from || 1) * dt });
+    for (const s of run.sounds ?? []) if (s.t > from && s.t <= to || from === 0 && s.t === 0) sound.play(s.name, s.values, { ...s.options, delay: (s.t - from) / (to - from || 1) * dt });
     const values = lastingValues(feelOf(spec, run.state(to)));
     for (const id of LASTING) (loops[id] ??= sound.loop(soundName(spec, id))).set(values[id]);
   }
@@ -135,5 +162,5 @@ export function createWeaponPanel(root, { spec, show, sound = null, speed = 0.05
     });
   }
   open(spec.demos[0].id);
-  return { open, play, go, step, jump, get time() { return time; }, get run() { return run; }, get loud() { return loud; }, stop() { play(false); }, dispose() { play(false); sized.disconnect(); root.replaceChildren(); } };
+  return { open, perform, play, go, get move() { return move; }, step, jump, get time() { return time; }, get run() { return run; }, get loud() { return loud; }, stop() { play(false); }, dispose() { turn++; play(false); sized.disconnect(); root.replaceChildren(); } };
 }

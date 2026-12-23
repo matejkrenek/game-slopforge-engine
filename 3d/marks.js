@@ -18,6 +18,9 @@ export const MARKS3D = {
   } },
   rubber: { size: 3.4, rough: 1, pixel(r, n, f) { const hole = soft(0.75 + n * 0.3, 0.3, r), torn = soft(1.7 + n * 0.8, 0.8, r); return [0.03 + 0.1 * torn * f * (1 - hole), 0.03 + 0.1 * torn * f * (1 - hole), 0.032 + 0.1 * torn * f * (1 - hole), Math.max(hole, torn * 0.8)]; } },
   concrete: { size: 7, rough: 1, pixel(r, n, f) { const pit = soft(1.6 + n * 1.6, 0.5, r), dust = soft(3.4, 1, r + n); const c = 0.62 + 0.25 * f - pit * 0.4 * soft(1.6, 0, r); return [c, c * 0.98, c * 0.95, Math.max(pit, dust * 0.35)]; } },
+  sand: { size: 7, rough: 1, pixel(r, n, f) { const pit = soft(2.6 + n, 0.3, r), rim = soft(4.2 + n * 1.6, 2.4, r); const c = 0.72 + 0.12 * f - pit * 0.34; return [c, c * 0.8, c * 0.56, Math.max(pit * 0.85, rim * 0.4)]; } },   // a small crater that fell in
+  clay: { size: 8, rough: 1, pixel(r, n, f) { const hole = soft(1.0, 0.5, r), pit = soft(2.4 + n * 2.4, 1.2, r), dust = soft(4, 1.4, r + n); const c = 0.6 + 0.16 * f - hole * 0.42; return [c, c * 0.78, c * 0.58, Math.max(pit, dust * 0.35)]; } },
+  cloth: { size: 2.6, rough: 1, pixel(r, n, f) { const hole = soft(1.0 + n * 0.25, 0.8, r), torn = soft(1.7 + n * 0.6, 1, r) * soft(0.4, 0.7, f); return [0.05, 0.04, 0.035, Math.max(hole, torn * 0.5)]; } },
   wood: { size: 4.5, rough: 0.9, pixel(r, n, f) { const hole = soft(0.95 + n * 0.2, 0.7, r), torn = soft(1.4 + n * 1.6, 1, r); return hole > 0.5 ? [0.03, 0.02, 0.015, 1] : [0.62 + f * 0.15, 0.47 + f * 0.12, 0.3 + f * 0.1, torn * 0.9]; } },
   plastic: { size: 4, rough: 0.8, pixel(r, n, f) {   // a dark hole, its edge pushed in and white from the strain
     const hole = soft(1.0 + n * 0.15, 0.8, r), white = soft(2.0 + n * 1.2, 0.9, r) * soft(0.25, 0.6, f);

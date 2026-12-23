@@ -155,7 +155,7 @@ stage.start();   // opens the screen `away`, a click on it locks the mouse and g
   - `recoil.js` springs of the wrist, arms and head kicked by events, given to `person.kick`. Hands follow the weapon and can read `turn` and `push`
   - `ballistics.js` bullets with speed, drop and drag, `aimed()` sets the sights right for a distance
   - `bodies.js` small cylinders that bounce, roll and stay lying, solids are boxes along the axes
-  - `gunfire.js` flash with its light, gas, sparks, smoke of a warm barrel, dust and crumbs of what was hit. `particles.js` draws them all at once, `marks.js` holes and pits
+  - `gunfire.js` flash with its light, gas, sparks, smoke of a warm barrel, dust and crumbs of what was hit. `particles.js` draws them all at once, `marks.js` holes and pits. Surfaces they know: concrete, clay, sand, wood, metal, rubber, plastic, foam, cloth, paper
   - Things in the hand are seen by a camera with another angle: `person.seen(point)` says where in the world a point of theirs appears to be. Start there whatever leaves the weapon
 - **Hands** (`3d/arms.js`, `3d/grips.js`): `createFirearm(stage, { ..., hands: { model, grips, right, left } })` puts two arms on the weapon. The model is one right arm with a skeleton, the left one is its mirror, both reach by the shoulder and elbow
   - A **grip** is data: the part it holds, the place of the wrist and the angles of all finger joints in the coordinates of that part, so the hand goes wherever the part goes. A finger may follow a number of the weapon, such as the index with the trigger. Format at the top of `grips.js`
@@ -213,6 +213,15 @@ sfx.fade('step', 0.12);                                       // what is left of
 
 ### Music
 A song (`SONGS`) is a loop of aligned stems that always play together, a situation (`SITUATIONS`) picks a song and mixes the stems. All stems of a song must have exactly the same length. `const music = createMusic(); await music.play(); music.set(situation)`, `music.prepare([ids])` loads ahead, `music.muffle(true)` takes the treble away smoothly and `false` gives it back, `music.linger(9)` before a `set` lets the song that plays now ring out for about 9 s under the next one. It can only start after a click.
+
+**Music that follows how much is going on** (`sound/score.js`): give the situations of a song a `level`, 0 = nothing happens, 1 = the worst. Between two of them it is mixed from both, so it grows and calms down without steps.
+```js
+const score = createScore();          // one for the whole game, it goes on from one stage to another
+score.play('hall');                   // a song by its id, another one comes in slowly over the old one
+score.level(0.6); score.update(dt);   // every frame. The level is followed quickly up and slowly down
+score.muffle(true); score.volume(0.5); score.prepare('street');
+```
+It waits for the first click by itself, is silent in a hidden tab, and mixes changed in the Sounds view apply. `mixAt(song, level)` is the mix alone.
 
 ## Story
 The Story view has two halves. **Script** is writing for the author, such as the background of the world and of characters: files in folders, in Markdown that looks formatted while writing (`story/writer.js`). A game does not read it. **Dialogues** is a tree of what characters say: characters, situations under them as deep as needed, lines, and questions the player can ask with answers and further questions. The panel Try it plays the talk.
@@ -283,6 +292,7 @@ weapon.update(dt); applyPose(nodes, poseOf(spec, weapon.state));
 - **Pose**: `{ part: { pos, rot, scale, visible, off, kind } }`, a difference from the rest position in metres and radians. A part with `off` is placed by whoever holds it, one with `with` still lies in that other part. Rounds: `round_chamber`, `round_feed` and those in the magazine, `kind` is `live` or `case`. What was ejected comes in the event, the game takes it from there
 - **Panel**: `createWeaponPanel(element, { spec, show(pose) })` plays `demos` slowly, by moments and by events. With `sound: sfx` it is heard too. A demo with `quick: 'Shoot'` has a button of its own
 - **Shooting in the Objects view** (`3d/shots.js`): a weapon with `mechanics` and `shooting` there is kicked, flashes, smokes and throws cases while a demo plays, at any speed and when time goes back
+- **Hands at work in the Objects view** (`3d/take.js`): `moves: { list: [{ id, name, group }], play: async id => run }` of an object in `extend({ weapons })` adds the list Animations there: reloading, looking the weapon over, running. The game does the move with its own code, usually with `createDouble(stage, { outside: false })` in an empty scene, `createTake(gun)` keeps every moment of it, and the view plays it on the model that is looked at: from any side or out of the eyes, slowly, back, cut open. The example is `range/performance.js` in `game-makeitquick-slop`
 - **Sound**: `createWeaponSound(weapon, sfx)`, see Adaptive sounds. `spec.sounds` gives events other sounds than those of the same name
 
 ## Saved edits
