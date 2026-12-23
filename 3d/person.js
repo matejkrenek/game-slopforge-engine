@@ -13,7 +13,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
   const walls = [], lagX = spring(190, 19), lagY = spring(190, 19), dip = spring(150, 13), camera = new THREE.PerspectiveCamera(fov, 1, 0.04, 200), heldCamera = new THREE.PerspectiveCamera(heldFov, 1, 0.01, 6);
   heldCamera.layers.set(1);
   const hand = new THREE.Group();   // moves with the eyes, the thing in the hand is in it
-  let item = null, pose = null, vx = 0, vz = 0, aim = 0, aimSeen = 0, tuck = 0, phase = 0, moving = 0, haste = 0, lean = 0, leanSpeed = 0, room = 1, time = 0, foot = 0, carry = 0, side3 = 0, ahead = 0;
+  let item = null, pose = null, vx = 0, vz = 0, aim = 0, aimSeen = 0, tuck = 0, phase = 0, moving = 0, haste = 0, lean = 0, leanSpeed = 0, room = 1, time = 0, foot = 0, carry = 0, work = 0, side3 = 0, ahead = 0;
   camera.rotation.order = 'YXZ';
 
   const person = {
@@ -23,6 +23,8 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
     kick: null,                         // what a shot does: { turn: [up, left, roll] of the thing around the wrist, push: [right, up, back], head: [up, left, roll] }, see recoil.js. After changing it call place()
     ready: false,                       // true = the thing is needed now (shooting, loading), so hurrying does not lower it
     get carry() { return carry; },      // 1 = lowered in front of the body in a hurry, see `run` of hold(). Do not shoot before it is near 0
+    working: false,                     // true = both hands do something with the thing: it is raised in front of the eyes, see `work` of hold(), and there is no aiming
+    get work() { return work; },        // how far it is raised, 0 to 1
     get gait() { return { phase, moving, vx, vz }; },   // steps: a foot touches the ground whenever phase / PI is whole, moving 0 to 1, speed in the world
     onStep: null,                       // (foot 0 or 1, speed) a foot touches the ground
     get aim() { return aimSeen; },      // 0 at the hip, 1 looking over the sights
@@ -45,11 +47,11 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
     },
     // Puts a thing to the hand, null = empty. The thing points to -Z, up is +Y.
     // hip = where it is from the eyes, turn = its angles there, sight = the point of its rear sight, relief = distance of the sight from the eye while aiming, length = how far it reaches in front of its origin, wrist = the point around which a kick turns it,
-    // walk, run = how it is carried on the way: { at: [right, up, back] added to hip, turn: [up, left, roll] added to turn, swing: how much steps move it }
-    hold(object, { hip = [0.13, -0.15, -0.38], turn = [0.02, 0.06, 0], sight = ORIGIN, relief = 0.42, length = 0.2, wrist = ORIGIN, walk = {}, run = {} } = {}) {
+    // walk, run, work = how it is carried on the way and while hands work on it: { at: [right, up, back] added to hip, turn: [up, left, roll] added to turn, swing: how much steps move it }
+    hold(object, { hip = [0.13, -0.15, -0.38], turn = [0.02, 0.06, 0], sight = ORIGIN, relief = 0.42, length = 0.2, wrist = ORIGIN, walk = {}, run = {}, work = {} } = {}) {
       if (item) hand.remove(item);
       item = object;
-      pose = { hip, turn, sight, relief, length, wrist, walk: { at: ORIGIN, turn: ORIGIN, swing: 1, ...walk }, run: { at: [-0.045, 0.012, 0.03], turn: [-0.34, 0.5, 0.2], swing: 2.2, ...run } };
+      pose = { hip, turn, sight, relief, length, wrist, walk: { at: ORIGIN, turn: ORIGIN, swing: 1, ...walk }, run: { at: [-0.045, 0.012, 0.03], turn: [-0.34, 0.5, 0.2], swing: 2.2, ...run }, work: { at: [-0.06, 0.1, -0.03], turn: [0.32, 0.16, -0.6], swing: 1, ...work } };
       if (item) hand.add(item);
     },
     // Where the thing in the hand points: { from, way } in the world. While aiming it is exactly what is seen over the sights
@@ -114,8 +116,9 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
     // Aiming, and a wall in front that pushes the hand back
     const near = reach();
     tuck += (near - tuck) * (1 - exp(-dt * 10));
-    aim = max(0, min(1, aim + (aiming && item && near < 0.3 ? dt : -dt) / 0.24));
+    aim = max(0, min(1, aim + (aiming && item && near < 0.3 && !person.working ? dt : -dt) / 0.24));
     aimSeen = soft(aim);
+    work = max(0, min(1, work + (person.working && item ? dt : -dt) / 0.34));
     lagX.step(dt); lagY.step(dt);
   }
   // The middle of the head without steps and breath, `far` = how much it leans
@@ -161,10 +164,10 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
     hand.position.copy(camera.position);
     hand.quaternion.copy(camera.quaternion);
     if (!item) return;
-    const { hip, turn, sight, relief, walk: slowly, run: quickly } = pose, lx = max(-0.12, min(0.12, lagX.x)), ly = max(-0.12, min(0.12, lagY.x)), loose = mix(0.25, 1, free), t = soft(tuck), r = soft(carry) * free, on = moving * free * (1 - r);
+    const { hip, turn, sight, relief, walk: slowly, run: quickly, work: raised } = pose, lx = max(-0.12, min(0.12, lagX.x)), ly = max(-0.12, min(0.12, lagY.x)), loose = mix(0.25, 1, free), t = soft(tuck), r = soft(carry) * free, h = soft(work), on = moving * free * (1 - r) * (1 - h);
     // Steps: the hands draw a lying eight, a little behind the feet, and dip when a foot lands
     const swing = mix(slowly.swing, quickly.swing, r) * moving * mix(1, 0.12, aimSeen), wave = cos(phase - 0.55), eight = sin(2 * phase - 0.9), drop = dip.x * mix(1, 0.12, aimSeen) * mix(slowly.swing, quickly.swing, r);
-    const by = (of, i) => slowly[of][i] * on + quickly[of][i] * r;
+    const by = (of, i) => slowly[of][i] * on + quickly[of][i] * r + raised[of][i] * h;
     // Angles: resting at the hip, late behind the eyes, unsteady, up when there is no room
     const rx = turn[0] * free + by('turn', 0) + ly * 0.9 * loose + breath * 0.004 * free + slow * 0.0011 + drop * 1.1 + eight * 0.006 * swing + t * 0.95;
     const ry = turn[1] * free + by('turn', 1) + lx * 0.9 * loose + other * mix(0.0011, 0.003, free) - wave * 0.014 * swing + t * 0.12;
