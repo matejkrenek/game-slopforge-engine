@@ -4,7 +4,7 @@ import { readdirSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 
 const root = resolve(process.argv[2] ?? '.');
-const SERVED = /\.(html|js|css|ogg|mp3|wav|glb|png|jpe?g|webp)$/, SKIPPED = /^(\.git|tools|node_modules)$/;
+const SERVED = /\.(html|js|css|ogg|mp3|wav|glb|gltf\.json|png|jpe?g|webp)$/, SKIPPED = /^(\.git|tools|node_modules)$/;
 const walk = dir => readdirSync(dir, { withFileTypes: true }).flatMap(e => {
   if (SKIPPED.test(e.name)) return [];
   const path = join(dir, e.name);
