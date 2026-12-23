@@ -54,6 +54,21 @@ const LAST = `#version 300 es
 precision highp float; in vec2 uv; out vec4 result; uniform sampler2D image, blur; uniform float bloom; uniform vec4 fade;
 void main() { vec3 c = texture(image, uv).rgb; c += texture(blur, uv).rgb * bloom * (1.0 - c); result = vec4(mix(c, fade.rgb, fade.a), 1.0); }`;
 
+// Shaders of games: a rectangle of the world painted by their own code, for things too large or too alive to be sprites, such as a sun or a black hole.
+// makeShader({ id, code }), the code is GLSL with `vec4 paint(vec2 p)`: p = pixels from the middle of the rectangle, y goes down. It returns light: rgb is added, a = how much of what is behind it covers.
+// There is `half_` (half of its size), `bayer(p)` for shades made of whole pixels, and uniforms of its own, set by g.shade(id, x, y, w, h, { name: number, [2 to 4 numbers] or '#rrggbb' })
+const SHADERS = new Map(), PAINTS = `#version 300 es
+uniform vec4 where; uniform vec2 view; out vec2 spot;
+void main() { vec2 v = vec2(gl_VertexID & 1, gl_VertexID >> 1) - 0.5, p = v * where.zw + where.xy; spot = p; gl_Position = vec4(p.x / view.x * 2.0, -p.y / view.y * 2.0, 0.0, 1.0); }`;
+const PAINTED = code => `#version 300 es
+precision highp float;
+in vec2 spot; out vec4 result; uniform vec4 where; uniform float zoom_;
+#define half_ (where.zw * 0.5 / zoom_)
+float bayer(vec2 q) { ivec2 p = ivec2(floor(q)); int x = p.x & 3, y = p.y & 3, v = x ^ y; return float(((v & 1) << 3) | ((y & 1) << 2) | (v & 2) | ((y & 2) >> 1)) / 16.0; }
+${code}
+void main() { result = paint((spot - where.xy) / zoom_); if (max(max(result.r, result.g), max(result.b, result.a)) < 0.004) discard; }`;
+export function makeShader(s) { SHADERS.set(s.id, s); }
+
 const packed = new Map();
 const pack = (color, alpha = 1) => {
   let c = packed.get(color);
@@ -127,7 +142,31 @@ export function createGraphics(canvas, camera, { look = 'pixel', background = '#
     for (let i = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) - 1; i >= 0; i--) { const { name } = gl.getActiveUniform(p, i); at[name] = gl.getUniformLocation(p, name); }
     return { p, at };
   }
+  // A shader of a game is put together when it is drawn for the first time. A broken one is reported once and not drawn
+  let painters = new Map();
+  function painter(id) {
+    const s = SHADERS.get(id), was = painters.get(id);
+    if (was?.s === s && s) return was.made;
+    let made = null;
+    try { if (!s) throw new Error('Unknown shader: ' + id); made = program(PAINTS, PAINTED(s.code)); } catch (e) { console.error(e); }
+    painters.set(id, { s, made });
+    return made;
+  }
+  function paint({ id, x, y, w, h, values }, cx, cy, z) {
+    const made = painter(id);
+    if (!made) return;
+    gl.useProgram(made.p);
+    gl.uniform4f(made.at.where, (x - cx) * z, (y - cy) * z, w * z, h * z); gl.uniform2f(made.at.view, W, H); gl.uniform1f(made.at.zoom_, z);
+    for (const [k, v] of Object.entries(values)) {
+      if (!made.at[k]) continue;
+      const list = typeof v === 'string' ? [1, 3, 5].map(i => parseInt(v.slice(i, i + 2), 16) / 255) : [v].flat();
+      gl['uniform' + list.length + 'f'](made.at[k], ...list);
+    }
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.useProgram(programs.main.p);
+  }
   function setup() {
+    painters = new Map();
     programs = { main: program(VERT, FRAG), blur: program(FULL, BLUR), last: program(FULL, LAST) };
     quad = gl.createVertexArray();
     buffer = gl.createBuffer();
@@ -169,7 +208,7 @@ export function createGraphics(canvas, camera, { look = 'pixel', background = '#
     // Where the next drawing goes. parallax 0 = stuck to the screen but in world units, 1 = the world; screen: true = coordinates of the view (0, 0 is the top left corner)
     layer(id, o = NONE) {
       let l = layers.get(id);
-      if (!l) { const f = new Float32Array(WORDS * 256); layers.set(id, l = { f, u: new Uint32Array(f.buffer), n: 0, z: o.z ?? layers.size, parallax: o.parallax ?? 1, screen: !!o.screen }); order = [...layers.values()].sort((a, b) => a.z - b.z); }
+      if (!l) { const f = new Float32Array(WORDS * 256); layers.set(id, l = { f, u: new Uint32Array(f.buffer), n: 0, paints: [], z: o.z ?? layers.size, parallax: o.parallax ?? 1, screen: !!o.screen }); order = [...layers.values()].sort((a, b) => a.z - b.z); }
       if (o.parallax !== undefined) l.parallax = o.parallax;
       now = l;
       return g;
@@ -201,6 +240,8 @@ export function createGraphics(canvas, camera, { look = 'pixel', background = '#
     ring(x, y, r, color, { width = 1, alpha = 1, add = 0, from = 0, sweep = 7 } = NONE) { push(x, y, r * 2, r * 2, 1, 0, 3, Math.min(1, width / Math.max(r, 0.01)), from, sweep, 0, 0, pack(color, alpha), 0, add); },
     // Soft light, adds up by default
     glow(x, y, r, color, { alpha = 1, add = 1 } = NONE) { push(x, y, r * 2, r * 2, 1, 0, 4, 0, 0, 0, 0, 0, pack(color, alpha), 0, add); },
+    // Painted by a shader of the game, see makeShader. It lies under everything else in its layer. x, y = its middle
+    shade(id, x, y, w, h, values = NONE) { now.paints.push({ id, x, y, w, h, values }); },
     // Text in the world, x, y = its middle line. Fonts and edges as in the UI
     text(text, x, y, { font = 'text', color = '#ffffff', align = 0.5, alpha = 1, edge = 'outline', scale = 1 } = NONE) {
       text = String(text);
@@ -225,7 +266,7 @@ export function createGraphics(canvas, camera, { look = 'pixel', background = '#
       if (!pixel && density !== Math.ceil(px)) { density = Math.ceil(px); wipe(); }
       makeTargets();
     },
-    begin() { if (full) { wipe(); } for (const l of order) l.n = 0; now = order[0]; if (!now) g.layer('main'); },
+    begin() { if (full) { wipe(); } for (const l of order) { l.n = 0; l.paints.length = 0; } now = order[0]; if (!now) g.layer('main'); },
     end() {
       const soft = g.bloom > 0, { at, p } = programs.main;
       const plain = !soft && !(g.fade[1] > 0);
@@ -245,11 +286,13 @@ export function createGraphics(canvas, camera, { look = 'pixel', background = '#
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
       g.count = 0;
       for (const l of order) {
-        if (!l.n) continue;
+        if (!l.n && !l.paints.length) continue;
         g.count += l.n;
         const z = l.screen ? 1 : camera.zoom, stay = l.screen ? 0 : 1;
         let x = l.screen ? W / 2 : camera.x * l.parallax + camera.ox / z, y = l.screen ? H / 2 : camera.y * l.parallax + camera.oy / z;
         if (pixel && stay) { x = Math.round(x * z) / z; y = Math.round(y * z) / z; }
+        for (const p of l.paints) paint(p, x, y, z);
+        if (!l.n) continue;
         gl.uniform2f(at.cam, x, y);
         gl.uniform1f(at.zoom, z);
         if (l.n > room) { room = Math.max(4096, l.n * 2); gl.bufferData(gl.ARRAY_BUFFER, room * WORDS * 4, gl.DYNAMIC_DRAW); }
