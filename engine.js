@@ -82,6 +82,7 @@ export { createBody } from './3d/body.js';
 export { createFirearm } from './3d/firearm.js';
 export { createArms, FINGERS } from './3d/arms.js';
 export { createHands, openGrips } from './3d/grips.js';
+export { openSkin } from './3d/skins.js';
 export { closeFingers, createSolid, depthOf, fitHand } from './3d/touch.js';
 export { createRecoil } from './3d/recoil.js';
 export { aimed, createBallistics } from './3d/ballistics.js';

@@ -89,7 +89,7 @@ function spread(full, nx, ny, nz, value) {
 // Points of the glove that belong to each bone, in the coordinates of that bone, thinned out
 const SKIN = new WeakMap();
 export function skinOf(arm, gap = 0.003) {
-  if (SKIN.has(arm)) return SKIN.get(arm);
+  if (SKIN.has(arm.meshes)) return SKIN.get(arm.meshes);   // other gloves are another list
   const out = {}, taken = new Set(), v = new THREE.Vector3();
   for (const o of arm.meshes) {
     const { position, skinIndex, skinWeight } = o.geometry.attributes;
@@ -103,7 +103,7 @@ export function skinOf(arm, gap = 0.003) {
       (out[name] ??= []).push(v.clone().applyMatrix4(o.skeleton.boneInverses[b]));
     }
   }
-  SKIN.set(arm, out);
+  SKIN.set(arm.meshes, out);
   return out;
 }
 const HAND = new THREE.Matrix4().makeRotationX(-Math.PI / 2), one = new THREE.Vector3(1, 1, 1);

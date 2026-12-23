@@ -4,6 +4,7 @@ import { createPistol } from '../weapon/pistol.js';
 import { poseOf, valuesOf } from '../weapon/pose.js';
 import { FINGERS, createArms } from './arms.js';
 import { createHands, fingerOf, openGrips } from './grips.js';
+import { openSkin } from './skins.js';
 import { closeFingers, createSolid, depthOf, fitHand } from './touch.js';
 
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
@@ -18,6 +19,8 @@ export function createGripsView({ weapon, nodes, root, scene, changed, panel }) 
   const other = side => side === 'left' ? 'right' : 'left', saved = name => known.find(g => g.id === name);
   const store = openGrips(weapon.id, about.grips, list => { known = list; for (const g of list) if (g.id !== id) hands?.add(g); if (!edited) choose(id, false); if (hands) { apply(); panel(); } }, text => { note = text; panel(); });
 
+  const skin = about.skins ? openSkin(about.skins, () => { if (hands) dress().then(() => { if (!gone) { changed(); panel(); } }); }) : null;
+  const dress = () => hands.arms.wear(skin.now.model).catch(e => { console.error(e); note = e.message; });
   function choose(next, draw = true) {
     id = next;
     grip = structuredClone(saved(id));
@@ -61,6 +64,7 @@ export function createGripsView({ weapon, nodes, root, scene, changed, panel }) 
       arms.root.position.set(...(about.eyes ?? [0, 0, 0]));
       scene.add(arms.root);
       hands = createHands(arms, known, name => nodes[name] ?? root);
+      if (skin?.now.model) await dress();
       note = '';
     }
     apply(); changed(); panel();
@@ -122,6 +126,7 @@ export function createGripsView({ weapon, nodes, root, scene, changed, panel }) 
     const parts = [['', 'Nothing'], ...(weapon.parts ?? []).filter(p => !p.layer).map(p => [p.id, p.name])];
     if (!parts.some(p => p[0] === grip.part)) parts.push([grip.part, title(grip.part.replaceAll('_', ' '))]);
     box.append(
+      ...skin ? [pick('Gloves', skin.skins.map(s => [s.id, s.name]), skin.now.id, skin.pick)] : [],
       pick('Grip', known.map(g => [g.id, g.name + (store.changed(g) ? ' (changed)' : '')]), id, choose),
       pick('Moves with', parts, grip.part, part => { const p = now(); edited = true; grip.part = part; take(p, []); apply(); panel(); }),
       el('h3', { textContent: 'Wrist' }),
@@ -153,6 +158,6 @@ export function createGripsView({ weapon, nodes, root, scene, changed, panel }) 
     live(state) { live = state; if (hands && on) hands.finger = stop >= 0 || state.trigger.touch > 0; },
     // Places the camera should see
     points() { if (!on || !hands) return []; const b = side().arm.bones; return ['hand', ...FINGERS.map(f => f + 3)].map(n => b[n].getWorldPosition(new THREE.Vector3())); },
-    dispose() { gone = true; hands?.arms.root.removeFromParent(); }
+    dispose() { gone = true; skin?.close(); hands?.arms.root.removeFromParent(); }
   };
 }
