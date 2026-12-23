@@ -79,6 +79,8 @@ export function createGunfire(scene, { brightness = 26, color = '#ffb066', floor
         emit({ at: (inside ? open : muzzle).clone().add(ball(0.0015)), speed: ball(0.02).setY(rnd(0.1, 0.2)), life: rnd(0.7, 1.5), size: [0.004, rnd(0.03, 0.065)], color: SMOKE, opacity: 0.05 + 0.11 * thin, rise: 0.12, fade: 1.4, drag: 0.6, fall: -0.12, stir: 1.1, spin: rnd(-1, 1), lit: true, held: held && !!inside });
       }
     },
+    // A pellet that glows for a moment on its way, much slower than it really flies: without it nobody sees that a shot goes apart
+    streak(at, way) { emit({ at: at.clone().addScaledVector(way, 0.3), speed: way.clone().multiplyScalar(rnd(75, 110)), life: rnd(0.05, 0.08), size: [0.006, 0.003], color: [7, 4.6, 2.2], shape: 'spark', stretch: 0.009, fade: 1 }); },
     // hit = what createBallistics gives to onHit
     hit({ point, normal, way, surface, speed, late = 0 }) {
       const h = HITS[surface] ?? HITS.concrete, power = Math.min(1.3, speed / 330), [dust, color] = h.dust, [bits, shade, size] = h.bits, off = point.clone().addScaledVector(normal, 0.004);

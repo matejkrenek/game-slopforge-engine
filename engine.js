@@ -88,7 +88,7 @@ export { closeFingers, createSolid, depthOf, fitHand } from './3d/touch.js';
 export { createRecoil } from './3d/recoil.js';
 export { createMuzzleDevice, soundSpeed } from './3d/muzzle-device.js';
 export { createSenses, SENSES } from './3d/senses.js';
-export { aimed, createBallistics } from './3d/ballistics.js';
+export { aimed, createBallistics, scatter } from './3d/ballistics.js';
 export { SURFACES, createBodies } from './3d/bodies.js';
 // Somebody else with the same arms and weapon as the player, seen from the outside
 export { createDouble, createFigure } from './3d/figure.js';

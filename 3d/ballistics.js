@@ -4,13 +4,23 @@
 import * as THREE from 'three';
 
 export const GRAVITY = 9.81;
-const ray = new THREE.Raycaster(), step = new THREE.Vector3();
+const ray = new THREE.Raycaster(), step = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 
 // Direction from the muzzle that crosses the line of sight at the distance `zero`, metres. sight = { from, way }
 export function aimed(from, sight, { speed, zero = 10, drag = 0 }) {
   const at = sight.from.clone().addScaledVector(sight.way, zero), d = at.distanceTo(from), t = drag ? (Math.exp(drag * d) - 1) / (drag * speed) : d / speed;
   at.y += GRAVITY * t * t / 2;
   return at.sub(from).normalize();
+}
+
+// Where the pellets of one shot go: count pairs [right, up], radians from the way of the barrel, all within `spread`. Never two on one side and none on the other:
+// one goes near the middle, the others around it, each in its own ring and its own part of the circle, only not quite evenly
+export function scatter(count, spread, random = Math.random) {
+  const first = random() * Math.PI * 2;
+  return Array.from({ length: count }, (_, i) => {
+    const r = spread * Math.sqrt((i + random()) / count), a = first + i * 2.4 + (random() - 0.5) * 0.7;
+    return [Math.cos(a) * r, Math.sin(a) * r];
+  });
 }
 
 // drag = share of the speed lost per metre, look = object shown in place of a bullet when the time is slow enough to see it
@@ -24,11 +34,12 @@ export function createBallistics({ drag = 0.0029, reach = 200, onHit = () => {},
     set look(o) { look = o; },
     // The first thing on the way from one place to another, null = nothing
     between(from, to) { step.subVectors(to, from); const long = step.length(); return long > 1e-6 ? first(from, step, long) : null; },
-    // way = unit vector, spread = radians of chance, late = how long ago it left the barrel, s
-    fire(from, way, speed, { spread = 0, late = 0 } = {}) {
+    // way = unit vector, spread = radians of chance, off = [right, up] radians aside for certain, see scatter, late = how long ago it left the barrel, s
+    fire(from, way, speed, { spread = 0, off = null, late = 0 } = {}) {
       const v = way.clone();
+      if (off) { const right = v.clone().cross(UP).normalize(), up = right.clone().cross(v); v.addScaledVector(right, off[0]).addScaledVector(up, off[1]).normalize(); }
       if (spread) { const r = spread * Math.sqrt(-2 * Math.log(1 - random())), a = random() * Math.PI * 2, side = new THREE.Vector3(0, 1, 0).cross(v).normalize(), up = v.clone().cross(side); v.addScaledVector(side, Math.cos(a) * r).addScaledVector(up, Math.sin(a) * r).normalize(); }
-      const b = { position: from.clone(), velocity: v.multiplyScalar(speed), gone: 0, age: 0, object: null };
+      const b = { position: from.clone(), velocity: v.multiplyScalar(speed), gone: 0, age: 0, object: null, way: v.clone().divideScalar(speed) };
       live.push(b);
       move(b, late, 0);
       if (b.dead) live.splice(live.indexOf(b), 1);
