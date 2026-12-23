@@ -12,7 +12,7 @@ The engine stands on its own. It knows nothing about any particular game, games 
 ## Build a game on it
 1. Add the engine to the game repository as a submodule in the folder `engine`: `git submodule add ../game-slopforge-engine.git engine`. The submodule commit is the engine version the game runs on.
 2. Copy `index.html`, point the import map to `"engine": "./engine/engine.js"`, the stylesheet to `engine/engine.css` and the script to your `project.js`.
-3. In `project.js` call `extend({ ... })` once and then `start({ first })`. Smallest example: `demo/project.js`.
+3. In `project.js` call `extend({ ... })` once and then `start({ first })`. Smallest example: `demo/project.js`. A game with a view that is the game itself says which one it is, `start({ first, play: 'game' })`, and so gets the developer mode.
 
 A game imports only from `'engine'`. `engine.js` lists everything public, the rest is internal and may change. Everything `extend` accepts is described line by line in `extend.js`: models, views, sounds, music, worlds, cutscenes, UI elements, screens, skins, values, conditions and commands.
 
@@ -21,8 +21,13 @@ Raise `version` in `package.json` on every change of the public interface and sa
 ## Publish
 `npm run files` prints the files of the page as `[{ as, path }]`. That is code, sounds (OGG, MP3, WAV), models (GLB, `.gltf.json`) and pictures (PNG, JPG, WebP), never the folder `tools`. The page uses two artifact capabilities, `db` (saved edits) and `downloads` (without it the Download buttons are hidden). Every published project has its own database.
 
+`node tools/site.mjs <project> <new folder>` makes the same page for players, for a server of plain files such as GitHub Pages: the developer mode is off there and saved games stay in the browser. There is no database, so edits made in the editors have to come with the project: `extend({ edits: { tables: [documents] } })`, by the collections of Saved edits. Where there is a database, they are not used.
+
+## Developer mode
+Only in projects with `start({ play })`, the others always show their editors. On, the page has the bar with all views. Off, it is only the view `play`: no bar, no editors, nothing of them is loaded, and addresses of other views do nothing. It is on by default, off where `index.html` says `<html data-dev="off">`. The button Only game in the bar turns it off, Ctrl + Alt + D switches it anywhere, also in the middle of a game, `?dev` and `?dev=0` in the address too, and the browser remembers it. A game asks `dev.on` and `dev.watch(fn)` for its own tools (`lib/dev.js`).
+
 ## Folders
-- `lib/`: `kit` building blocks, `shapes` shared shapes, `forge` armor tools, `bake` joins gear parts into one mesh, `types` model types and slots, `item` item preview, `gear` who wears what, `ik` second hand on two-handed weapons, `viewer` 3D canvas, `fx` particles, trails and dust, `pixel` the pixel art look, `impact` hits, `editor` animation editor, `timeline`, `library` list with folders, `download` files made in the page, `sheet` large pictures of sprites, `clip` custom animations, `store` saving, `views` the bar of views, `app` the Models view
+- `lib/`: `kit` building blocks, `shapes` shared shapes, `forge` armor tools, `bake` joins gear parts into one mesh, `types` model types and slots, `item` item preview, `gear` who wears what, `ik` second hand on two-handed weapons, `viewer` 3D canvas, `fx` particles, trails and dust, `pixel` the pixel art look, `impact` hits, `editor` animation editor, `timeline`, `library` list with folders, `download` files made in the page, `sheet` large pictures of sprites, `clip` custom animations, `store` saving, `views` the bar of views, `dev` the developer mode, `app` the Models view
 - `models/`, `sound/`, `world/`, `cutscenes/`, `story/`, `ui/`: one view each, plus what games use from it
 - `2d/`: everything for 2D games, see below
 - `weapon/`: weapons as machines, see below

@@ -2,6 +2,7 @@
 // Anything missing here is internal to the engine and may change. Nothing here may depend on a particular game.
 export { start } from './start.js';
 export { extend } from './extend.js';
+export { dev } from './lib/dev.js';
 export { default as models } from './models/index.js';
 export { default as crates, OPEN as CRATE_OPEN, shiver } from './models/crates.js';
 export { typeOf, SETS, SLOTS, GROUPS } from './lib/types.js';
