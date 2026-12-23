@@ -23,6 +23,8 @@ export function ringNoise(size, cells, ...seed) {
   };
 }
 
+// A camera as a map sees it that is drawn `scale` times larger, for update() and ready()
+export const viewOf = (camera, scale) => ({ x: camera.x / scale, y: camera.y / scale, w: camera.w, h: camera.h, zoom: camera.zoom * scale, wide: camera.wide ?? 1 });
 let made = 0;
 // keep = how many squares are remembered, more than are ever seen at once
 export function createGround({ keep = 96 } = {}) {
@@ -71,12 +73,13 @@ export function createGround({ keep = 96 } = {}) {
     },
     // Is everything in the picture painted?
     ready(camera) { let all = !!map; if (map) seen(camera, 0, (cx, cy, key) => { all &&= ready.has(key); }); return all; },
-    draw(g, { layer = 'ground', z = -800, tint } = {}) {
+    // scale = how many times larger it is than the world, alpha = less than 1 lets through what is under it, over = without the colour of what is not painted yet
+    draw(g, { layer = 'ground', z = -800, tint, scale = 1, alpha = 1, over = false } = {}) {
       if (!map) return;
-      const { camera } = g;
+      const { camera } = g, view = scale === 1 ? camera : viewOf(camera, scale), o = tint || scale !== 1 || alpha < 1 ? { tint, scale, alpha } : undefined;
       g.layer(layer, { z });
-      g.rect(camera.x - camera.w / camera.zoom, camera.y - camera.h / camera.zoom, camera.w / camera.zoom * 2, camera.h / camera.zoom * 2, map.color);
-      seen(camera, 12, (cx, cy, key) => { const slot = ready.get(key); if (slot) { slot.used = clock; g.sprite(slot.id, (cx + 0.5) * SIDE, (cy + 0.5) * SIDE, tint ? { tint } : undefined); } });
+      if (!over) g.rect(camera.x - camera.w / camera.zoom, camera.y - camera.h / camera.zoom, camera.w / camera.zoom * 2, camera.h / camera.zoom * 2, map.color);
+      seen(view, 12, (cx, cy, key) => { const slot = ready.get(key); if (slot) { slot.used = clock; g.sprite(slot.id, (cx + 0.5) * SIDE * scale, (cy + 0.5) * SIDE * scale, o); } });
     }
   };
   return ground;
