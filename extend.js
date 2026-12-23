@@ -24,6 +24,7 @@ import { WEAPONS } from './3d/weapons.js';
 import { TABLES } from './lib/tables.js';
 import { EDITS } from './lib/store.js';
 import { ACTIONS as TALK_ACTIONS, addDialogues } from './story/dialogues.js';
+import { CHARACTERS, SPEECH } from './speech/characters.js';
 import { PROJECT } from './project.js';
 
 export function extend(game) {
@@ -45,6 +46,8 @@ export function extend(game) {
   WEAPONS.push(...(game.weapons ?? []));                    // realistic weapons and other things for the Objects view, format in 3d/weapons.js
   TABLES.push(...(game.tables ?? []));                      // data of the game for the Database view, format in lib/tables.js
   addDialogues(game.dialogues ?? []);                       // what characters say, a tree edited in the Story view, format in story/dialogues.js
+  if (game.characters) { if (!TABLES.includes(CHARACTERS)) TABLES.push(CHARACTERS); CHARACTERS.rows.push(...game.characters); }   // who speaks with what voice, edited in the Story view, format in speech/characters.js
+  Object.assign(SPEECH, game.speech);                       // spoken voices: { pack, made, lang, volume }, see speech/speech.js
   Object.assign(TALK_ACTIONS, game.talkActions);            // what may happen after an answer: { id: name }, the game does it itself
   for (const v of game.views ?? []) { const i = VIEWS.findIndex(x => x.id === v.id); if (i < 0) VIEWS.push(v); else VIEWS[i] = v; }   // the game's own views in the bar: { id, name, icon, root, load }. One with the id of an engine's view takes its place
   cutscenes.unshift(...(game.cutscenes ?? []));             // default cutscenes
