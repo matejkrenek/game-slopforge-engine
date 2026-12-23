@@ -3,7 +3,7 @@
 //   const shots = createShots({ scene, root, nodes, round, mechanics, shooting, onLand });
 // A run from take.js says itself where the weapon is, the kicks are already in it
 //   shots.move(run, time);                       before the picture: root is kicked, cases and bullets are where they belong
-//   shots.fit(suppressor, node);                 from suppressor.js and the node where it ends, null = none: the same demo with it
+//   shots.fit(device, node);                     from muzzle-device.js and the node where it ends, null = none: the same demo with it
 //   shots.burn(run, time, { speed, playing });   after the parts are placed: fire and smoke
 // round = the loaded model of a cartridge, onLand(force) = a case fell on the floor while playing
 import * as THREE from 'three';
@@ -74,7 +74,7 @@ export function createShots({ scene, root, nodes, round, mechanics, shooting, on
 
   return {
     gunfire,
-    fit(suppressor, node = null) { can = suppressor; front = node; known.clear(); now = null; },
+    fit(device, node = null) { can = device; front = node; known.clear(); now = null; },
     move(run, time) {
       const plan = planOf(run), { position, quaternion } = kicked(plan, time);
       root.position.copy(position); root.quaternion.copy(quaternion);

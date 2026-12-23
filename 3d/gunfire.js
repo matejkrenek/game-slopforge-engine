@@ -34,8 +34,8 @@ export function createGunfire(scene, { brightness = 26, color = '#ffb066', floor
     particles, lamp,
     get heat() { return heat; },
     pace: 1,   // how fast the time runs, 0.1 = ten times slower
-    // at = the muzzle as it is seen in the world, way = direction of the barrel, power about 0.5 to 1.3. flash and smoke = shares of the fire and of the gas that are left, for a suppressor
-    shot(at, way, power = 1, { flash = 1, smoke = 1 } = {}) {
+    // at = the muzzle as it is seen in the world, way = direction of the barrel, power about 0.5 to 1.3. flash and smoke = shares of the fire and of the gas that are left, up and side = shares of the gas that go up and to both sides, for things on the muzzle, see muzzle-device.js
+    shot(at, way, power = 1, { flash = 1, smoke = 1, up = 0, side = 0 } = {}) {
       const fierce = power * flash * rnd(0.55, 1.25), life = Math.max(REAL, Math.min(1, this.pace) * FLASH), front = d => at.clone().addScaledVector(way, d);
       fire.age = 0; fire.power = fierce; fire.life = life;
       lamp.position.copy(front(0.07));
@@ -46,6 +46,16 @@ export function createGunfire(scene, { brightness = 26, color = '#ffb066', floor
       if (lit) emit({ at: front(0.02), life, size: [0.11 * fierce, 0.17 * fierce], color: [20, 10.5, 3.6], shape: 'star', fade: 0.8 });
       for (let i = 0; i < 3 && lit; i++) emit({ at: front(0.05 + i * 0.045).add(ball(0.006)), speed: way.clone().multiplyScalar(3), life: life * rnd(0.8, 1.2), size: [0.05 * fierce, (0.13 - i * 0.02) * fierce], color: [15 - i * 3, 7 - i * 1.7, 2.1 - i * 0.5], shape: 'flame', fade: 0.8, spin: rnd(-20, 20) });
       if (lit) emit({ at: front(0.075 * fierce), life: life * 0.8, size: [0.05 * Math.min(1, fierce), 0.07 * Math.min(1, fierce)], along: Object.assign(way.clone(), { long: 0.2 * fierce }), color: [13, 6.4, 2], shape: 'flame', fade: 0.8 });
+      // Through the holes of a compensator or a brake
+      if (up || side) {
+        const high = new THREE.Vector3(0, 1, 0).addScaledVector(way, -way.y).normalize(), right = way.clone().cross(high);
+        for (const [out, share] of [[high, up], [right, side / 2], [right.clone().negate(), side / 2]]) {
+          if (!share) continue;
+          const hole = d => front(-0.014 - d).addScaledVector(out, 0.012);
+          for (let i = 0; i < 2 && lit; i++) emit({ at: hole(i * 0.012).addScaledVector(out, 0.03), speed: out.clone().multiplyScalar(3), life: life * 0.9, size: [0.025, 0.035], along: Object.assign(out.clone(), { long: 0.16 * fierce * Math.sqrt(share) }), color: [13, 6.4, 2], shape: 'flame', fade: 0.8 });
+          for (let i = 0; i < 16 * share * smoke; i++) emit({ at: hole(rnd(0, 0.014)), speed: out.clone().multiplyScalar(rnd(1, 7)).add(ball(0.6)), life: rnd(0.7, 1.8), size: [0.02, rnd(0.14, 0.32)], color: SMOKE, opacity: rnd(0.06, 0.14) * power, rise: 0.03, fade: 1.7, drag: 7.5, fall: -0.12, stir: 0.5, spin: rnd(-0.8, 0.8), lit: true });
+        }
+      }
       // Powder that did not burn in the barrel
       for (let i = Math.round(rnd(7, 16) * power * flash); i > 0; i--) emit({ at: front(rnd(0.01, 0.05)), speed: way.clone().add(ball(rnd(0.05, 0.3))).multiplyScalar(rnd(9, 38)), life: rnd(0.03, 0.13), size: [0.0022, 0.001], color: [22, 10, 2.6], shape: 'spark', stretch: 0.004, drag: 9, fall: 5 });
       // Gas: pushed forward, stopped by the air, then it only hangs
