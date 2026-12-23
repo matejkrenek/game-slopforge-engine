@@ -3,6 +3,7 @@
 //   arms.right.set({ at: Vector3, turn: Quaternion, fingers: { index: [curl, curl, curl, spread, roll], ... } });
 // `at` is the wrist and `turn` the hand in the space of arms.root: an unturned hand has its fingers to -Z and its back up. Metres; fingers in degrees added to the resting hand:
 // three joints from the knuckle to the tip, more = closed, spread = to the thumb, roll = around the finger. The same numbers mean the same shape on both hands.
+//   await arms.wear(url) puts on other gloves: a model with the same skeleton, its meshes come instead of those with the same name, the rest stays. Nothing = back to what the model has
 // The model has bones upper, fore, twist (lower forearm, turns with the hand), hand and thumb1 to little3. In each +Y runs along it and +Z is the back of the finger or hand.
 import * as THREE from 'three';
 import { loadModel } from './models.js';
@@ -111,5 +112,36 @@ export async function createArms(url, { shoulder = [0.19, -0.2, 0.18], elbow = [
   root.name = 'arms';
   mirrored(files[1].root);
   const [right, left] = files.map((f, i) => { const g = new THREE.Group(); g.add(f.root); root.add(g); return createArm(f.root, i ? 'left' : 'right', { shoulder: [shoulder[0] * (i ? -1 : 1), shoulder[1], shoulder[2]], elbow: [elbow[0] * (i ? -1 : 1), elbow[1], elbow[2]], wrist }); });
-  return { root, right, left };
+  // Other gloves hang on the same bones. A later call wins even when its model loads sooner
+  const own = [right, left].map(a => a.meshes), sets = new Map();
+  let wanted = 0;
+  async function dressed(url) {
+    const models = await Promise.all([loadModel(url), loadModel(url)]);
+    mirrored(models[1].root);
+    return [right, left].map((arm, i) => {
+      const list = [];
+      models[i].root.updateMatrixWorld(true);
+      models[i].root.traverse(o => { if (o.isSkinnedMesh) list.push(o); });
+      for (const o of list) {
+        const { bones, boneInverses } = o.skeleton;
+        o.bind(new THREE.Skeleton(bones.map(b => arm.bones[b.name]), boneInverses), o.bindMatrix);
+        o.frustumCulled = false; o.material.side = THREE.DoubleSide;
+      }
+      return list;
+    });
+  }
+  async function wear(url) {
+    const turn = ++wanted;
+    if (url && !sets.has(url)) { const set = dressed(url); sets.set(url, set); set.catch(() => sets.delete(url)); }
+    const set = url ? await sets.get(url) : [[], []];
+    if (turn !== wanted) return false;
+    [right, left].forEach((arm, i) => {
+      const place = own[i][0].parent ?? arm.meshes[0].parent, names = new Set(set[i].map(o => o.name));
+      for (const o of arm.meshes) o.removeFromParent();
+      arm.meshes = [...own[i].filter(o => !names.has(o.name)), ...set[i]];
+      for (const o of arm.meshes) place.add(o);
+    });
+    return true;
+  }
+  return { root, right, left, wear };
 }
