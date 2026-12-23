@@ -218,7 +218,11 @@ export function createWeaponsView(root, setSub) {
     can?.shot();   // shown as it is after the first one
     shots.fit(can ?? null, f?.object.getObjectByName(f.option.muzzle) ?? null);
   }
-  const playShot = (id, values, options) => sfx.play(muffled?.option.sound && id === soundName(weapon.mechanics, 'fire') ? muffled.option.sound : id, values, options);
+  function playShot(id, values, options) {
+    const { sound, also } = (id === soundName(weapon.mechanics, 'fire') && muffled?.option) || {};
+    if (also) sfx.play(also, values, options);
+    return sfx.play(sound ? soundName(weapon.mechanics, 'fire', { sound }) : id, values, options);
+  }
   const partsOf = () => weapon.parts ?? [];
   const named = root => { const parts = new Map(); root.traverse(o => { if (o.name) parts.set(o.name, o); }); return { root, parts }; };
   const built = async next => { const g = new THREE.Group(); g.add(await next.build()); return named(g); };

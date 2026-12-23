@@ -69,7 +69,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   const attached = new Map();   // slot: { option, object }
   let can = null, fitted = null, shot = null, front = null;   // the suppressor, compensator or brake, what is attached because of it, what it did to the last shot, the node where it ends
   // First of all listeners: what it makes of a shot belongs to the event, so everybody who hears or records it knows
-  weapon.on(e => { if (e.name !== 'fire') return; shot = can?.shot() ?? null; if (shot) Object.assign(e, { sound: fitted.option.sound, first: shot.first, crack: shot.crack, quiet: shot.quiet, heard: can.heard(shot.first) }); });
+  weapon.on(e => { if (e.name !== 'fire') return; shot = can?.shot() ?? null; if (shot) Object.assign(e, { sound: fitted.option.sound, also: fitted.option.also, first: shot.first, crack: shot.crack, quiet: shot.quiet, heard: can.heard(shot.first) }); });
   let pulling = false, end = 0, sight = null, hot = null, posed = {};
   const v = new THREE.Vector3(), w = new THREE.Vector3(), m4 = new THREE.Matrix4(), size = new THREE.Vector3(), q = new THREE.Quaternion(), tilt = new THREE.Quaternion(), angles = new THREE.Euler();
   const at = name => nodes[name].getWorldPosition(new THREE.Vector3()), turned = list => new THREE.Vector3(...list).applyQuaternion(q);
@@ -105,7 +105,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
       if (can?.sag) way.applyAxisAngle(v.set(1, 0, 0).applyQuaternion(person.camera.quaternion), -can.sag);
       // Something so close that the muzzle is already in it is hit too: the bullet starts at the eye
       const eye = muzzle.clone().addScaledVector(way, -way.dot(v.copy(muzzle).sub(person.camera.position)));
-      bullets.fire(bullets.between(eye, muzzle) ? eye : muzzle, way, speed, { spread: shooting.spread, late });
+      bullets.fire(bullets.between(eye, muzzle) ? eye : muzzle, way, speed, { spread: shooting.spread * (can?.spread ?? 1), late });
       gunfire.shot(muzzle, sight.way, shooting.fire ?? 1, shot ?? undefined);
       hot = 1;
     },
@@ -199,7 +199,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     get posed() { return posed; },   // where its parts are now, as from poseOf()
     // Into the hand, instead of what is there
     take() {
-      stage.hold(gun.root, Object.assign({}, shooting.pose, ...[...attached.values()].map(a => a.option.pose), can && { heavy: can.heavy }));
+      stage.hold(gun.root, Object.assign({}, shooting.pose, ...[...attached.values()].map(a => a.option.pose), can && { heavy: can.heavy, steady: can.steady }));
       stage.wear(arms?.root ?? null);
       person.kick = recoil;
       firearm.place();
