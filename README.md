@@ -155,7 +155,7 @@ stage.start();   // opens the screen `away`, a click on it locks the mouse and g
   - `recoil.js` springs of the wrist, arms and head kicked by events, given to `person.kick`. Hands follow the weapon and can read `turn` and `push`
   - `ballistics.js` bullets with speed, drop and drag, `aimed()` sets the sights right for a distance
   - `bodies.js` small cylinders that bounce, roll and stay lying, solids are boxes along the axes
-  - `gunfire.js` flash with its light, gas, sparks, smoke of a warm barrel, dust and crumbs of what was hit. `particles.js` draws them all at once, `marks.js` holes and pits
+  - `gunfire.js` flash with its light, gas, sparks, smoke of a warm barrel, dust and crumbs of what was hit. `particles.js` draws them all at once, `marks.js` holes and pits. Surfaces they know: concrete, clay, sand, wood, metal, rubber, plastic, foam, cloth, paper
   - Things in the hand are seen by a camera with another angle: `person.seen(point)` says where in the world a point of theirs appears to be. Start there whatever leaves the weapon
 - **Hands** (`3d/arms.js`, `3d/grips.js`): `createFirearm(stage, { ..., hands: { model, grips, right, left } })` puts two arms on the weapon. The model is one right arm with a skeleton, the left one is its mirror, both reach by the shoulder and elbow
   - A **grip** is data: the part it holds, the place of the wrist and the angles of all finger joints in the coordinates of that part, so the hand goes wherever the part goes. A finger may follow a number of the weapon, such as the index with the trigger. Format at the top of `grips.js`
