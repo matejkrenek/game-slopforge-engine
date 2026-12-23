@@ -29,12 +29,13 @@ const isScreen = d => d?.id === 'theme' ? !!SKINS[d.skin] : typeof d?.name === '
 //   data         object with the numbers of the game shown by the UI (default: the sample values)
 //   live         ids of screens during which the game runs, on the others it pauses (['hud'])
 //   behind       ids of screens with a scene that moves behind them, such as a menu: update() runs, but the controls belong to the UI and effects are silent ([])
+//   over         ids of screens that lie over the running game, such as a shop: it runs and is heard, but the controls belong to the UI ([])
 //   models, render   only if the UI should show 3D models too
 //   update(dt, stage), draw(g, alpha, stage), paint(ctx, w, h, stage)  paint = 2D canvas under the UI, for a radar or a custom HUD
 //   onUse(el, kind, id, stage)   a pressed UI element; kind 'go' or 'do'. Return false = the default is not done
 //   onScreen(id, stage)
 export function createStage2d(host, options) {
-  const { look = 'pixel', height = HEIGHT, live = ['hud'], behind = [], models = [], data = sampleData(models) } = options;
+  const { look = 'pixel', height = HEIGHT, live = ['hud'], behind = [], over = [], models = [], data = sampleData(models) } = options;
   const canvas = document.createElement('canvas'), paper = document.createElement('canvas'), ctx = paper.getContext('2d');
   for (const c of [canvas, paper]) Object.assign(c.style, { position: 'absolute', left: 0, top: 0, imageRendering: 'pixelated', touchAction: 'none', outline: 'none' });
   if (look !== 'pixel') canvas.style.imageRendering = 'auto';
@@ -72,7 +73,7 @@ export function createStage2d(host, options) {
     if (ok && c?.sound) uiSounds.play(c.sound); else uiSounds.use(el, ok);
     if (ok && c?.go) stage.show(c.go);
   }
-  const isLive = () => !ui.screen || live.includes(ui.screen), moves = () => isLive() || behind.includes(ui.screen);
+  const isLive = () => !ui.screen || live.includes(ui.screen), moves = () => isLive() || [...behind, ...over].includes(ui.screen);
 
   const loop = createLoop({
     rate: options.rate,
@@ -175,12 +176,12 @@ export function createStage2d(host, options) {
     track(...list) { for (const p of list) pools.add(p); return stage; },
     get paused() { return loop.paused; },
     get size() { return { w: W, h: H }; },
-    // Opens a UI screen. Screens outside `live` and `behind` pause the game
+    // Opens a UI screen. Screens outside `live`, `behind` and `over` pause the game
     show(id) {
       ui.show(id);
       input.clear();
       loop.paused = !moves();
-      sfx.mute(!isLive());
+      sfx.mute(!isLive() && !over.includes(id));
       paper.style.cursor = isLive() ? cursor : 'default';
       const own = screens.find(s => s.id === id)?.music ?? SCREENS.find(s => s.id === id)?.music;   // older stored screens have no music
       if (own) stage.tune(own);
