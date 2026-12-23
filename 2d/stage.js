@@ -11,6 +11,7 @@ import { SCREENS, VERSION } from '../ui/screens.js';
 import { SKIN, SKINS, loadFonts } from '../ui/pixels.js';
 import { PROJECT } from '../project.js';
 import { createChores } from '../lib/chores.js';
+import { fullscreen } from '../lib/fullscreen.js';
 import { createLoop } from './loop.js';
 import { createCamera } from './camera.js';
 import { createGraphics } from './graphics.js';
@@ -51,7 +52,7 @@ export function createStage2d(host, options) {
   const camera = createCamera(), gfx = createGraphics(canvas, camera, options), particles = createParticles({ seed: options.seed }), pools = new Set();
   const input = createInput(paper, camera, options), sfx = createEffects(options.hearing), uiSounds = createUiSounds(), music = createMusic();
   const fx = createFx(particles, sfx);
-  let saved = [], moods = {}, screens = [], W = 640, H = HEIGHT, cursor = options.cursor ?? 'crosshair', mood = null, song = false, used = null;
+  let saved = [], moods = {}, screens = [], W = 640, H = HEIGHT, cursor = options.cursor ?? 'crosshair', mood = null, song = false, used = null, clicked = false;
   const uiHost = {
     get screens() { return screens; }, theme: { skin: SKIN }, data, models,
     render: (id, size, ...rest) => spriteOf(id) ? spriteIcon(id, size) : options.render?.(id, size, ...rest) ?? null,
@@ -70,6 +71,7 @@ export function createStage2d(host, options) {
 
   function use(el) {
     const [kind, id] = (el.action ?? '').split(':');
+    if (clicked && id !== 'fullscreen') fullscreen.back();   // browsers let only a click do it, not Esc
     if (options.onUse?.(el, kind, id, stage) === false) return;
     if (kind === 'go') { uiSounds.use(el); return stage.show(id); }
     const c = COMMANDS[id], ok = c?.run?.(data, () => sampleData(models), models) !== false;
@@ -136,7 +138,7 @@ export function createStage2d(host, options) {
     ui.move(p);
   });
   for (const type of ['pointerup', 'pointercancel']) on(paper, type, e => {
-    if (used === e.pointerId) { used = null; ui.up(type === 'pointerup' ? point(e) : null); return; }
+    if (used === e.pointerId) { used = null; clicked = type === 'pointerup'; try { ui.up(clicked ? point(e) : null); } finally { clicked = false; } return; }
     if (!input.lift(e.pointerId)) input.release('Mouse' + Math.max(0, e.button));
   });
   on(paper, 'pointerleave', () => ui.move(null));
@@ -153,6 +155,7 @@ export function createStage2d(host, options) {
   }, { capture: true });
   on(window, 'keyup', e => { input.release(e.code); }, { capture: true });
   on(window, 'blur', () => input.clear());
+  const deaf = fullscreen.onEscape(() => { if (loop.running) ui.key('Escape'); });   // the browser has taken Esc and left the whole screen
   // Background tabs get no frames, sounds that last would go on
   on(document, 'visibilitychange', () => { if (document.hidden && loop.running) { input.clear(); options.onLeave?.(stage); } });
 
@@ -222,7 +225,7 @@ export function createStage2d(host, options) {
     // Leaves the picture as it is, start() goes on
     stop() { loop.stop(); input.clear(); fx.clear(); sfx.stop(); uiSounds.stop(); music.stop(); song = false; },
     resize,
-    dispose() { stage.stop(); off.abort(); watcher.disconnect(); gfx.dispose(); canvas.remove(); paper.remove(); }
+    dispose() { stage.stop(); deaf(); off.abort(); watcher.disconnect(); gfx.dispose(); canvas.remove(); paper.remove(); }
   };
   return stage;
 }
