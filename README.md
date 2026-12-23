@@ -127,7 +127,7 @@ Everything is computed in code. `synth.js` is the synthesizer (layers, effects, 
 - `lib/fx.js` fires `step` and `swing`, the mouth moves with the loudness of the voice
 
 ### Music
-A song (`SONGS`) is a loop of aligned stems that always play together, a situation (`SITUATIONS`) picks a song and mixes the stems. All stems of a song must have exactly the same length. `const music = createMusic(); await music.play(); music.set(situation)`, `music.prepare([ids])` loads ahead, `music.muffle(true)` takes the treble away smoothly and `false` gives it back. It can only start after a click.
+A song (`SONGS`) is a loop of aligned stems that always play together, a situation (`SITUATIONS`) picks a song and mixes the stems. All stems of a song must have exactly the same length. `const music = createMusic(); await music.play(); music.set(situation)`, `music.prepare([ids])` loads ahead, `music.muffle(true)` takes the treble away smoothly and `false` gives it back, `music.linger(9)` before a `set` lets the song that plays now ring out for about 9 s under the next one. It can only start after a click.
 
 ## Worlds
 Rules + seed = world, the same seed always gives the same world. `rules.js` biomes, layers with their sliders and defaults, `things.js` trees, rocks and buildings, `generator.js` the computation (pure data, also runs in Node), `builder.js` 3D, `image.js` pixel image with outlines, `helpers.js` the random salts.
