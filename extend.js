@@ -22,6 +22,7 @@ import { BUILDING } from './2d/building.js';
 import { EFFECTS } from './2d/particles.js';
 import { WEAPONS } from './3d/weapons.js';
 import { TABLES } from './lib/tables.js';
+import { EDITS } from './lib/store.js';
 import { ACTIONS as TALK_ACTIONS, addDialogues } from './story/dialogues.js';
 import { PROJECT } from './project.js';
 
@@ -32,6 +33,7 @@ export function extend(game) {
     clearSounds();
     for (const list of Object.values(COMMON)) for (const row of Object.values(list)) if (!sounds.some(s => s.id === row[1])) row[1] = '';
   }
+  Object.assign(EDITS, game.edits);                         // edits made in the editors, for pages without the database: { collection: [documents] }, see lib/store.js
   models.unshift(...(game.firstModels ?? []).map(complete));   // models listed before those of the engine
   models.push(...(game.models ?? []).map(complete));        // models and items, format in README.md
   SPRITES.push(...(game.sprites ?? []));                    // 2D games: sprites and particle effects, format in README.md. An effect with the id of a default one replaces it
