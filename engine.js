@@ -89,6 +89,7 @@ export { aimed, createBallistics } from './3d/ballistics.js';
 export { SURFACES, createBodies } from './3d/bodies.js';
 export { MARKS3D, createMarks } from './3d/marks.js';
 export { createGunfire } from './3d/gunfire.js';
+export { createGlass, createMark, fitOptic } from './3d/optics.js';
 export { PARTICLE_SHAPES, createParticles3d } from './3d/particles.js';
 export { spring } from './3d/spring.js';
 export { lightFromScene } from './3d/surroundings.js';
