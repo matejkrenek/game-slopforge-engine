@@ -1,7 +1,7 @@
 // The player seen from the inside: walking, looking around, breathing, and the thing in the hand with its weight.
 // Metres, seconds, radians. yaw 0 looks to -Z and grows to the left, pitch grows up. Runs once per frame with real time, so looking is as quick as the screen.
 import * as THREE from 'three';
-import { spring } from './spring.js';
+import { glide, spring } from './spring.js';
 
 const { sin, cos, abs, min, max, exp, PI } = Math, ORIGIN = [0, 0, 0], STILL = { x: 0, y: 0 };
 const mix = (a, b, k) => a + (b - a) * k, soft = k => k * k * (3 - 2 * k);
@@ -13,7 +13,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
   const walls = [], lagX = spring(190, 19), lagY = spring(190, 19), dip = spring(150, 13), camera = new THREE.PerspectiveCamera(fov, 1, 0.04, 200), heldCamera = new THREE.PerspectiveCamera(heldFov, 1, 0.01, 6);
   heldCamera.layers.set(1);
   const hand = new THREE.Group();   // moves with the eyes, the thing in the hand is in it
-  const tilted = [0, 0, 0].map(() => spring(130, 15));
+  const tilted = [0, 0, 0].map(() => spring(130, 15)), shifted = { at: [0, 0, 0].map(() => glide(0.3)), turn: [0, 0, 0].map(() => glide(0.3)) }, shift = { at: ORIGIN, turn: ORIGIN };
   let item = null, pose = null, vx = 0, vz = 0, aim = 0, aimSeen = 0, tuck = 0, phase = 0, moving = 0, haste = 0, lean = 0, leanSpeed = 0, room = 1, time = 0, foot = 0, carry = 0, work = 0, bent = 0, focus = null, side3 = 0, ahead = 0;
   camera.rotation.order = 'YXZ';
 
@@ -26,6 +26,13 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
     get carry() { return carry; },      // 1 = lowered in front of the body in a hurry, see `run` of hold(). Do not shoot before it is near 0
     working: false,                     // true = both hands do something with the thing: it is raised in front of the eyes, see `work` of hold(), and there is no aiming
     tilt: [0, 0, 0],                    // how the hands turn the thing while they work on it: up, left, roll in radians. It gets there on springs, a little too far at first
+    // A small move of the thing on top of everything else, such as a hand that takes a firmer hold (idle.js): { at: [right, up, back] in metres, turn: [up, left, roll] in radians, time: how long it takes, s }.
+    // What is not given stays, null = back to nothing. There is none of it over the sights
+    shift(to) {
+      const { at, turn, time = 0.3 } = to ?? { at: ORIGIN, turn: ORIGIN };
+      if (at) { shift.at = at; for (const g of shifted.at) g.time = time; }
+      if (turn) { shift.turn = turn; for (const g of shifted.turn) g.time = time; }
+    },
     get work() { return work; },        // how far it is raised, 0 to 1
     // Bends over some work, such as a table: { eye: [x, y, z] in the world, yaw, pitch, fov, look(dx, dy) }, null = stands up again. Meanwhile the person does not walk, `look` gets the mouse,
     // and things in the hand have the same angle of view as the world, so hands can really touch what lies in it
@@ -129,6 +136,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
     aim = max(0, min(1, aim + (aiming && item && near < 0.3 && !person.working ? dt : -dt) / 0.24));
     aimSeen = soft(aim);
     tilted.forEach((s, i) => { s.x -= person.tilt[i]; s.step(dt); s.x += person.tilt[i]; });
+    for (const of in shifted) shifted[of].forEach((g, i) => g.step(shift[of][i], dt));
     work = max(0, min(1, work + (person.working && item ? dt : -dt) / 0.34));
     if (person.focus) focus = person.focus;
     bent = max(0, min(1, bent + (person.focus ? dt : -dt) / 0.55));
@@ -189,16 +197,16 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
     const swing = mix(slowly.swing, quickly.swing, r) * moving * mix(1, 0.12, aimSeen), wave = cos(phase - 0.55), eight = sin(2 * phase - 0.9), drop = dip.x * mix(1, 0.12, aimSeen) * mix(slowly.swing, quickly.swing, r);
     const by = (of, i) => slowly[of][i] * on + quickly[of][i] * r + raised[of][i] * h;
     // Angles: resting at the hip, late behind the eyes, unsteady, up when there is no room
-    const rx = turn[0] * free + by('turn', 0) + ly * 0.9 * loose + breath * 0.004 * free + slow * 0.0011 + drop * 1.1 + eight * 0.006 * swing + t * 0.95 + tilted[0].x * free;
-    const ry = turn[1] * free + by('turn', 1) + lx * 0.9 * loose + other * mix(0.0011, 0.003, free) - wave * 0.014 * swing + t * 0.12 + tilted[1].x * free;
-    const rz = turn[2] * free + by('turn', 2) - lx * 0.8 * free - wave * 0.017 * swing - side3 * 0.035 * free + leanSpeed * 0.012 + tilted[2].x * free;   // the thing comes to the side a little later than the eyes
+    const rx = turn[0] * free + by('turn', 0) + ly * 0.9 * loose + breath * 0.004 * free + slow * 0.0011 + drop * 1.1 + eight * 0.006 * swing + t * 0.95 + tilted[0].x * free + shifted.turn[0].x * free;
+    const ry = turn[1] * free + by('turn', 1) + lx * 0.9 * loose + other * mix(0.0011, 0.003, free) - wave * 0.014 * swing + t * 0.12 + tilted[1].x * free + shifted.turn[1].x * free;
+    const rz = turn[2] * free + by('turn', 2) - lx * 0.8 * free - wave * 0.017 * swing - side3 * 0.035 * free + leanSpeed * 0.012 + tilted[2].x * free + shifted.turn[2].x * free;   // the thing comes to the side a little later than the eyes
     item.rotation.set(rx, ry, rz, 'YXZ');
     // Aiming turns the thing around its rear sight, so the eye stays behind it
     way.set(...sight).applyMatrix4(matrix.makeRotationFromEuler(item.rotation));
     item.position.set(
-      mix(hip[0] + sight[0], 0, aimSeen) - way.x + by('at', 0) + lx * 0.12 * free + wave * 0.0085 * swing - side3 * 0.006 * free - t * 0.03,
-      mix(hip[1] + sight[1], 0, aimSeen) - way.y + by('at', 1) - ly * 0.1 * free + breath * 0.0022 * free + drop * 0.55 + eight * 0.0028 * swing - t * 0.05,
-      mix(hip[2] + sight[2], -relief, aimSeen) - way.z + by('at', 2) + ahead * 0.008 * free - eight * 0.004 * swing + t * 0.14);
+      mix(hip[0] + sight[0], 0, aimSeen) - way.x + by('at', 0) + shifted.at[0].x * free + lx * 0.12 * free + wave * 0.0085 * swing - side3 * 0.006 * free - t * 0.03,
+      mix(hip[1] + sight[1], 0, aimSeen) - way.y + by('at', 1) + shifted.at[1].x * free - ly * 0.1 * free + breath * 0.0022 * free + drop * 0.55 + eight * 0.0028 * swing - t * 0.05,
+      mix(hip[2] + sight[2], -relief, aimSeen) - way.z + by('at', 2) + shifted.at[2].x * free + ahead * 0.008 * free - eight * 0.004 * swing + t * 0.14);
     if (kick) {
       kicked.setFromEuler(angles.set(...kick.turn, 'YXZ'));
       pivot.set(...pose.wrist).applyQuaternion(item.quaternion).add(item.position);
