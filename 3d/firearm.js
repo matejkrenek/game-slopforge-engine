@@ -147,6 +147,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   const SHIFT = new THREE.Matrix4().makeTranslation(0, 0, C.length / 2);
 
   const eased = {}, values = () => ({ ...valuesOf(mechanics, weapon.state), ...firearm.extra });
+  const deviceOf = spec => createMuzzleDevice(spec, { body: shooting.body, speed: mechanics.bullet.speed * MM, air: stage.air });
   const firearm = {
     weapon, nodes, hands, skin,
     get device() { return can; }, root: gun.root, recoil, gunfire, bullets, bodies, marks,
@@ -169,6 +170,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     // The surroundings change: these things are no targets any more, their marks, everything cases fall on and what lies there are gone
     forget(objects) {
       bullets.forget(objects); bullets.clear(); bodies.clear(); bodies.solids.length = 0;
+      if (can) can = deviceOf(can.spec);   // the air may be colder there
       for (const o of objects) { clean.delete(o); limits.delete(o); const m = marks.get(o); if (m) { m.mesh.removeFromParent(); m.mesh.geometry.dispose(); m.mesh.material.dispose(); m.mesh.dispose(); marks.delete(o); } }
     },
     marksOn: object => marks.get(object)?.list ?? [],
@@ -191,7 +193,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
       }
       // The end of the device is the new muzzle. `on: false` = it is only in the hand yet
       const s = fitted = [...attached.values()].find(a => a.option.device && a.option.on !== false) ?? null;
-      if (s?.option.device !== can?.spec) can = s ? createMuzzleDevice(s.option.device, { body: shooting.body, speed: mechanics.bullet.speed * MM, air: stage.air }) : null;   // the same one stays warm
+      if (s?.option.device !== can?.spec) can = s ? deviceOf(s.option.device) : null;   // the same one stays warm
       front = s ? s.object.getObjectByName(s.option.muzzle) ?? null : null; shot = null;
       if (isHeld()) firearm.take();
     },
