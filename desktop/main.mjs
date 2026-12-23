@@ -13,6 +13,10 @@ const test = process.argv.find(a => a.startsWith('--smoke='))?.slice(8);   // --
 app.setName(game.name);
 app.setPath('userData', join(app.getPath('appData'), game.name));
 app.commandLine.appendSwitch('force_high_performance_gpu');   // laptops with two
+// Without WebGL 2 there is no picture at all: cards that Chromium does not trust are tried anyway, and the processor draws where there is none
+app.commandLine.appendSwitch('ignore-gpu-blocklist');
+app.commandLine.appendSwitch('enable-unsafe-swiftshader');
+app.commandLine.appendSwitch('disable-component-update');   // Steam updates the app, Chromium must not download anything
 // The overlay of Steam draws into the program it has started, so the picture has to be made there and not in a process of its own
 if (process.platform === 'win32' && process.env.SteamAppId) app.commandLine.appendSwitch('in-process-gpu');
 
@@ -104,6 +108,7 @@ else {
   app.on('window-all-closed', () => app.quit());
   app.whenReady().then(() => {
     Menu.setApplicationMenu(null);   // and with it keys such as Ctrl + R and Ctrl + W
+    session.defaultSession.setSpellCheckerEnabled(false);   // it downloads dictionaries
     session.defaultSession.setPermissionRequestHandler((page, name, done) => done(name === 'pointerLock'));
     protocol.handle('app', serve);
     open();
