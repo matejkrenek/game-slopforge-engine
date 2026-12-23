@@ -41,7 +41,7 @@ export function createPistol(spec, { bus = createBus(), random = Math.random, st
   function moveTrigger(dt) {
     const g = s.trigger, before = g.x;
     // With the striker down nothing pushes the trigger forward, it stays back until the slide is cycled
-    const rest = s.striker.set || s.off.slide || s.slide.x > S.cock ? 0 : T.dead;
+    const rest = s.striker.set || !s.off.slide && s.slide.x > S.cock ? 0 : T.dead;
     const to = Math.max(rest, g.finger ? g.finger.to : 0);
     g.x = to > g.x ? toward(g.x, to, (g.finger?.speed ?? T.back) * dt) : toward(g.x, to, T.back * dt);
     g.v = (g.x - before) / dt;
