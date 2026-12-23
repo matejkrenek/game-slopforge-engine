@@ -12,6 +12,10 @@ export const MARKS3D = {
     const c = hole > 0.5 ? 0.02 : 0.2 + 0.55 * soft(edge + 0.1, edge + 0.55, r);
     return [c, c * 0.98, c * 0.94, Math.max(hole, wipe * 0.75, torn * 0.7)];
   } },
+  snow: { size: 6.5, rough: 1, pixel(r, n, f) {   // a soft hole, blue inside, with a thrown out edge
+    const hole = soft(2.3 + n * 1.2, 0.4, r), edge = soft(5 + n, 2.6, r) * (1 - hole), c = 0.97 - hole * 0.42 - (1 - f) * 0.05;
+    return [c * (1 - hole * 0.14), c * (1 - hole * 0.05), c, Math.max(hole, edge * 0.45)];
+  } },
   rubber: { size: 3.4, rough: 1, pixel(r, n, f) { const hole = soft(0.75 + n * 0.3, 0.3, r), torn = soft(1.7 + n * 0.8, 0.8, r); return [0.03 + 0.1 * torn * f * (1 - hole), 0.03 + 0.1 * torn * f * (1 - hole), 0.032 + 0.1 * torn * f * (1 - hole), Math.max(hole, torn * 0.8)]; } },
   concrete: { size: 7, rough: 1, pixel(r, n, f) { const pit = soft(1.6 + n * 1.6, 0.5, r), dust = soft(3.4, 1, r + n); const c = 0.62 + 0.25 * f - pit * 0.4 * soft(1.6, 0, r); return [c, c * 0.98, c * 0.95, Math.max(pit, dust * 0.35)]; } },
   sand: { size: 7, rough: 1, pixel(r, n, f) { const pit = soft(2.6 + n, 0.3, r), rim = soft(4.2 + n * 1.6, 2.4, r); const c = 0.72 + 0.12 * f - pit * 0.34; return [c, c * 0.8, c * 0.56, Math.max(pit * 0.85, rim * 0.4)]; } },   // a small crater that fell in
