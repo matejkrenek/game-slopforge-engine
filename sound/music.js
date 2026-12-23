@@ -9,24 +9,44 @@ export const SONGS = [], SITUATIONS = [];
 export const songOf = mix => SONGS.find(s => s.id === mix.song) ?? SONGS[0];
 
 const KEEP = 5;   // how many songs stay in memory
+// From tracks to the output: pixelation, treble, volume, a limiter
+async function chain(ctx, mix, volume) {
+  const out = new GainNode(ctx, { gain: volume * 2.4 }), tone = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: mix.tone, Q: 0.5 });
+  const limit = new DynamicsCompressorNode(ctx, { threshold: -6, ratio: 12, knee: 6, attack: 0.004, release: 0.2 });
+  tone.connect(out).connect(limit).connect(ctx.destination);
+  let into = tone, pixel;
+  try {
+    await ctx.audioWorklet.addModule(new URL('./pixels.js', import.meta.url));
+    into = new AudioWorkletNode(ctx, 'pixels', { outputChannelCount: [2] });
+    pixel = into.parameters.get('amount');
+    pixel.value = mix.pixel;
+    into.connect(tone);
+  } catch (e) { console.error(e); }   // without pixelation it plays on
+  return { into, out, tone, pixel };
+}
+const fetchStems = (ctx, s) => Promise.all(s.stems.map(async x => {
+  const r = await fetch(new URL(`${s.file}${x.id}.ogg`, s.dir));
+  if (!r.ok) throw new Error(`${s.file}${x.id}: ${r.status}`);
+  return ctx.decodeAudioData(await r.arrayBuffer());
+}));
+// What a mix sounds like, computed at once: the loop from its beginning to its end and a fade into its next round. Returns [left, right]
+export async function renderMusic(mix, fade = 3) {
+  const s = songOf(mix), buffers = await fetchStems(new OfflineAudioContext(2, 1, RATE), s), length = buffers[0].duration + fade, ctx = new OfflineAudioContext(2, Math.ceil(length * RATE), RATE), { into, out } = await chain(ctx, mix, 0.8);
+  s.stems.forEach((x, i) => { const src = new AudioBufferSourceNode(ctx, { buffer: buffers[i], loop: true }); src.connect(new GainNode(ctx, { gain: mix[x.id] ?? 0 })).connect(into); src.start(); });
+  out.gain.setValueAtTime(out.gain.value, length - fade);
+  out.gain.linearRampToValueAtTime(0, length);
+  const done = await ctx.startRendering();
+  return [done.getChannelData(0), done.getChannelData(1)];
+}
+
 export function createMusic() {
   let ctx, out, pixel, tone, ready = null, mix = SITUATIONS[0]?.mix ?? { tone: 18000, pixel: 0 }, volume = 0.8, playing = false, deck = null, turn = 0;
   const loaded = new Map(), places = new Map();   // song: a promise with recordings; where it stopped playing
 
   const open = () => ready ??= (async () => {
     ctx = new AudioContext({ sampleRate: RATE });
-    out = new GainNode(ctx, { gain: volume * 2.4 });
-    tone = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: mix.tone, Q: 0.5 });
-    const limit = new DynamicsCompressorNode(ctx, { threshold: -6, ratio: 12, knee: 6, attack: 0.004, release: 0.2 });
-    tone.connect(out).connect(limit).connect(ctx.destination);
-    let into = tone;
-    try {
-      await ctx.audioWorklet.addModule(new URL('./pixels.js', import.meta.url));
-      into = new AudioWorkletNode(ctx, 'pixels', { outputChannelCount: [2] });
-      pixel = into.parameters.get('amount');
-      pixel.value = mix.pixel;
-      into.connect(tone);
-    } catch (e) { console.error(e); }   // without pixelation it plays on
+    let into;
+    ({ into, out, tone, pixel } = await chain(ctx, mix, volume));
     return into;
   })();
   // Recordings of a song { track: AudioBuffer }
@@ -35,11 +55,7 @@ export function createMusic() {
     if (old) { loaded.delete(s.id); loaded.set(s.id, old); return old; }
     const p = (async () => {
       await open();
-      const all = await Promise.all(s.stems.map(async x => {
-        const r = await fetch(new URL(`${s.file}${x.id}.ogg`, s.dir));
-        if (!r.ok) throw new Error(`${s.file}${x.id}: ${r.status}`);
-        return ctx.decodeAudioData(await r.arrayBuffer());
-      }));
+      const all = await fetchStems(ctx, s);
       return Object.fromEntries(s.stems.map((x, i) => [x.id, all[i]]));
     })();
     p.catch(() => { if (loaded.get(s.id) === p) loaded.delete(s.id); });

@@ -13,6 +13,7 @@ export default `
   <symbol id="i-undo" viewBox="0 0 16 16"><path d="M6 2v3h3.500a4.500 4.500 0 0 1 0 9H4v-2h5.500a2.500 2.500 0 0 0 0-5H6v3L1.500 6z"/></symbol>
   <symbol id="i-pen" viewBox="0 0 16 16"><path d="m11 1.500 3.500 3.500-8.500 8.500L1.500 14.500 2.500 10z"/></symbol>
   <symbol id="i-plus" viewBox="0 0 16 16"><path d="M7 2h2v5h5v2H9v5H7V9H2V7h5z"/></symbol>
+  <symbol id="i-down" viewBox="0 0 16 16"><path d="M7 1.500h2V7h3.500L8 11.500 3.500 7H7zM2 13h12v1.500H2z"/></symbol>
   <symbol id="i-more" viewBox="0 0 16 16"><path d="M2 6.500h3v3H2zM6.500 6.500h3v3h-3zM11 6.500h3v3h-3z"/></symbol>
   <symbol id="i-open" viewBox="0 0 16 16"><path d="M3 5.500h10L8 11.500z"/></symbol>
   <symbol id="i-shut" viewBox="0 0 16 16"><path d="M5.500 3v10L11.500 8z"/></symbol>

@@ -1,5 +1,7 @@
 // Music tab in the Sounds view: songs and their situations on the left, tracks in the middle, what is heard in the situation on the right
-import { SONGS, SITUATIONS, songOf, createMusic } from './music.js';
+import { SONGS, SITUATIONS, songOf, createMusic, renderMusic } from './music.js';
+import { toMp3 } from './files.js';
+import { fileName, project, zip } from '../lib/download.js';
 import { RATE } from './synth.js';
 import { el, drawWave, drawRuler } from './tracks.js';
 import { openStore } from '../lib/store.js';
@@ -130,11 +132,16 @@ export function createMusicView({ list, main, side }) {
     if (t !== null) head.style.left = lane.offsetLeft + t / (length || 1) * lane.clientWidth + 'px';
     requestAnimationFrame(frame);
   }
+  const inOrder = () => SONGS.flatMap(g => SITUATIONS.filter(s => songOf(s.mix) === g));
+  const mp3 = async s => toMp3(await renderMusic(mixOf(s)));
   return {
+    // Menu of the Download button
+    downloads: entry => ['This situation', entry(`${now.name}, MP3`, async () => [fileName(project(), now.name) + '.mp3', await mp3(now)]), 'Everything',
+      entry('All music, MP3 in a ZIP', async say => { const files = [], all = inOrder(); for (const s of all) { say(`${files.length + 1} of ${all.length}`); files.push([`${String(files.length + 1).padStart(2, '0')} ${[...new Set([songOf(s.mix).name, s.name])].join(' - ')}.mp3`, await mp3(s)]); } return [fileName(project(), 'music') + '.zip', await zip(files)]; })],
     get open() { return open; },
     show() { if (open) return; open = true; drawSong(); drawList(); drawProps(); load().catch(fail); frame(); },
     hide() { open = false; flush(); },
     stop, toggle,
-    step(d) { const all = SONGS.flatMap(g => SITUATIONS.filter(s => songOf(s.mix) === g)), s = all[all.indexOf(now) + d]; if (s) pick(s); }
+    step(d) { const all = inOrder(), s = all[all.indexOf(now) + d]; if (s) pick(s); }
   };
 }
