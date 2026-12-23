@@ -1,4 +1,4 @@
-// Story view: Script = plain writing, Dialogues = the tree of what characters say
+// Story view: Script = files to write in, Dialogues = the tree of what characters say
 import { createScript } from './script.js';
 import { createDialogueEditor } from './editor.js';
 import { button, el } from './parts.js';

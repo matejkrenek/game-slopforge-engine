@@ -30,6 +30,8 @@ Raise `version` in `package.json` on every change of the public interface and sa
 Look of the models: `lib/pixel.js` converts the materials of every model by itself (banded shading, texels, outlines, low resolution). Details below about 0.03 units disappear.
 Look of the editors: a dark workspace like Premiere or Cinema 4D. Blue is time, darker blue is selection, red, green and blue are the X, Y and Z axes.
 
+`story/codemirror.js` is a built library (CodeMirror 6), how to build it again is in `tools/codemirror.js`.
+
 ## Views
 A view is a row in `VIEWS` (`lib/views.js`), games add theirs through `extend({ views })`: `{ id, name, icon, root, load }`. `load()` resolves to `create(root, setSub)`, which returns `{ show(sub), hide() }`. The address is `#id` or `#id-sub`. A game's view with the id of an engine's one takes its place, such as `cutscenes` in a 2D game, whose films are not made of 3D models.
 
@@ -130,7 +132,7 @@ Everything is computed in code. `synth.js` is the synthesizer (layers, effects, 
 A song (`SONGS`) is a loop of aligned stems that always play together, a situation (`SITUATIONS`) picks a song and mixes the stems. All stems of a song must have exactly the same length. `const music = createMusic(); await music.play(); music.set(situation)`, `music.prepare([ids])` loads ahead, `music.muffle(true)` takes the treble away smoothly and `false` gives it back, `music.linger(9)` before a `set` lets the song that plays now ring out for about 9 s under the next one. It can only start after a click.
 
 ## Story
-The Story view has two halves. **Script** is plain writing for the author, a game does not read it. **Dialogues** is a tree of what characters say: characters, situations under them as deep as needed, lines, and questions the player can ask with answers and further questions. The panel Try it plays the talk.
+The Story view has two halves. **Script** is writing for the author, such as the background of the world and of characters: files in folders, in Markdown that looks formatted while writing (`story/writer.js`). A game does not read it. **Dialogues** is a tree of what characters say: characters, situations under them as deep as needed, lines, and questions the player can ask with answers and further questions. The panel Try it plays the talk.
 - `extend({ dialogues: [{ id, name, kids: [...] }], talkActions: { shop: 'Open the shop' } })`, the format is in `story/dialogues.js`. Ids are unique in the whole tree and must not change
 - In a game: `openDialogues()` once loads the edits, `lineOf(id, words)` says a line (all are heard before any is repeated), `linesOf(id)` are all of them, and `const c = createConversation(id, words)` is a talk: `c.text`, `c.choices`, `c.choose(id)` returns the action to do or `''`. `words` fill `{names}` in lines. A node may be deleted or have no lines, then `lineOf` returns `''`: say nothing
 - An edit saves only the fields that differ from the code, so later changes and additions in the code still arrive
@@ -156,4 +158,4 @@ Cuts on a timeline, everything is a function of time (`timing.js`). `places.js` 
 - `place: 'world:<id>'` plays in a generated world around its start. An actor with `hero: true` is replaced by the chosen hero
 
 ## Saved edits
-Collections of the artifact database: `anims` (custom animations and folders), `icons`, `sounds` (also `kind: 'music'`), `cues` (pairing, `ui` = UI sounds), `ui` (one record per screen, `theme`), `worlds`, `cutscenes`, `sprites` and `effects` (2D), `tables` (rows of the Database view), `scripts` and `dialogues` (one record per root of the tree). An edited default has the same id as the default and wins over it, so ids must not change.
+Collections of the artifact database: `anims` (custom animations and folders), `icons`, `sounds` (also `kind: 'music'`), `cues` (pairing, `ui` = UI sounds), `ui` (one record per screen, `theme`), `worlds`, `cutscenes`, `sprites` and `effects` (2D), `tables` (rows of the Database view), `scripts` (one record per file, one for the folders) and `dialogues` (one record per root of the tree). An edited default has the same id as the default and wins over it, so ids must not change.
