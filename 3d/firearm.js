@@ -163,6 +163,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     // dt = time of the world in s. Call it after the player moved
     update(dt) {
       end = weapon.state.t + dt;
+      gunfire.pace = stage.loop?.speed ?? 1;
       gunfire.update(dt); recoil.update(dt); bullets.update(dt); bodies.update(dt);
       // In steps, so that the finger slows down at the wall whatever the frame rate
       for (let left = dt; left > 1e-9; left -= 0.002) { if (pulling) firearm.trigger(true); weapon.update(Math.min(left, 0.002)); }

@@ -4,6 +4,7 @@
 //   wrist: { hard, damp }   turns the weapon around the wrist, radians [up, left, roll]
 //   arms:  { hard, damp }   moves it, metres [right, up, back]
 //   head:  { hard, damp }   turns the eyes, radians [up, left, roll]
+//   A joint with damp above 2 * sqrt(hard) goes out quickly and comes back slowly without swinging, as a wrist does
 //   kicks: { event: { wrist, arms, head: speeds given to the springs, loose: { wrist, arms, head } how much is added by chance to either side } }
 //   vary: 0.15              share by which a kick is stronger or weaker
 // }
