@@ -13,6 +13,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
   const walls = [], lagX = spring(190, 19), lagY = spring(190, 19), dip = spring(150, 13), camera = new THREE.PerspectiveCamera(fov, 1, 0.04, 200), heldCamera = new THREE.PerspectiveCamera(heldFov, 1, 0.01, 6);
   heldCamera.layers.set(1);
   const hand = new THREE.Group();   // moves with the eyes, the thing in the hand is in it
+  const tilted = [0, 0, 0].map(() => spring(130, 15));
   let item = null, pose = null, vx = 0, vz = 0, aim = 0, aimSeen = 0, tuck = 0, phase = 0, moving = 0, haste = 0, lean = 0, leanSpeed = 0, room = 1, time = 0, foot = 0, carry = 0, work = 0, bent = 0, focus = null, side3 = 0, ahead = 0;
   camera.rotation.order = 'YXZ';
 
@@ -24,6 +25,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
     ready: false,                       // true = the thing is needed now (shooting, loading), so hurrying does not lower it
     get carry() { return carry; },      // 1 = lowered in front of the body in a hurry, see `run` of hold(). Do not shoot before it is near 0
     working: false,                     // true = both hands do something with the thing: it is raised in front of the eyes, see `work` of hold(), and there is no aiming
+    tilt: [0, 0, 0],                    // how the hands turn the thing while they work on it: up, left, roll in radians. It gets there on springs, a little too far at first
     get work() { return work; },        // how far it is raised, 0 to 1
     // Bends over some work, such as a table: { eye: [x, y, z] in the world, yaw, pitch, fov, look(dx, dy) }, null = stands up again. Meanwhile the person does not walk, `look` gets the mouse,
     // and things in the hand have the same angle of view as the world, so hands can really touch what lies in it
@@ -126,6 +128,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
     tuck += (near - tuck) * (1 - exp(-dt * 10));
     aim = max(0, min(1, aim + (aiming && item && near < 0.3 && !person.working ? dt : -dt) / 0.24));
     aimSeen = soft(aim);
+    tilted.forEach((s, i) => { s.x -= person.tilt[i]; s.step(dt); s.x += person.tilt[i]; });
     work = max(0, min(1, work + (person.working && item ? dt : -dt) / 0.34));
     if (person.focus) focus = person.focus;
     bent = max(0, min(1, bent + (person.focus ? dt : -dt) / 0.55));
@@ -186,9 +189,9 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
     const swing = mix(slowly.swing, quickly.swing, r) * moving * mix(1, 0.12, aimSeen), wave = cos(phase - 0.55), eight = sin(2 * phase - 0.9), drop = dip.x * mix(1, 0.12, aimSeen) * mix(slowly.swing, quickly.swing, r);
     const by = (of, i) => slowly[of][i] * on + quickly[of][i] * r + raised[of][i] * h;
     // Angles: resting at the hip, late behind the eyes, unsteady, up when there is no room
-    const rx = turn[0] * free + by('turn', 0) + ly * 0.9 * loose + breath * 0.004 * free + slow * 0.0011 + drop * 1.1 + eight * 0.006 * swing + t * 0.95;
-    const ry = turn[1] * free + by('turn', 1) + lx * 0.9 * loose + other * mix(0.0011, 0.003, free) - wave * 0.014 * swing + t * 0.12;
-    const rz = turn[2] * free + by('turn', 2) - lx * 0.8 * free - wave * 0.017 * swing - side3 * 0.035 * free + leanSpeed * 0.012;   // the thing comes to the side a little later than the eyes
+    const rx = turn[0] * free + by('turn', 0) + ly * 0.9 * loose + breath * 0.004 * free + slow * 0.0011 + drop * 1.1 + eight * 0.006 * swing + t * 0.95 + tilted[0].x * free;
+    const ry = turn[1] * free + by('turn', 1) + lx * 0.9 * loose + other * mix(0.0011, 0.003, free) - wave * 0.014 * swing + t * 0.12 + tilted[1].x * free;
+    const rz = turn[2] * free + by('turn', 2) - lx * 0.8 * free - wave * 0.017 * swing - side3 * 0.035 * free + leanSpeed * 0.012 + tilted[2].x * free;   // the thing comes to the side a little later than the eyes
     item.rotation.set(rx, ry, rz, 'YXZ');
     // Aiming turns the thing around its rear sight, so the eye stays behind it
     way.set(...sight).applyMatrix4(matrix.makeRotationFromEuler(item.rotation));

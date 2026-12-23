@@ -19,6 +19,12 @@ import { FINGERS } from './arms.js';
 const RAD = Math.PI / 180, ZERO = [0, 0, 0, 0, 0], soft = k => k * k * (3 - 2 * k);
 const blend = (a, b, k) => ZERO.map((_, i) => (a[i] ?? 0) + ((b[i] ?? 0) - (a[i] ?? 0)) * k);
 
+// When a finger sets out for a new grip, as a part of the whole way: thumb and index lead, the little one comes last, and each goes from the knuckle to the tip
+const LATE = { thumb: 0, index: 0.04, middle: 0.12, ring: 0.2, little: 0.27 }, EACH = 0.05, SPAN = 1 - LATE.little - 2 * EACH;
+const own = (k, f, joint) => soft(Math.min(1, Math.max(0, (k - LATE[f] - Math.min(joint, 2) * EACH) / SPAN)));
+// Fingers are never quite still. Degrees
+const alive = (t, f, joint) => { const n = FINGERS.indexOf(f) * 2.3 + joint * 0.7; return Math.sin(t * 1.1 + n) * 0.5 + Math.sin(t * 2.7 + n * 1.9) * 0.3; };
+
 export function fingerOf(f, values = {}, on = 1) {
   if (!f) return ZERO;
   if (Array.isArray(f)) return f;
@@ -34,7 +40,7 @@ export const turnOf = (turn, q = new THREE.Quaternion()) => q.setFromEuler(new T
 export function createHands(arms, grips, nodeOf) {
   const all = new Map(grips.map(g => [g.id, g])), inverse = new THREE.Matrix4(), m = new THREE.Matrix4(), one = new THREE.Vector3(1, 1, 1), scale = new THREE.Vector3();
   const sides = Object.fromEntries(['right', 'left'].map(side => [side, { arm: arms[side], grip: null, from: null, k: 1, time: 0.25 }]));
-  let on = 0, values = {};
+  let on = 0, values = {}, clock = 0;
   // Where a grip puts the hand now, in the space of the arms
   function read(grip, out = { at: new THREE.Vector3(), turn: new THREE.Quaternion(), fingers: {} }) {
     out.at.set(...grip.at);
@@ -49,6 +55,7 @@ export function createHands(arms, grips, nodeOf) {
   }
   const hands = {
     arms, grips: all, sides, finger: false,
+    life: 1,                                // how much fingers move on their own, 0 = still
     fingerTime: 0.07,                       // how long the finger takes to the trigger, s
     get onTrigger() { return on; },
     // A new grip, or another shape of one that a hand may be holding right now
@@ -74,7 +81,7 @@ export function createHands(arms, grips, nodeOf) {
     gripOf: side => sides[side].grip?.id ?? null,
     still: side => sides[side].k >= 1,
     update(dt = 0, now = {}) {
-      values = now;
+      values = now; clock += dt;
       const step = dt / hands.fingerTime;
       on = Math.max(0, Math.min(1, on + (hands.finger ? step : -step * 0.35)));
       arms.root.updateWorldMatrix(true, false);
@@ -90,10 +97,11 @@ export function createHands(arms, grips, nodeOf) {
           pose.turn.slerpQuaternions(a.turn, pose.turn, k);
           for (let i = 0; i < 3; i++) pose.at.setComponent(i, pose.at.getComponent(i) + swing * ((s.from.way?.[i] ?? 0) * (1 - k) + (s.grip.way?.[i] ?? 0) * k));
           // Fingers open on the way
-          for (const f of FINGERS) pose.fingers[f] = blend(a.fingers[f], pose.fingers[f], k).map((v, i) => i < 3 ? v * (1 - 0.45 * swing) : v);
+          for (const f of FINGERS) pose.fingers[f] = ZERO.map((_, i) => { const part = own(s.k, f, i), v = (a.fingers[f][i] ?? 0) + ((pose.fingers[f][i] ?? 0) - (a.fingers[f][i] ?? 0)) * part; return i < 3 ? v * (1 - 0.55 * Math.sin(Math.PI * part)) : v; });
           if (s.k >= 1) s.from = null;
         }
-        s.arm.set(pose);
+        for (const f of FINGERS) if (f !== 'index' || !hands.finger) pose.fingers[f] = ZERO.map((_, i) => (pose.fingers[f][i] ?? 0) + (i < 3 ? hands.life * alive(clock, f, i) : 0));
+        s.arm.set(pose, dt);
       }
     }
   };
