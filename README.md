@@ -21,6 +21,8 @@ Raise `version` in `package.json` on every change of the public interface and sa
 ## Publish
 `npm run files` prints the files of the page as `[{ as, path }]`. That is code, sounds (OGG, MP3, WAV), models (GLB, `.gltf.json`) and pictures (PNG, JPG, WebP), never the folder `tools`. The page uses two artifact capabilities, `db` (saved edits) and `downloads` (without it the Download buttons are hidden). Every published project has its own database.
 
+An artifact holds at most 512 files. A game that has more lists them with `node engine/tools/pack.mjs .`, which joins the engine into one script and one stylesheet (it needs npm for esbuild). When a game changes to it, the old files under `engine/` have to be removed from the artifact.
+
 `node tools/site.mjs <project> <new folder>` makes the same page for players, for a server of plain files such as GitHub Pages: the developer mode is off there and saved games stay in the browser. There is no database, so edits made in the editors have to come with the project: `extend({ edits: { tables: [documents] } })`, by the collections of Saved edits. Where there is a database, they are not used.
 
 ## Developer mode
