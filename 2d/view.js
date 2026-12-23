@@ -11,6 +11,7 @@ import { createFx } from './fx.js';
 import { createCamera } from './camera.js';
 import { createGenerated } from './generated.js';
 import { createGraphics } from './graphics.js';
+import { BUILDING, cellsOf, isBlock } from './building.js';
 import { KINDS, MARKS, middleOf } from './modular.js';
 import { PART, SHAPES, allEffects, createParticles, defaultEffect, effectOf } from './particles.js';
 import { mainOf, recolor } from './recolor.js';
@@ -34,7 +35,7 @@ function toEdit(s) {
   for (let step = 1; ; step *= 2) {   // too many colours: similar ones are joined
     const colors = [], known = new Map(), near = v => Math.min(255, Math.round(v / step) * step).toString(16).padStart(2, '0');
     const frames = data.map(d => { let t = ''; for (let i = 0; i < d.length; i += 4) { if (d[i + 3] < 100) { t += EMPTY; continue; } const c = '#' + near(d[i]) + near(d[i + 1]) + near(d[i + 2]); if (!known.has(c)) { known.set(c, colors.length); colors.push(c); } t += CODE[known.get(c)] ?? '?'; } return t; });
-    if (colors.length <= 48) { const { turns, outline, points, once, icon, soft, folder, main, drawn, part, joint, sockets, marks, sound, vol } = s; return JSON.parse(JSON.stringify({ kind: 'sprite', id: s.id, name: s.name ?? s.id, w, h, fps: s.fps ?? 8, frames, colors, turns, outline, points, once, icon, soft, folder, main, drawn, part, joint, sockets, marks, sound, vol })); }
+    if (colors.length <= 48) { const { turns, outline, points, once, icon, soft, folder, main, drawn, part, joint, sockets, marks, cells, ports, sound, vol } = s; return JSON.parse(JSON.stringify({ kind: 'sprite', id: s.id, name: s.name ?? s.id, w, h, fps: s.fps ?? 8, frames, colors, turns, outline, points, once, icon, soft, folder, main, drawn, part, joint, sockets, marks, cells, ports, sound, vol })); }
   }
 }
 
@@ -160,7 +161,7 @@ export function createSpritesView(root, onHash) {
   }
   // --- Places on a part: its joint, sockets for other parts and marks
   const placeOf = key => key === 'joint' ? cur.joint ??= middleOf(cur) : (key[0] === 's' ? cur.sockets : cur.marks)?.[+key.slice(1)]?.at;
-  const places = () => ['joint', ...(cur.sockets ?? []).map((_, i) => 's' + i), ...(cur.marks ?? []).map((_, i) => 'm' + i)];
+  const places = () => [...(isBlock(cur) ? [] : ['joint']), ...(cur.sockets ?? []).map((_, i) => 's' + i), ...(cur.marks ?? []).map((_, i) => 'm' + i)];
   function spots(k) {
     const put = ([x, y], key, ghost) => {
       const u = (x + 0.5) * k, v = (y + 0.5) * k, r = Math.max(5, k * 0.6);
@@ -209,6 +210,7 @@ export function createSpritesView(root, onHash) {
     board.setPointerCapture(e.pointerId);
     if (tool === 'spot') {   // takes the nearest one, or moves the chosen one here
       const near = places().map(key => [key, Math.hypot(placeOf(key)[0] - x, placeOf(key)[1] - y)]).sort((a, b) => a[1] - b[1])[0];
+      if (!near) return;
       if (near[1] < 1.6) spot = near[0]; else placeOf(spot).splice(0, 2, Math.max(0, Math.min(cur.w - 1, x)), Math.max(0, Math.min(cur.h - 1, y)));
       drag = { spot };
       panel(); return paint();
@@ -314,11 +316,18 @@ export function createSpritesView(root, onHash) {
     const more = (list, item, key) => button('Add', () => { change(() => { (cur[list] ??= []).push(item()); spot = key + (cur[list].length - 1); tool = 'spot'; }); tools(); });
     const s = spot[0] === 's' && cur.sockets?.[+spot.slice(1)], m = spot[0] === 'm' && cur.marks?.[+spot.slice(1)], title = el('input', { type: 'text', value: s?.name ?? '', maxLength: 30 });
     title.addEventListener('change', () => { if (title.value.trim()) change(() => { s.name = title.value.trim(); }); });
-    return [kind, el('div', { className: 'p-spots' }, line('joint', 'Joint, attached here')),
-      el('h2', { textContent: 'Sockets' }), el('div', { className: 'p-spots' }, ...(cur.sockets ?? []).map((x, i) => line('s' + i, x.name ?? x.id)), more('sockets', () => ({ id: newId('k'), name: 'Socket', kinds: [Object.keys(KINDS)[0]], at: middleOf(cur), under: false, both: false }), 's')),
-      ...(s ? [el('div', { className: 'p-spot' }, el('label', { className: 'slot' }, 'Name', title), ...Object.entries(KINDS).map(([k, name]) => check(name, s.kinds.includes(k), on => { s.kinds = Object.keys(KINDS).filter(x => x === k ? on : s.kinds.includes(x)); })), el('hr'), check('On both sides', s.both, on => { s.both = on; }), check('Below this part', s.under, on => { s.under = on; }), remove(cur.sockets, +spot.slice(1)))] : []),
+    const block = isBlock(cur), hung = Object.entries(KINDS).filter(([k]) => !(k in BUILDING.kinds));
+    return [kind, ...(block ? asBlock(check) : [el('div', { className: 'p-spots' }, line('joint', 'Joint, attached here')),
+      el('h2', { textContent: 'Sockets' }), el('div', { className: 'p-spots' }, ...(cur.sockets ?? []).map((x, i) => line('s' + i, x.name ?? x.id)), more('sockets', () => ({ id: newId('k'), name: 'Socket', kinds: [hung[0]?.[0]], at: middleOf(cur), under: false, both: false }), 's')),
+      ...(s ? [el('div', { className: 'p-spot' }, el('label', { className: 'slot' }, 'Name', title), ...hung.map(([k, name]) => check(name, s.kinds.includes(k), on => { s.kinds = Object.keys(KINDS).filter(x => x === k ? on : s.kinds.includes(x)); })), el('hr'), check('On both sides', s.both, on => { s.both = on; }), check('Below this part', s.under, on => { s.under = on; }), remove(cur.sockets, +spot.slice(1)))] : [])]),
       ...(Object.keys(MARKS).length ? [el('h2', { textContent: 'Marks' }), el('div', { className: 'p-spots' }, ...(cur.marks ?? []).map((x, i) => line('m' + i, MARKS[x.name] ?? x.name)), more('marks', () => ({ name: Object.keys(MARKS)[0], at: middleOf(cur) }), 'm'))] : []),
       ...(m ? [el('div', { className: 'p-spot' }, select('Mark', Object.entries(MARKS), m.name, v => { m.name = v; }), select('Effect', [['', 'Default'], ...allEffects().map(e => [e.id, e.name ?? e.id])], m.effect ?? '', v => { if (v) m.effect = v; else delete m.effect; }), remove(cur.marks, +spot.slice(1)))] : [])];
+  }
+
+  // A block of a building: how many squares it takes and which sides connect
+  function asBlock(check) {
+    const count = (name, i) => { const n = el('input', { type: 'number', min: 1, max: 16, value: cellsOf(cur)[i] }); n.addEventListener('change', () => change(() => { const c = [...cellsOf(cur)]; c[i] = Math.max(1, Math.min(16, Math.round(+n.value) || 1)); cur.cells = c; })); return el('label', { className: 'slot' }, name, n); };
+    return [count('Squares across', 0), count('Squares down', 1), el('h2', { textContent: 'Connects' }), el('div', { className: 'p-spot' }, ...[['n', 'Up'], ['e', 'Right'], ['s', 'Down'], ['w', 'Left']].map(([k, name]) => check(name, (cur.ports ?? 'nesw').includes(k), on => { cur.ports = [...'nesw'].filter(x => x === k ? on : (cur.ports ?? 'nesw').includes(x)).join(''); })))];
   }
 
   // --- Live pictures: the sprite turning and moving, the effect playing

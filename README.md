@@ -88,6 +88,9 @@ stage.start('hud');
 ### Things put together from sprites
 A sprite with `part` (its kind) is a part with a `joint`, and may have `sockets` for other parts and `marks` (muzzles and so on), format in `2d/modular.js`. Kinds and marks come from `extend({ parts: { kinds: { wing: 'Wing' }, marks: { muzzle: 'Muzzle' } } })`. In the Sprites view a part gets its kind, sockets and marks by clicking, so parts drawn by hand work like the default ones: `partsOf('wing')` lists them all. `compose(root, fitted)` draws the whole into one picture, `makeSprite(wholeSprite(id, name, root, fitted))` makes it a sprite for `g.sprite`.
 
+### Buildings
+Bases and outposts are built from blocks on a grid, format and functions in `2d/building.js`: `extend({ building: { cell: 16, kinds: { room: 'Room' }, link: 'link' } })`. A block is a sprite whose `part` is one of those kinds, with its size in squares (`cells`) and the sides that connect (`ports`), both can be set in the Sprites view. A plan is plain data, `composeBuilding(plan)` draws it, neighbours are joined by the sprite `link`. `plan.color` changes the main colour of all blocks, so the same blocks serve every faction (`building.looks` gives exact colours for one). `layBuilding(plan)` gives the pieces one by one for a building that can be damaged.
+
 ### Sprites
 `extend({ sprites: [...] })`. One of:
 - `{ id, name, colors: { a: '#rrggbb' }, rows: ['.aa.', ...] }` or `frames: [rows, rows]` with `fps`; characters without a colour are empty
