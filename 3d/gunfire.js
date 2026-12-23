@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { createParticles3d } from './particles.js';
 
 const rnd = (a, b) => a + Math.random() * (b - a), ball = k => new THREE.Vector3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(k);
-const SMOKE = [0.62, 0.62, 0.64], FLASH = 0.014;   // s, how long the fire lasts
+const SMOKE = [0.62, 0.62, 0.64], FLASH = 0.014, REAL = 0.003;   // s, how long the fire lasts: long enough to be seen at 60 frames a second, and in slow motion as short as it really is
 
 // What flies out of a surface: dust [amount, colour], crumbs [amount, colour, size in m], sparks
 const HITS = {
@@ -19,24 +19,26 @@ const HITS = {
 export function createGunfire(scene, { brightness = 26, color = '#ffb066', floor = 0, ...options } = {}) {
   const particles = createParticles3d(scene, options), emit = particles.emit;
   // Always in the scene: a new light would mean new shaders and a hitch at the first shot
-  const lamp = new THREE.PointLight(color, 0, 0, 2), fire = { age: 1, power: 0 }, tint = new THREE.Color(color);
+  const lamp = new THREE.PointLight(color, 0, 0, 2), fire = { age: 1, power: 0, life: FLASH }, tint = new THREE.Color(color);
+  lamp.userData.held = 0.025;   // the weapon and the hands shade the arms behind them
   scene.add(lamp);
   let heat = 0, quiet = 1, wisps = 0;
 
   return {
     particles, lamp,
     get heat() { return heat; },
+    pace: 1,   // how fast the time runs, 0.1 = ten times slower
     // at = the muzzle as it is seen in the world, way = direction of the barrel, power about 0.5 to 1.3
     shot(at, way, power = 1) {
-      const fierce = power * rnd(0.55, 1.25), front = d => at.clone().addScaledVector(way, d);
-      fire.age = 0; fire.power = fierce;
+      const fierce = power * rnd(0.55, 1.25), life = Math.max(REAL, Math.min(1, this.pace) * FLASH), front = d => at.clone().addScaledVector(way, d);
+      fire.age = 0; fire.power = fierce; fire.life = life;
       lamp.position.copy(front(0.07));
       heat = Math.min(6, heat + 1); quiet = 0;
       // Fire: a white heart at the muzzle, tongues to the sides and a torn ball in front
-      emit({ at: front(0.012), life: FLASH, size: [0.035, 0.05], color: [46, 33, 17], shape: 'dot', fade: 0.6 });
-      emit({ at: front(0.02), life: FLASH, size: [0.11 * fierce, 0.17 * fierce], color: [20, 10.5, 3.6], shape: 'star', fade: 0.8 });
-      for (let i = 0; i < 3; i++) emit({ at: front(0.05 + i * 0.045).add(ball(0.006)), speed: way.clone().multiplyScalar(3), life: FLASH * rnd(0.8, 1.2), size: [0.05 * fierce, (0.13 - i * 0.02) * fierce], color: [15 - i * 3, 7 - i * 1.7, 2.1 - i * 0.5], shape: 'flame', fade: 0.8, spin: rnd(-20, 20) });
-      emit({ at: front(0.075 * fierce), life: FLASH * 0.8, size: [0.05, 0.07], along: Object.assign(way.clone(), { long: 0.2 * fierce }), color: [13, 6.4, 2], shape: 'flame', fade: 0.8 });
+      emit({ at: front(0.012), life, size: [0.035, 0.05], color: [46, 33, 17], shape: 'dot', fade: 0.6 });
+      emit({ at: front(0.02), life, size: [0.11 * fierce, 0.17 * fierce], color: [20, 10.5, 3.6], shape: 'star', fade: 0.8 });
+      for (let i = 0; i < 3; i++) emit({ at: front(0.05 + i * 0.045).add(ball(0.006)), speed: way.clone().multiplyScalar(3), life: life * rnd(0.8, 1.2), size: [0.05 * fierce, (0.13 - i * 0.02) * fierce], color: [15 - i * 3, 7 - i * 1.7, 2.1 - i * 0.5], shape: 'flame', fade: 0.8, spin: rnd(-20, 20) });
+      emit({ at: front(0.075 * fierce), life: life * 0.8, size: [0.05, 0.07], along: Object.assign(way.clone(), { long: 0.2 * fierce }), color: [13, 6.4, 2], shape: 'flame', fade: 0.8 });
       // Powder that did not burn in the barrel
       for (let i = Math.round(rnd(7, 16) * power); i > 0; i--) emit({ at: front(rnd(0.01, 0.05)), speed: way.clone().add(ball(rnd(0.05, 0.3))).multiplyScalar(rnd(9, 38)), life: rnd(0.03, 0.13), size: [0.0022, 0.001], color: [22, 10, 2.6], shape: 'spark', stretch: 0.004, drag: 9, fall: 5 });
       // Gas: pushed forward, stopped by the air, then it only hangs
@@ -74,7 +76,7 @@ export function createGunfire(scene, { brightness = 26, color = '#ffb066', floor
     },
     // After them
     draw() {
-      const k = fire.age < FLASH * 1.3 ? (1 - fire.age / (FLASH * 1.3)) ** 1.5 * fire.power : 0;
+      const k = fire.age < fire.life * 1.3 ? (1 - fire.age / (fire.life * 1.3)) ** 1.5 * fire.power : 0;
       lamp.intensity = brightness * k;
       particles.flash(lamp.position, [tint.r * k * 0.5, tint.g * k * 0.5, tint.b * k * 0.5]);
       particles.draw();
