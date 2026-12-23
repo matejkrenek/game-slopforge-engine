@@ -54,7 +54,7 @@ function echo(ctx, room) {
   return buffer;
 }
 // Quiet sounds pass as they are, loud ones are squeezed, as ears and microphones do it. That makes the echo of a shot dense
-const RING = 0.06, BREATH = 140;   // loudness of ringing ears, how narrow the noise around their tones is
+const RING = 0.016, BREATH = 140;   // loudness of ringing ears, how narrow the noise around their tones is
 const SQUEEZE = Float32Array.from({ length: 4097 }, (_, i) => { const x = i / 2048 - 1; return Math.tanh(x * 4.4) / 2.2; });
 
 // ctx = another audio context than the usual one, such as an OfflineAudioContext
@@ -114,7 +114,7 @@ export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random
       ringing.voices = ringing.model.voices.map(() => {
         const gain = new GainNode(ctx, { gain: 0 }), side = new StereoPannerNode(ctx), tone = new OscillatorNode(ctx), noise = new AudioBufferSourceNode(ctx, { buffer: hiss, loop: true });
         const bands = [0, 1].map(() => new BiquadFilterNode(ctx, { type: 'bandpass', Q: BREATH })), breath = new GainNode(ctx, { gain: 0 });
-        tone.connect(new GainNode(ctx, { gain: 0.75 })).connect(gain);
+        tone.connect(new GainNode(ctx, { gain: 0.5 })).connect(gain);
         noise.connect(bands[0]).connect(bands[1]).connect(breath).connect(gain);
         gain.connect(side).connect(master);
         tone.start(); noise.start(0, random() * 3);
@@ -131,7 +131,7 @@ export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random
       if (!v.gain) return;
       // A new pitch is set while nothing is heard, later it only glides
       for (const p of [n.tone.frequency, n.bands[0].frequency, n.bands[1].frequency]) if (fresh) { p.cancelScheduledValues(t); p.setValueAtTime(v.pitch, t); } else p.setTargetAtTime(v.pitch, t, 0.03);
-      n.breath.gain.value = 0.55 * Math.sqrt(ctx.sampleRate * BREATH / v.pitch);   // about as loud whatever the width of the band
+      n.breath.gain.value = 0.7 * Math.sqrt(ctx.sampleRate * BREATH / v.pitch);   // about as loud whatever the width of the band
       n.side.pan.setTargetAtTime(v.pan, t, 0.03);
     });
     if (!level && ringing.model.silent) { for (const n of ringing.voices) { n.tone.stop(t + 0.3); n.noise.stop(t + 0.3); } ringing = null; }
