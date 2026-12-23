@@ -25,7 +25,7 @@ export function newState(spec) {
     bullet: 0,                                         // time left in the barrel
     magazine: null,                                    // { depth (0 = in), v, seated, hand, tries, mag }
     latch: { catch: 0, press: false },                 // magazine catch
-    takedown: { down: 0, press: false, open: false },  // slide lock
+    takedown: { down: 0, press: false, open: false, hand: null },  // slide lock, hand = how far a hand turns the lever
     off: {},                                           // what is taken off: { slide: true }
     check: ''                                          // after putting together: 'cycle', then 'trigger', then ''
   };
@@ -200,7 +200,7 @@ export function createPistol(spec, { bus = createBus(), random = Math.random, st
       if (!free()) return;
       if (d.coming && b >= 0) { d.coming = false; say('slide-on', { ...hit(d.v, S.hand), precision: 1 }); }
       else if (b <= -D.rail && !d.coming) slideOff();
-      else if (b < 0 && !d.hand) { d.x = 0; d.v = 0; }   // the springs do not throw it off
+      else if (a >= 0 && b < 0 && !d.hand) { d.x = 0; d.v = 0; }   // the springs do not throw it off
     } else if (s.takedown.open) {
       if (b < 0 && s.striker.set) {   // the striker still hangs on the trigger bar
         d.x = 0; d.v = 0;
@@ -260,7 +260,7 @@ export function createPistol(spec, { bus = createBus(), random = Math.random, st
     const up = s.stop.held || s.stop.thumb > 0 || mag() && !mag().count && s.slide.x > S.stop;
     s.stop.up = toward(s.stop.up, up ? 1 : 0, dt / 0.006);
     s.latch.catch = toward(s.latch.catch, s.latch.press ? 1 : 0, dt / 0.02);
-    s.takedown.down = toward(s.takedown.down, s.takedown.press || s.takedown.open ? 1 : 0, dt / (D.turn ?? 0.02));
+    s.takedown.down = toward(s.takedown.down, s.takedown.hand ?? (s.takedown.press || s.takedown.open ? 1 : 0), dt / (D.turn ?? 0.02));
   }
 
   const weapon = {
@@ -286,7 +286,7 @@ export function createPistol(spec, { bus = createBus(), random = Math.random, st
       return true;
     },
     drag(x, speed = S.hand) { if (s.slide.hand) s.slide.hand = { to: x, speed }; },
-    let() { if (s.slide.hand) { s.slide.hand = null; say('slide-let', { x: s.slide.x, ...hit(s.slide.v, S.hand) }); } },
+    let() { if (s.slide.hand) { s.slide.hand = null; if (lever && free()) s.slide.v = 0; say('slide-let', { x: s.slide.x, ...hit(s.slide.v, S.hand) }); } },
     // Slide stop: 1 = push up, -1 = press down, 0 = leave
     thumb(way) {
       s.stop.thumb = way;
@@ -339,6 +339,8 @@ export function createPistol(spec, { bus = createBus(), random = Math.random, st
       const why = locked();
       return why ? refuse('takedown', why) : open();
     },
+    // A hand turns the lever by itself, 0 = locked, 1 = open, null = lets go. It only shows, unlock() says what happens
+    turn(to) { s.takedown.hand = to; },
     // Units come off in the order of spec.strip and go back in the opposite one. '' = it goes, otherwise what is in the way: another unit, or 'lock' = the lever
     blocked(part) {
       const i = strip.indexOf(part);
