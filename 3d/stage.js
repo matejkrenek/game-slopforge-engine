@@ -15,6 +15,7 @@ import { PROJECT } from '../project.js';
 import { createLoop } from '../2d/loop.js';
 import { createInput } from '../2d/input.js';
 import { HELD, createPicture } from './picture.js';
+import { createBody } from './body.js';
 import { createPerson } from './person.js';
 import { createWatch, QUALITY } from './quality.js';
 import { lightFromScene } from './surroundings.js';
@@ -27,6 +28,7 @@ const KEY = 'quality3d', LOCK_REST = 1300;   // a browser refuses to take the mo
 //   light          [x, y, z] the place from which the light of the surroundings is taken (the eyes at the start)
 //   look           values of the picture, see picture.js
 //   person         values of the player, see person.js
+//   body           false = the player casts no shadow, see body.js. Without it only things in the hand do
 //   quality        'auto' (from the highest down until it is smooth), 'high', 'medium' or 'low'. What the player chose by setQuality wins
 //   actions        controls, see 2d/input.js. `aim` is the right button of the mouse, `run` Shift, `leanLeft` and `leanRight` Q and E
 //   live           ids of screens during which the game runs and the mouse belongs to it (['hud'])
@@ -48,7 +50,9 @@ export function createStage3d(host, options = {}) {
   let chosen = options.quality ?? 'auto';
   try { const kept = localStorage.getItem(KEY); if (kept === 'auto' || QUALITY[kept]) chosen = kept; } catch {}
   const scene = new THREE.Scene(), person = createPerson(options.person), picture = createPicture(canvas, { ...options.look, quality: chosen === 'auto' ? 'high' : chosen });
+  const body = options.body === false ? null : createBody(person, options.person);
   scene.add(person.hand);
+  if (body) scene.add(body.root);
   let W = 640, H = HEIGHT, saved = [], moods = {}, screens = [], mood = null, song = false, used = null, drag = null, watch = createWatch(picture), last = live[0], locked = false, free = false, released = -1e9, asking = 0, built = null, turn = 0;
   const input = createInput(paper, { get w() { return W; }, get h() { return H; }, toWorld: (x, y) => ({ x, y }) }, { ...options, actions: { aim: ['Mouse2', 'Pad6'], run: ['ShiftLeft', 'ShiftRight', 'Pad10'], leanLeft: ['KeyQ'], leanRight: ['KeyE'], ...options.actions } });
   const sfx = createEffects({ reach: 60, side: 5, ...options.hearing }), uiSounds = createUiSounds(), music = createMusic();
@@ -123,6 +127,7 @@ export function createStage3d(host, options = {}) {
         if (a) person.look(a.x * Math.abs(a.x) * real * 1500, a.y * Math.abs(a.y) * real * 1000);
         lean();
         person.update(real * loop.speed, input.move, input.down('aim'), input.down('run'));
+        body?.update();
         options.frame?.(real * loop.speed, stage);
         if (chosen === 'auto' && !document.hidden) watch(real);
       } else input.step();

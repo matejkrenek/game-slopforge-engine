@@ -12,6 +12,8 @@ const RAD = Math.PI / 180, { min, max } = Math, V = () => new THREE.Vector3(), Q
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
 // From the axes of the hand in `turn` (fingers -Z, back +Y) to the axes of its bone (fingers +Y, back +Z)
 const BONE = new THREE.Quaternion().setFromAxisAngle(X, -Math.PI / 2);
+// Small angles stay, large ones come only near to the limit
+const eased = (a, limit) => Math.sign(a) * limit * (1 - Math.exp(-Math.abs(a) / limit));
 const flip = o => { o.position.x *= -1; o.quaternion.y *= -1; o.quaternion.z *= -1; };
 
 // The other hand: the shape, its bones and their rest are seen in a mirror. In a mirrored bone +X is turned round, so that its axes stay right-handed
@@ -41,7 +43,7 @@ function mirrored(root) {
   return root;
 }
 
-function createArm(root, side, { shoulder, elbow }) {
+function createArm(root, side, { shoulder, elbow, wrist }) {
   const bones = {}, rest = {}, mirror = side === 'left' ? -1 : 1, meshes = [];
   root.traverse(o => { if (o.isBone) { bones[o.name] = o; rest[o.name] = { q: o.quaternion.clone(), p: o.position.clone() }; } if (o.isSkinnedMesh) { o.frustumCulled = false; o.material.side = THREE.DoubleSide; meshes.push(o); } });
   const lengthOf = names => names.reduce((n, b) => n + bones[b].position.length(), 0), upperLength = lengthOf(['fore']), foreLength = lengthOf(['twist', 'hand']);
@@ -56,7 +58,7 @@ function createArm(root, side, { shoulder, elbow }) {
     parent.copy(turned);
   }
   const arm = {
-    side, root, bones, meshes, mirror, shoulder: new THREE.Vector3(...shoulder), elbow: new THREE.Vector3(...elbow), at: V(), turn: Q(), fingers: {},
+    side, root, bones, meshes, mirror, shoulder: new THREE.Vector3(...shoulder), elbow: new THREE.Vector3(...elbow), wrist, at: V(), turn: Q(), fingers: {},
     // The rest of a finger's joint with angles added, for `bone` and for computing where a finger would be
     joint(name, k, a, out = Q()) {
       out.copy(rest[name + (k + 1)].q);
@@ -78,13 +80,20 @@ function createArm(root, side, { shoulder, elbow }) {
       const along = (upperLength ** 2 - foreLength ** 2 + d * d) / (2 * d), out = Math.sqrt(max(0, upperLength ** 2 - along * along));
       pole.copy(arm.elbow).addScaledVector(way, -arm.elbow.dot(way)).normalize();
       bend.copy(from).addScaledVector(way, along).addScaledVector(pole, out);
+      // A forearm goes nearly straight on from the hand. When the elbow would break the wrist, it moves, and the shoulder with it, nobody sees that one
+      const grip = Q().copy(turn).multiply(BONE);
+      end.subVectors(at, bend).applyQuaternion(turned.copy(grip).invert()).normalize();
+      const bent = eased(Math.atan2(end.z, end.y), arm.wrist[0] * RAD), aside = eased(Math.asin(end.x), arm.wrist[1] * RAD);
+      end.set(Math.sin(aside), Math.cos(aside) * Math.cos(bent), Math.cos(aside) * Math.sin(bent)).applyQuaternion(grip);
+      way.subVectors(bend, from).normalize();
+      bend.copy(at).addScaledVector(end, -foreLength);
+      from.copy(bend).addScaledVector(way, -upperLength);
       parent.identity();
       bones.upper.position.copy(from);
       pole.negate();
       aim(bones.upper, end.subVectors(bend, from).normalize(), pole);
       aim(bones.fore, end.subVectors(at, bend).normalize(), pole);
       // The lower forearm turns with the hand, but only around itself
-      const grip = Q().copy(turn).multiply(BONE);
       const dorsal = V().copy(Z).applyQuaternion(grip), forward = V().copy(end);
       if (Math.abs(dorsal.dot(forward)) > 0.8) dorsal.lerp(V().copy(Y).applyQuaternion(grip).multiplyScalar(dorsal.dot(forward) > 0 ? -1 : 1), 0.7);   // a hand bent back does not flip the sleeve
       aim(bones.twist, forward, dorsal);
@@ -96,11 +105,11 @@ function createArm(root, side, { shoulder, elbow }) {
   return arm;
 }
 
-// shoulders = where the right one is, elbow = the way the right elbow points
-export async function createArms(url, { shoulder = [0.19, -0.2, 0.18], elbow = [0.45, -1, 0.1] } = {}) {
+// shoulder = where the right one is, elbow = the way the right elbow points, wrist = degrees it bends at most: to the palm or back, and to the sides
+export async function createArms(url, { shoulder = [0.19, -0.2, 0.18], elbow = [0.45, -1, 0.1], wrist = [14, 50] } = {}) {
   const files = await Promise.all([loadModel(url), loadModel(url)]), root = new THREE.Group();
   root.name = 'arms';
   mirrored(files[1].root);
-  const [right, left] = files.map((f, i) => { const g = new THREE.Group(); g.add(f.root); root.add(g); return createArm(f.root, i ? 'left' : 'right', { shoulder: [shoulder[0] * (i ? -1 : 1), shoulder[1], shoulder[2]], elbow: [elbow[0] * (i ? -1 : 1), elbow[1], elbow[2]] }); });
+  const [right, left] = files.map((f, i) => { const g = new THREE.Group(); g.add(f.root); root.add(g); return createArm(f.root, i ? 'left' : 'right', { shoulder: [shoulder[0] * (i ? -1 : 1), shoulder[1], shoulder[2]], elbow: [elbow[0] * (i ? -1 : 1), elbow[1], elbow[2]], wrist }); });
   return { root, right, left };
 }
