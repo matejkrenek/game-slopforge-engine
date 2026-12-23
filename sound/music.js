@@ -4,11 +4,11 @@ import { RATE } from './synth.js';
 
 // Songs and situations come from the game: extend({ songs, situations }).
 // Song: { id, dir: address of the folder with recordings, file: start of the file name, name, title, bpm, fresh: always plays from the beginning, credit: text about its origin, stems: [{ id, name, color }] }, track file = dir + file + id + .ogg
-// Situation: { id, name, mix: { song, <track>: 0 to 1.5, tone: treble in Hz, pixel: pixelation 0 to 1 } }
+// Situation: { id, name, level: 0 to 1, only for score.js, mix: { song, <track>: 0 to 1.5, tone: treble in Hz, pixel: pixelation 0 to 1 } }
 export const SONGS = [], SITUATIONS = [];
 export const songOf = mix => SONGS.find(s => s.id === mix.song) ?? SONGS[0];
 
-const KEEP = 5;   // how many songs stay in memory
+const KEEP = 5;   // how many songs stay in memory, if the game does not say
 const MUFFLED = 1200 * Math.log2(600 / (RATE / 2));   // muffled music has treble only up to 600 Hz. In cents, so that the way there and back sounds even
 // From tracks to the output: pixelation, treble, muffling (open at half of the sample rate, where it changes nothing), volume, a limiter
 async function chain(ctx, mix, volume) {
@@ -40,7 +40,7 @@ export async function renderMusic(mix, fade = 3) {
   return [done.getChannelData(0), done.getChannelData(1)];
 }
 
-export function createMusic() {
+export function createMusic({ keep = KEEP } = {}) {
   let ctx, out, pixel, tone, muffle, muffled = false, ready = null, mix = SITUATIONS[0]?.mix ?? { tone: 18000, pixel: 0 }, volume = 0.8, playing = false, deck = null, tail = null, turn = 0, cue = null;   // cue: where the next song begins, once
   const loaded = new Map(), places = new Map();   // song: a promise with recordings; where it stopped playing
 
@@ -62,7 +62,7 @@ export function createMusic() {
     })();
     p.catch(() => { if (loaded.get(s.id) === p) loaded.delete(s.id); });
     loaded.set(s.id, p);
-    for (const id of [...loaded.keys()].slice(0, -KEEP)) if (id !== deck?.song.id) loaded.delete(id);
+    for (const id of [...loaded.keys()].slice(0, -keep)) if (id !== deck?.song.id) loaded.delete(id);
     return p;
   }
 
@@ -106,6 +106,7 @@ export function createMusic() {
   }
   return {
     load, at,
+    get song() { return deck?.song.id ?? null; },   // what plays now, not what is still being loaded
     // Loads songs ahead so a transition does not wait for a download
     async prepare(ids) { for (const id of new Set(ids)) { const s = SITUATIONS.find(s => s.id === id); if (s) await load(songOf(s.mix)).catch(e => console.error(e)); } },
     async play() { if (playing && deck || !SONGS.length) return; playing = true; await start().catch(e => { playing = !!deck; throw e; }); },
