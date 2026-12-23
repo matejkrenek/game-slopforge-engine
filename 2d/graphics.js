@@ -74,8 +74,10 @@ export function createGraphics(canvas, camera, { look = 'pixel', background = '#
   let programs, quad, buffer, room = 0, atlas, targets = [], W = 1, H = 1, density = 1;
 
   // --- Atlas: every picture is drawn once, on its first use, and stays in one texture
-  let shelves = [], bottom = 0, deep = SIDE, entries = new Map(), glyphs = new Map(), placed = [], full = false;
+  let shelves = [], bottom = 0, deep = SIDE, entries = new Map(), glyphs = new Map(), placed = [], free = [], full = false;   // free: places of pictures that have changed since, for others of the same size
   function put(img) {
+    const old = free.findIndex(s => s.w === img.width && s.h === img.height);
+    if (old >= 0) { const [spot] = free.splice(old, 1); placed.find(p => p[1] === spot)[0] = img; send(img, spot); return spot; }
     const w = img.width + 2, h = img.height + 2;
     let s = shelves.find(s => s.h >= h && s.h < h * 1.4 + 4 && s.x + w <= SIDE);
     if (!s) {
@@ -87,10 +89,13 @@ export function createGraphics(canvas, camera, { look = 'pixel', background = '#
     const spot = { x: s.x + 1, y: s.y + 1, w: img.width, h: img.height };
     s.x += w;
     placed.push([img, spot]);
+    send(img, spot);
+    return spot;
+  }
+  function send(img, spot) {
     gl.bindTexture(gl.TEXTURE_2D, atlas);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, spot.x, spot.y, gl.RGBA, gl.UNSIGNED_BYTE, img);
-    return spot;
   }
   function upload() {
     if (atlas) gl.deleteTexture(atlas);
@@ -98,7 +103,7 @@ export function createGraphics(canvas, camera, { look = 'pixel', background = '#
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     for (const [img, s] of placed) gl.texSubImage2D(gl.TEXTURE_2D, 0, s.x, s.y, gl.RGBA, gl.UNSIGNED_BYTE, img);
   }
-  function wipe() { shelves = []; placed = []; entries.clear(); glyphs.clear(); bottom = 0; full = false; }
+  function wipe() { shelves = []; placed = []; free = []; entries.clear(); glyphs.clear(); bottom = 0; full = false; }
   function entry(id) {
     let e = entries.get(id);
     if (e) return e;
@@ -109,7 +114,7 @@ export function createGraphics(canvas, camera, { look = 'pixel', background = '#
     return e;
   }
   const shot = (e, f, turn) => e.shots[f * (e.turns || 1) + turn] ??= put(picture(e.s, f, turn, density));
-  onSprite(id => entries.delete(id));
+  onSprite(id => { for (const s of entries.get(id)?.shots ?? []) if (s?.w) free.push(s); entries.delete(id); });
 
   // --- GL
   function texture(w, h, smooth) {
