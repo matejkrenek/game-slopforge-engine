@@ -4,10 +4,13 @@
 //   const figure = await createFigure(actor, { model, parts, tint: { hood: '#222' } });
 //   every frame: actor.person.update(dt, move, aim, run); figure.pose(dt, gun.hands.arms); gun.update(dt); figure.draw();
 //   player.target(mesh, 'foam', { marks: 0, onHit }) for figure.targets;  figure.fall({ part, way, power }); figure.rise();
+// The player can have the same body: createFigure(stage, { own: true, ... }). Nobody sees it from the inside, but its shadow falls into the world with those of the real arms and the weapon,
+//   and figure.targets are where bullets of others hit the player. It never moves the arms of first person: figure.pose(dt, gun.hands.arms); gun.update(dt); figure.draw(dt); show(false) hides the shadow
 // model = a skinned body without arms with bones pelvis, chest, head, arm_R, thigh_R, shin_R, foot_R and _L, each as the part of the same name in puppet.js. parts = a model for puppet.js inside of it, it is not drawn: bullets hit it and it falls
 import * as THREE from 'three';
 import { loadModel } from './models.js';
 import { createPerson } from './person.js';
+import { SHADE } from './picture.js';
 import { createPuppets } from './puppet.js';
 
 const { sin, cos } = Math, SIDES = [['R', 'right', 1], ['L', 'left', -1]];
@@ -31,7 +34,7 @@ export function createDouble(stage, { person: options = {} } = {}) {
   return actor;
 }
 
-export async function createFigure(actor, { model, parts, tint = {}, scale = 1 }) {
+export async function createFigure(actor, { model, parts, tint = {}, scale = 1, own = false }) {
   const { scene, person } = actor, [body, inside] = await Promise.all([loadModel(model), loadModel(parts)]), puppets = createPuppets(scene, inside, { most: 1, solids: person.walls, onThud: (one, part, speed, at) => figure.onThud?.(part, speed, at) });
   for (const o of puppets.sheets) o.visible = false;
   const one = puppets.add({}), bones = {}, painted = new Map(), m = new THREE.Matrix4(), v = new THREE.Vector3(), w = new THREE.Vector3(), q = new THREE.Quaternion(), X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3(), flat = new THREE.Quaternion();
@@ -40,6 +43,7 @@ export async function createFigure(actor, { model, parts, tint = {}, scale = 1 }
     if (o.isBone) bones[o.name] = o;
     if (!o.isSkinnedMesh) return;
     o.frustumCulled = false; o.material = o.material.clone();
+    if (own) { o.layers.set(SHADE); o.castShadow = true; }
     painted.set(o.name, o.material);
   });
   scene.add(body.root);
@@ -64,7 +68,7 @@ export async function createFigure(actor, { model, parts, tint = {}, scale = 1 }
         one.posture = posture;
       }
       puppets.update(dt);
-      if (!arms || limp) return;
+      if (!arms || limp || own) return;
       arms.root.updateWorldMatrix(true, false);
       m.copy(arms.root.matrixWorld).invert();
       for (const [s, side] of SIDES) arms[side].shoulder.copy(one.parts['arm_' + s]).applyMatrix4(m);
@@ -74,7 +78,7 @@ export async function createFigure(actor, { model, parts, tint = {}, scale = 1 }
       const { parts: P, turns: Q } = one;
       if (arms) {
         arms.root.updateWorldMatrix(true, false);
-        if (limp) lie(dt);
+        if (limp && !own) lie(dt);
         for (const [s, side] of SIDES) {
           const arm = arms[side], r = reach[s], to = arms.root.matrixWorld;
           r.elbow.copy(arm.joints.elbow).applyMatrix4(to); r.wrist.copy(arm.joints.wrist).applyMatrix4(to);
@@ -103,7 +107,7 @@ export async function createFigure(actor, { model, parts, tint = {}, scale = 1 }
       one.reset({ x, z, yaw: person.yaw, scale });
       posture.arms = null;
     },
-    show(on) { body.root.visible = on; person.hand.visible = on; }
+    show(on) { body.root.visible = on; if (own) actor.picture.shade = on; else person.hand.visible = on; }
   };
   // Arms of one who fell hang on the joints of the puppet
   function lie(dt) {
@@ -119,5 +123,6 @@ export async function createFigure(actor, { model, parts, tint = {}, scale = 1 }
     }
   }
   for (const [name, color] of Object.entries(tint)) figure.paint(name, color);
+  if (own) figure.show(true);
   return figure;
 }
