@@ -46,7 +46,8 @@ export function createShots({ scene, root, nodes, round, mechanics, shooting, on
       if (e.name === 'bullet-exit') {
         hot = true;
         plan.fires.push({ t: e.t, muzzle: true, shot });
-        plan.flying.push({ kind: 'bullet', t: e.t, at: at(-mechanics.barrel.length * MM), turn: quaternion.clone(), speed: way([0, 0, -e.speed * MM]), spin: null, life: 0.02 });
+        const { count = 1, spread = 0 } = shooting.pellets ?? {}, off = () => spread * (random() + random() - 1) * 2.4;
+        for (let i = 0; i < count; i++) plan.flying.push({ kind: 'bullet', t: e.t, at: at(-mechanics.barrel.length * MM), turn: quaternion.clone(), speed: way([count > 1 ? off() : 0, count > 1 ? off() : 0, -1]).multiplyScalar(e.speed * MM), spin: null, life: 0.02 });
       }
       if (e.name === 'eject') {
         const k = 0.45 + 0.55 * Math.min(1, e.force * 1.1), spin = way(C.spin.map(x => x * k * vary(C.vary * 1.6))), speed = way(C.away.map(x => x * k * vary(C.vary)));
