@@ -35,7 +35,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   for (const name of gun.parts.keys()) if (/^mag_round_/.test(name)) put(name, nodes[name]);
   put('round_chamber'); put('round_feed');
   stage.hold(gun.root, shooting.pose);
-  const hands = arms && createHands(arms, worn.grips, name => nodes[name] ?? gun.root);
+  const hands = arms && createHands(arms, worn.grips, name => firearm.instead[name] ?? nodes[name] ?? gun.root);
   const skin = arms && worn.skins ? openSkin(worn.skins, one => arms.wear(one.model).then(on => { if (on) stage.wear(arms.root); }).catch(console.error)) : null;
   if (skin?.now.model) await arms.wear(skin.now.model).catch(console.error);
   if (hands) { stage.wear(arms.root); for (const side of ['right', 'left']) hands.hold(side, worn[side] ?? null, { time: 0 }); }
@@ -130,6 +130,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     // A magazine on its way to the weapon: { magazine: from weapon.magazine(), at: [x, y, z] metres from the place where it goes in }, null = none.
     // The hand that holds it goes with it. Once it is in the weapon `at` still moves it, so end at zero
     carried: null,
+    instead: {},   // { part: node }: hands hold this node by the grips of that part, for example another magazine that lies on the table
     // What bullets hit: object = a mesh, surface = name from marks.js and gunfire.js, through = share of the speed left behind it, onHit(hit)
     target: bullets.target,
     // What cases fall on, see bodies.js

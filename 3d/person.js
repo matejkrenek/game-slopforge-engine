@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { spring } from './spring.js';
 
-const { sin, cos, abs, min, max, exp, PI } = Math, ORIGIN = [0, 0, 0];
+const { sin, cos, abs, min, max, exp, PI } = Math, ORIGIN = [0, 0, 0], STILL = { x: 0, y: 0 };
 const mix = (a, b, k) => a + (b - a) * k, soft = k => k * k * (3 - 2 * k);
 const matrix = new THREE.Matrix4(), box = new THREE.Box3(), ray = new THREE.Ray(), hit = new THREE.Vector3(), way = new THREE.Vector3(), pivot = new THREE.Vector3(), kicked = new THREE.Quaternion(), angles = new THREE.Euler();
 
@@ -13,7 +13,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
   const walls = [], lagX = spring(190, 19), lagY = spring(190, 19), dip = spring(150, 13), camera = new THREE.PerspectiveCamera(fov, 1, 0.04, 200), heldCamera = new THREE.PerspectiveCamera(heldFov, 1, 0.01, 6);
   heldCamera.layers.set(1);
   const hand = new THREE.Group();   // moves with the eyes, the thing in the hand is in it
-  let item = null, pose = null, vx = 0, vz = 0, aim = 0, aimSeen = 0, tuck = 0, phase = 0, moving = 0, haste = 0, lean = 0, leanSpeed = 0, room = 1, time = 0, foot = 0, carry = 0, work = 0, side3 = 0, ahead = 0;
+  let item = null, pose = null, vx = 0, vz = 0, aim = 0, aimSeen = 0, tuck = 0, phase = 0, moving = 0, haste = 0, lean = 0, leanSpeed = 0, room = 1, time = 0, foot = 0, carry = 0, work = 0, bent = 0, focus = null, side3 = 0, ahead = 0;
   camera.rotation.order = 'YXZ';
 
   const person = {
@@ -25,6 +25,11 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
     get carry() { return carry; },      // 1 = lowered in front of the body in a hurry, see `run` of hold(). Do not shoot before it is near 0
     working: false,                     // true = both hands do something with the thing: it is raised in front of the eyes, see `work` of hold(), and there is no aiming
     get work() { return work; },        // how far it is raised, 0 to 1
+    // Bends over some work, such as a table: { eye: [x, y, z] in the world, yaw, pitch, fov, look(dx, dy) }, null = stands up again. Meanwhile the person does not walk, `look` gets the mouse,
+    // and things in the hand have the same angle of view as the world, so hands can really touch what lies in it
+    focus: null,
+    get bent() { return bent; },        // how far it is, 0 to 1
+    lay: null,                          // the thing in the hand is on its way to a place in the world: { at: Vector3, turn: Quaternion, k: 0 in the hand, 1 lies there }
     get gait() { return { phase, moving, vx, vz }; },   // steps: a foot touches the ground whenever phase / PI is whole, moving 0 to 1, speed in the world
     onStep: null,                       // (foot 0 or 1, speed) a foot touches the ground
     get aim() { return aimSeen; },      // 0 at the hip, 1 looking over the sights
@@ -34,6 +39,8 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
     get tuck() { return tuck; },        // 1 = a wall is right in front, the hand is pulled back
     // Turns the head by pixels of the mouse. While aiming it is slower by as much as the view is closer
     look(dx, dy) {
+      if (person.focus) { person.focus.look?.(dx, dy); return; }
+      if (bent > 0.5) return;
       const k = turning();
       person.yaw -= dx * k;
       person.pitch = max(-1.45, min(1.45, person.pitch - dy * k));
@@ -70,6 +77,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
     get larger() { return Math.tan(camera.fov * PI / 360) / Math.tan(heldCamera.fov * PI / 360); },
     // move = { x, y } from the controls, y down is back. run = in a hurry, aiming is stronger
     update(dt, move = { x: 0, y: 0 }, aiming = false, run = false) {
+      if (person.focus) { move = STILL; aiming = run = false; person.leaning = 0; }
       for (let left = min(dt, 0.25); left > 1e-6; left -= 1 / 120) step(min(left, 1 / 120), move, aiming, run && !aiming && !!(move.x || move.y));
       place();
     },
@@ -119,6 +127,8 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
     aim = max(0, min(1, aim + (aiming && item && near < 0.3 && !person.working ? dt : -dt) / 0.24));
     aimSeen = soft(aim);
     work = max(0, min(1, work + (person.working && item ? dt : -dt) / 0.34));
+    if (person.focus) focus = person.focus;
+    bent = max(0, min(1, bent + (person.focus ? dt : -dt) / 0.55));
     lagX.step(dt); lagY.step(dt);
   }
   // The middle of the head without steps and breath, `far` = how much it leans
@@ -152,10 +162,17 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
     headAt(camera.position).add(way.set(side * 0.009 * walk * cos(person.yaw), breath * 0.0015 - (1 - up) * 0.022 * walk, -side * 0.009 * walk * sin(person.yaw)));
     const kick = person.kick, head = kick?.head ?? ORIGIN;
     camera.rotation.set(person.pitch + breath * 0.0008 + head[0], person.yaw + head[1], side * 0.0022 * walk - lean * tilt[2] + head[2]);
+    const b = focus ? soft(bent) : 0;
+    if (b) {
+      camera.position.lerp(way.set(...focus.eye).add(hit.set(0, breath * 0.0012, 0)), b);
+      const off = (focus.yaw ?? 0) - person.yaw;
+      camera.rotation.set(mix(camera.rotation.x, focus.pitch ?? 0, b), camera.rotation.y + (off - Math.round(off / (2 * PI)) * 2 * PI) * b, camera.rotation.z * (1 - b));
+    }
     const seen = f => Math.atan(Math.tan(f * PI / 360) / mix(1, person.zoom, aimSeen)) * 360 / PI;
     camera.fov = seen(person.fov);
     // With the same angle for both while aiming, a thing seen over the sights lies exactly where they point
     heldCamera.fov = mix(person.heldFov, camera.fov, aimSeen);
+    if (b) { camera.fov = mix(camera.fov, focus.fov ?? person.heldFov, b); heldCamera.fov = mix(heldCamera.fov, focus.fov ?? person.heldFov, b); }
     for (const c of [camera, heldCamera]) c.updateProjectionMatrix();
     camera.updateMatrixWorld();
     heldCamera.position.copy(camera.position);
@@ -179,11 +196,18 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
       mix(hip[0] + sight[0], 0, aimSeen) - way.x + by('at', 0) + lx * 0.12 * free + wave * 0.0085 * swing - side3 * 0.006 * free - t * 0.03,
       mix(hip[1] + sight[1], 0, aimSeen) - way.y + by('at', 1) - ly * 0.1 * free + breath * 0.0022 * free + drop * 0.55 + eight * 0.0028 * swing - t * 0.05,
       mix(hip[2] + sight[2], -relief, aimSeen) - way.z + by('at', 2) + ahead * 0.008 * free - eight * 0.004 * swing + t * 0.14);
-    if (!kick) return;
-    kicked.setFromEuler(angles.set(...kick.turn, 'YXZ'));
-    pivot.set(...pose.wrist).applyQuaternion(item.quaternion).add(item.position);
-    item.position.sub(pivot).applyQuaternion(kicked).add(pivot).add(way.set(...kick.push));
-    item.quaternion.premultiply(kicked);
+    if (kick) {
+      kicked.setFromEuler(angles.set(...kick.turn, 'YXZ'));
+      pivot.set(...pose.wrist).applyQuaternion(item.quaternion).add(item.position);
+      item.position.sub(pivot).applyQuaternion(kicked).add(pivot).add(way.set(...kick.push));
+      item.quaternion.premultiply(kicked);
+    }
+    if (person.lay?.k > 0) {
+      const { at, turn, k } = person.lay, s = soft(k);
+      kicked.copy(hand.quaternion).invert();
+      item.position.lerp(way.copy(at).sub(hand.position).applyQuaternion(kicked), s);
+      item.quaternion.slerp(kicked.multiply(turn), s);
+    }
   }
   return person;
 }
