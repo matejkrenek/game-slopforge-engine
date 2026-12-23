@@ -13,16 +13,6 @@ export function aimed(from, sight, { speed, zero = 10, drag = 0 }) {
   return at.sub(from).normalize();
 }
 
-// Where the pellets of one shot go: count pairs [right, up], radians from the way of the barrel, all within `spread`. Never two on one side and none on the other:
-// one goes near the middle, the others around it, each in its own ring and its own part of the circle, only not quite evenly
-export function scatter(count, spread, random = Math.random) {
-  const first = random() * Math.PI * 2;
-  return Array.from({ length: count }, (_, i) => {
-    const r = spread * Math.sqrt((i + random()) / count), a = first + i * 2.4 + (random() - 0.5) * 0.7;
-    return [Math.cos(a) * r, Math.sin(a) * r];
-  });
-}
-
 // drag = share of the speed lost per metre, look = object shown in place of a bullet when the time is slow enough to see it
 export function createBallistics({ drag = 0.0029, reach = 200, onHit = () => {}, look = null, parent = null, random = Math.random } = {}) {
   const targets = [], live = [], info = new Map(), spare = [];

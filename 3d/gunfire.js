@@ -80,7 +80,7 @@ export function createGunfire(scene, { brightness = 26, color = '#ffb066', floor
       }
     },
     // A pellet that glows for a moment on its way, much slower than it really flies: without it nobody sees that a shot goes apart
-    streak(at, way) { emit({ at: at.clone().addScaledVector(way, 0.3), speed: way.clone().multiplyScalar(rnd(75, 110)), life: rnd(0.05, 0.08), size: [0.006, 0.003], color: [7, 4.6, 2.2], shape: 'spark', stretch: 0.009, fade: 1 }); },
+    streak(at, way) { emit({ at: at.clone().addScaledVector(way, 0.3), speed: way.clone().multiplyScalar(rnd(75, 110)), life: rnd(0.07, 0.11), size: [0.006, 0.034], color: [9, 6, 2.8], shape: 'spark', stretch: 0.009, fade: 1 }); },
     // hit = what createBallistics gives to onHit
     hit({ point, normal, way, surface, speed, late = 0 }) {
       const h = HITS[surface] ?? HITS.concrete, power = Math.min(1.3, speed / 330), [dust, color] = h.dust, [bits, shade, size] = h.bits, off = point.clone().addScaledVector(normal, 0.004);

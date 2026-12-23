@@ -8,7 +8,7 @@
 // round = the loaded model of a cartridge, onLand(force) = a case fell on the floor while playing
 import * as THREE from 'three';
 import { faceOf } from '../weapon/pose.js';
-import { scatter } from './ballistics.js';
+import { scatter } from './scatter.js';
 import { createGunfire } from './gunfire.js';
 import { createRecoil } from './recoil.js';
 
