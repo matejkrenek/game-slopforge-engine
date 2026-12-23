@@ -7,6 +7,14 @@ const K = (cam, target, fov = 40) => ({ cam, target, fov });
 extend({
   views: [{ id: 'bugs', name: '2D demo', icon: 'pad', root: 'bugs', load: () => import('./bugs.js').then(m => m.createBugsView) }],
   sprites: bugs,
+  talkActions: { shop: 'Open the shop' },
+  dialogues: [{ id: 'sheep', name: 'Sheep', kids: [
+    { id: 'sheep-idle', name: 'Alone', note: 'Now and then, when nobody is near', lines: ['Baa.', 'Nice grass today.'] },
+    { id: 'sheep-talk', name: 'Conversation', lines: ['Oh, a visitor.', 'Hello there.'], asks: [
+      { id: 'sheep-from', ask: 'Where are you from?', lines: ['From the meadow behind the hill.'], asks: [{ id: 'sheep-hill', ask: 'What is behind the hill?', lines: ['I told you. The meadow.'] }] },
+      { id: 'sheep-shop', ask: 'What do you sell?', lines: ['Wool. Only wool.'], do: 'shop' }
+    ] }
+  ] }],
   project: { hero: 'sheep', extras: ['crate-rare', 'knot'] },
   worlds: [{ id: 'demo', name: 'Demo world', seed: '1204', rules: { terrain: { size: 56 }, biomes: { mix: { meadow: 60, forest: 35, cliffs: 12 } } } }],
   screens: () => [{
