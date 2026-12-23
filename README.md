@@ -23,7 +23,7 @@ Raise `version` in `package.json` on every change of the public interface and sa
 
 An artifact holds at most 512 files. A game that has more lists them with `node engine/tools/pack.mjs .`, which joins the engine into one script and one stylesheet (it needs npm for esbuild). When a game changes to it, the old files under `engine/` have to be removed from the artifact.
 
-`node tools/site.mjs <project> <new folder>` makes the same page for players, for a server of plain files such as GitHub Pages: the developer mode is off there and saved games stay in the browser. It names all modules of the page in its head, so that a browser loads them together. There is no database, so edits made in the editors have to come with the project: `extend({ edits: { tables: [documents] } })`, by the collections of Saved edits. Where there is a database, they are not used.
+`node tools/site.mjs <project> <new folder>` makes the same page for players, for a server of plain files such as GitHub Pages: the developer mode is off there and saved games stay in the browser. It names all modules of the page in its head, so that a browser loads them together, and lays libraries from the CDN next to it (needs npm). There is no database, so edits made in the editors have to come with the project: `extend({ edits: { tables: [documents] } })`, by the collections of Saved edits. Where there is a database, they are not used.
 
 `node tools/itch.mjs <project> <new file.zip>` packs that page for itch.io (kind of project HTML): libraries from the CDN are inside, the developer mode is off for good and saved games are kept under `name` of the project's `package.json`, which must not change after a release. It checks the limits of itch.io.
 

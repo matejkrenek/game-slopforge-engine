@@ -1,8 +1,9 @@
 // Puts the page for players into a folder, for a server of plain files such as GitHub Pages: node tools/site.mjs <folder of the project> <new folder>
-// It is the same page with the developer mode off (lib/dev.js). It also names all modules it needs, so that a browser asks for them together: otherwise it finds out about each only after it has read the one before
+// It is the same page with the developer mode off (lib/dev.js). It also names all modules it needs, so that a browser asks for them together: otherwise it finds out about each only after it has read the one before. Libraries from a CDN are laid next to it (needs npm), so that the game starts whenever its own server answers
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { pageFiles } from './list.mjs';
+import { libraries } from './offline.mjs';
 
 const [from, to] = process.argv.slice(2).map(p => resolve(p));
 if (!from || !to) throw new Error('Usage: node tools/site.mjs <folder of the project> <new folder>');
@@ -17,6 +18,7 @@ for (const f of files) {
 }
 const modules = modulesOf(page);
 writeFileSync(join(to, 'index.html'), page.replace('<html', '<html data-dev="off"').replace('</head>', () => modules.map(m => `<link rel="modulepreload" href="${m}"${m.includes('://') ? ' crossorigin' : ''}>\n`).join('') + '</head>'));
+libraries(to);
 console.log(`${files.length} files in ${to}, ${modules.length} modules ahead`);
 
 // Every module that begins to load with the page: from what index.html imports through all `import` and `export ... from` at the top of files. Those that are loaded later by import() are left out, except for the view of the players
