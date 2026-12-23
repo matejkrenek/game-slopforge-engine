@@ -103,9 +103,10 @@ export { createGlass, createMark, fitOptic } from './3d/optics.js';
 export { PARTICLE_SHAPES, createParticles3d } from './3d/particles.js';
 export { glide, spring } from './3d/spring.js';
 export { createIdle } from './3d/idle.js';
+export { createPlace } from './3d/places.js';
 export { lightFromScene } from './3d/surroundings.js';
 export { loadModel } from './3d/models.js';
-export { makeSurface, rough, tiled } from './3d/surfaces.js';
+export { breath, gradually, makeSurface, pace, rough, tiled } from './3d/surfaces.js';
 export { box, turned } from './3d/shapes.js';
 // Multiplayer straight between browsers (net/)
 export { RoomError, createRoom, invitation, inviteLink, joinRoom } from './net/room.js';

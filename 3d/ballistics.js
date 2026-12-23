@@ -20,6 +20,7 @@ export function createBallistics({ drag = 0.0029, reach = 200, onHit = () => {},
     live,
     // through = share of the speed left behind it, 0 = it stops the bullet
     target(object, surface, { through = 0, onHit: own = null } = {}) { targets.push(object); info.set(object, { surface, through, onHit: own }); return object; },
+    forget(objects) { const gone = new Set(objects); for (const o of gone) info.delete(o); targets.splice(0, Infinity, ...targets.filter(o => !gone.has(o))); },   // they are no targets any more
     set look(o) { look = o; },
     // The first thing on the way from one place to another, null = nothing
     between(from, to) { step.subVectors(to, from); const long = step.length(); return long > 1e-6 ? first(from, step, long) : null; },
