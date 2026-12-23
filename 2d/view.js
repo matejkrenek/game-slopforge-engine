@@ -6,6 +6,7 @@ import { createCamera } from './camera.js';
 import { createGraphics } from './graphics.js';
 import { KINDS, MARKS, middleOf } from './modular.js';
 import { PART, SHAPES, allEffects, createParticles, defaultEffect, effectOf } from './particles.js';
+import { mainOf, recolor } from './recolor.js';
 import { CODE, allSprites, defaultSprite, drawFrame, frameCount, picture, spriteOf } from './sprites.js';
 
 const HTML = `
@@ -14,7 +15,7 @@ const HTML = `
   <div class="ik-board" id="p-board"><canvas aria-label="Drawing board"></canvas></div><div class="ik-colors" id="p-colors"></div>
   <div id="p-stage"></div><div id="p-strip"></div></main>
 <aside class="side" aria-label="Properties"><div class="head"><input id="p-name" type="text" maxlength="40" aria-label="Name"></div><canvas id="p-show" width="260" height="130"></canvas><div id="p-props"></div><div id="p-foot" class="foot"></div></aside>`;
-const TOOLS = [['pen', 'Pencil', 'B'], ['rub', 'Eraser', 'E'], ['fill', 'Fill', 'G'], ['pick', 'Eyedropper', 'I'], ['move', 'Move', 'M']], SPOT = ['spot', 'Points', 'P'], MAX = 128, EMPTY = '.';
+const TOOLS = [['pen', 'Pencil', 'B'], ['rub', 'Eraser', 'E'], ['fill', 'Fill', 'G'], ['pick', 'Eyedropper', 'I'], ['move', 'Move', 'M']], SPOT = ['spot', 'Points', 'P'], MAIN = ['#3fdc78', '#35c9d6', '#3f7ddc', '#8a5cf0', '#e05aa8', '#e04848', '#f08a35', '#f0cc3f'], MAX = 128, EMPTY = '.';
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const button = (text, click, props) => { const b = el('button', { type: 'button', textContent: text, ...props }); b.addEventListener('click', click); return b; };
 const newId = k => k + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
@@ -26,7 +27,7 @@ function toEdit(s) {
   for (let step = 1; ; step *= 2) {   // too many colours: similar ones are joined
     const colors = [], known = new Map(), near = v => Math.min(255, Math.round(v / step) * step).toString(16).padStart(2, '0');
     const frames = data.map(d => { let t = ''; for (let i = 0; i < d.length; i += 4) { if (d[i + 3] < 100) { t += EMPTY; continue; } const c = '#' + near(d[i]) + near(d[i + 1]) + near(d[i + 2]); if (!known.has(c)) { known.set(c, colors.length); colors.push(c); } t += CODE[known.get(c)] ?? '?'; } return t; });
-    if (colors.length <= 48) { const { turns, outline, points, once, icon, soft, folder, part, joint, sockets, marks } = s; return JSON.parse(JSON.stringify({ kind: 'sprite', id: s.id, name: s.name ?? s.id, w, h, fps: s.fps ?? 8, frames, colors, turns, outline, points, once, icon, soft, folder, part, joint, sockets, marks })); }
+    if (colors.length <= 48) { const { turns, outline, points, once, icon, soft, folder, main, drawn, part, joint, sockets, marks } = s; return JSON.parse(JSON.stringify({ kind: 'sprite', id: s.id, name: s.name ?? s.id, w, h, fps: s.fps ?? 8, frames, colors, turns, outline, points, once, icon, soft, folder, main, drawn, part, joint, sockets, marks })); }
   }
 }
 
@@ -204,6 +205,21 @@ export function createSpritesView(root, onHash) {
     if (cur.part) for (const key of places()) { const at = placeOf(key); at[0] = Math.max(0, Math.min(w - 1, at[0] + dx)); at[1] = Math.max(0, Math.min(h - 1, at[1] + dy)); }
     cur.w = w; cur.h = h;
   }
+  // The whole drawing follows its main colour
+  function mainColor() {
+    const text = cur.frames.join(''), weights = cur.colors.map((_, i) => text.split(CODE[i]).length), main = mainOf(cur.colors, weights, cur.main);
+    if (!main) return [];
+    const set = to => { if (to !== main) change(() => {
+      const i = cur.colors.indexOf(color), was = cur.drawn, same = was && String(recolor(was.colors, was.main, main).colors) === String(cur.colors);   // always from the colours it was drawn in, so that trying them out loses nothing
+      if (!same) cur.drawn = { colors: [...cur.colors], main };
+      Object.assign(cur, to === cur.drawn.main ? structuredClone(cur.drawn) : recolor(cur.drawn.colors, cur.drawn.main, to));
+      if (i >= 0) color = cur.colors[i];
+    }); };
+    const own = el('input', { type: 'color', value: main, title: 'Any colour' });
+    own.setAttribute('aria-label', 'Main colour');
+    own.addEventListener('change', () => set(own.value));
+    return [el('h2', { textContent: 'Main colour' }), el('div', { className: 'presets p-hues' }, own, ...MAIN.map(c => { const b = button('', () => set(c), { title: c }); b.style.background = c; b.setAttribute('aria-label', 'Main colour ' + c); b.setAttribute('aria-pressed', c === main); return b; }))];
+  }
   const state = () => { const s = $('foot').querySelector('span'); if (!s) return; s.textContent = artStatus(); s.previousSibling.disabled = !!base(cur.id) && !timer && source(cur.id) === base(cur.id); };
   function panel() {
     $('name').disabled = !cur;
@@ -216,7 +232,7 @@ export function createSpritesView(root, onHash) {
       $('props').replaceChildren(size('Width', 'w'), size('Height', 'h'),
         ...(cur.part ? [] : [select('Turning', [[0, 'By the graphics card'], [8, '8 pictures'], [16, '16 pictures'], [24, '24 pictures'], [32, '32 pictures'], [64, '64 pictures']], cur.turns ?? 0, v => { cur.turns = +v; })]),
         select('Outline', [['', 'None'], ['1', 'Dark']], cur.outline ? '1' : '', v => { cur.outline = v ? (cur.outline || true) : false; }),
-        ...(cur.frames.length > 1 ? [slider('Frames per second', cur.fps, 1, 30, 1, v => { cur.fps = v; }), select('Animation', [['', 'Repeats'], ['1', 'Stops at the end']], cur.once ? '1' : '', v => { cur.once = !!v; })] : []), ...(Object.keys(KINDS).length ? asPart() : []));
+        ...(cur.frames.length > 1 ? [slider('Frames per second', cur.fps, 1, 30, 1, v => { cur.fps = v; }), select('Animation', [['', 'Repeats'], ['1', 'Stops at the end']], cur.once ? '1' : '', v => { cur.once = !!v; })] : []), ...mainColor(), ...(Object.keys(KINDS).length ? asPart() : []));
       return;
     }
     const p = { ...PART, ...cur.parts[part] }, set = (k, v) => { cur.parts[part] = { ...cur.parts[part], [k]: v }; }, pair = (name, k, max, step) => ['from', 'to'].map((w, i) => slider(`${name} ${k === 'size' || k === 'alpha' ? ['at start', 'at end'][i] : w}`, p[k][i], 0, max, step, v => { const a = [...({ ...PART, ...cur.parts[part] })[k]]; a[i] = v; set(k, a); }));
