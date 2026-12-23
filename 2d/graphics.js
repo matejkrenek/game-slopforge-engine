@@ -50,6 +50,28 @@ void main() {
   for (int i = -4; i <= 4; i++) { vec3 c = texture(image, uv + way * float(i)).rgb; float l = max(c.r, max(c.g, c.b)); s += c * (cut > 0.0 ? smoothstep(cut, 1.0, l) : 1.0) * w[abs(i)]; }
   result = vec4(s, 1.0);
 }`;
+// The world as a ball: distances from the middle are measured along its surface. What is squeezed at its edge is an average of a few places
+const GLOBE = `#version 300 es
+precision highp float; out vec4 result; uniform sampler2D image; uniform vec2 view, big, drift; uniform float r, px, snap, air; uniform vec3 rim, sky;
+float bayer(ivec2 p) { int x = p.x & 3, y = p.y & 3, v = x ^ y; return float(((v & 1) << 3) | ((y & 1) << 2) | (v & 2) | ((y & 2) >> 1)) / 16.0; }
+float flat_(float v) { return snap > 0.5 ? floor(v * 9.0 + bayer(ivec2(gl_FragCoord.xy))) / 9.0 : v; }
+float chance(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+vec3 at(vec2 p) { vec2 q = big * 0.5 + p; return snap > 0.5 ? texelFetch(image, ivec2(clamp(floor(q), vec2(0.0), big - 1.0)), 0).rgb : texture(image, q / vec2(textureSize(image, 0))).rgb; }
+void main() {
+  vec2 p = gl_FragCoord.xy - view * 0.5; float d = length(p), t = d / r;
+  if (t >= 1.0) {
+    vec2 s = floor(p / px + drift); float star = chance(s);
+    vec3 c = sky + (star > 0.9965 ? vec3(0.35 + 0.5 * fract(star * 7919.0)) : vec3(0.0));
+    result = vec4(mix(c, rim, flat_(air * 0.75 * exp((1.0 - t) * 22.0))), 1.0);
+    return;
+  }
+  float along = t < 0.02 ? 1.0 : asin(t) / t, more = min(12.0, 1.0 / sqrt(1.0 - t * t)) - 1.0;
+  vec2 way = d > 0.0 ? p / d : vec2(0.0);
+  vec3 c = vec3(0.0);
+  for (int i = 0; i < 4; i++) c += at(p * along + way * more * (float(i) - 1.5) * 0.25);
+  c *= 0.25 * (1.0 - 0.6 * flat_(pow(t, 5.0)));
+  result = vec4(mix(c, rim, flat_(air * 0.65 * pow(t, 14.0))), 1.0);
+}`;
 const LAST = `#version 300 es
 precision highp float; in vec2 uv; out vec4 result; uniform sampler2D image, blur; uniform float bloom; uniform vec4 fade;
 void main() { vec3 c = texture(image, uv).rgb; c += texture(blur, uv).rgb * bloom * (1.0 - c); result = vec4(mix(c, fade.rgb, fade.a), 1.0); }`;
@@ -71,7 +93,7 @@ export function createGraphics(canvas, camera, { look = 'pixel', background = '#
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, powerPreference: 'high-performance' });
   if (!gl) throw new Error('WebGL2 is not available');
   const pixel = look === 'pixel', max = Math.min(8192, gl.getParameter(gl.MAX_TEXTURE_SIZE)), SIDE = 2048;
-  let programs, quad, buffer, room = 0, atlas, targets = [], W = 1, H = 1, density = 1;
+  let programs, quad, buffer, room = 0, atlas, targets = [], big = null, W = 1, H = 1, density = 1;
 
   // --- Atlas: every picture is drawn once, on its first use, and stays in one texture
   let shelves = [], bottom = 0, deep = SIDE, entries = new Map(), glyphs = new Map(), placed = [], free = [], full = false;   // free: places of pictures that have changed since, for others of the same size
@@ -133,7 +155,7 @@ export function createGraphics(canvas, camera, { look = 'pixel', background = '#
     return { p, at };
   }
   function setup() {
-    programs = { main: program(VERT, FRAG), blur: program(FULL, BLUR), last: program(FULL, LAST) };
+    programs = { main: program(VERT, FRAG), blur: program(FULL, BLUR), last: program(FULL, LAST), globe: program(FULL, GLOBE) };
     quad = gl.createVertexArray();
     buffer = gl.createBuffer();
     room = 0;
@@ -145,12 +167,13 @@ export function createGraphics(canvas, camera, { look = 'pixel', background = '#
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     atlas = null;
     upload();
-    targets = [];
+    targets = []; big = null;
     if (W > 1) makeTargets();
   }
   const target = (w, h) => { const t = texture(w, h, true), f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); return { t, f, w, h }; };
   function makeTargets() {
-    for (const t of targets) { gl.deleteTexture(t.t); gl.deleteFramebuffer(t.f); }
+    for (const t of big ? [...targets, big] : targets) { gl.deleteTexture(t.t); gl.deleteFramebuffer(t.f); }
+    big = null;   // made when a globe is first drawn
     const small = pixel ? 2 : 4, w = Math.max(1, canvas.width / small | 0), h = Math.max(1, canvas.height / small | 0);
     targets = [target(canvas.width, canvas.height), target(w, h), target(w, h)];
   }
@@ -233,9 +256,12 @@ export function createGraphics(canvas, camera, { look = 'pixel', background = '#
     begin() { if (full) { wipe(); } for (const l of order) l.n = 0; now = order[0]; if (!now) g.layer('main'); },
     end() {
       const soft = g.bloom > 0, { at, p } = programs.main;
-      const plain = !soft && !(g.fade[1] > 0);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, plain ? null : targets[0].f);
-      gl.viewport(0, 0, canvas.width, canvas.height);
+      const plain = !soft && !(g.fade[1] > 0), ball = camera.globe, px = canvas.width / W, first = plain ? null : targets[0];
+      // A ball shows more than fits in the picture, so it is drawn into a larger one first. Even differences keep whole pixels in their places
+      const wider = v => ball ? v + 2 * Math.ceil(v * (camera.wide - 1) / 2) + 2 : v, VW = wider(W), VH = wider(H), bw = Math.round(VW * px), bh = Math.round(VH * px);
+      if (ball) big ??= target(Math.ceil(canvas.width * Math.PI / 2 + 6 * px), Math.ceil(canvas.height * Math.PI / 2 + 6 * px));
+      gl.bindFramebuffer(gl.FRAMEBUFFER, ball ? big.f : first?.f ?? null);
+      gl.viewport(0, 0, bw, bh);
       const [r, gr, b] = [1, 3, 5].map(i => parseInt(g.background.slice(i, i + 2), 16) / 255);
       gl.clearColor(r, gr, b, 1);
       gl.clear(gl.COLOR_BUFFER_BIT);
@@ -243,10 +269,10 @@ export function createGraphics(canvas, camera, { look = 'pixel', background = '#
       gl.bindVertexArray(quad);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, atlas);
-      gl.uniform2f(at.view, W, H);
+      gl.uniform2f(at.view, VW, VH);
       gl.uniform2f(at.texSize, SIDE, deep);
       gl.uniform1f(at.snap, pixel ? 1 : 0);
-      gl.uniform1f(at.px, canvas.width / W);
+      gl.uniform1f(at.px, px);
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
       g.count = 0;
       for (const l of order) {
@@ -261,10 +287,17 @@ export function createGraphics(canvas, camera, { look = 'pixel', background = '#
         gl.bufferSubData(gl.ARRAY_BUFFER, 0, l.f, 0, l.n * WORDS);
         gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, l.n);
       }
-      if (plain) return;
+      if (plain && !ball) return;
       gl.disable(gl.BLEND);
       const pass = (prog, to, image, set) => { gl.bindFramebuffer(gl.FRAMEBUFFER, to?.f ?? null); gl.viewport(0, 0, to?.w ?? canvas.width, to?.h ?? canvas.height); gl.useProgram(prog.p); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, image.t); gl.uniform1i(prog.at.image, 0); set(prog.at); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); };
       gl.bindVertexArray(null);
+      const rgb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255);
+      if (ball) pass(programs.globe, first, big, u => {
+        gl.uniform2f(u.view, canvas.width, canvas.height); gl.uniform2f(u.big, bw, bh); gl.uniform2f(u.drift, Math.round(camera.x * 0.06), Math.round(-camera.y * 0.06));
+        gl.uniform1f(u.r, ball.r * px); gl.uniform1f(u.px, px); gl.uniform1f(u.snap, pixel ? 1 : 0); gl.uniform1f(u.air, ball.rim ? 1 : 0);
+        gl.uniform3f(u.rim, ...rgb(ball.rim ?? '#000000')); gl.uniform3f(u.sky, ...rgb(ball.sky ?? g.background));
+      });
+      if (plain) { gl.enable(gl.BLEND); return; }
       const [scene, one, two] = targets;
       if (soft) {
         pass(programs.blur, one, scene, u => { gl.uniform2f(u.way, 1 / one.w, 0); gl.uniform1f(u.cut, 0.45); });
@@ -272,8 +305,7 @@ export function createGraphics(canvas, camera, { look = 'pixel', background = '#
       }
       pass(programs.last, null, scene, u => {
         gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, two.t); gl.uniform1i(u.blur, 1); gl.activeTexture(gl.TEXTURE0);
-        const c = [1, 3, 5].map(i => parseInt(g.fade[0].slice(i, i + 2), 16) / 255);
-        gl.uniform1f(u.bloom, soft ? g.bloom : 0); gl.uniform4f(u.fade, ...c, g.fade[1]);
+        gl.uniform1f(u.bloom, soft ? g.bloom : 0); gl.uniform4f(u.fade, ...rgb(g.fade[0]), g.fade[1]);
       });
       gl.enable(gl.BLEND);
     },

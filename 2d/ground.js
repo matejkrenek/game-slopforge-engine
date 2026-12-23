@@ -25,11 +25,11 @@ export function ringNoise(size, cells, ...seed) {
 
 let made = 0;
 // keep = how many squares are remembered, more than are ever seen at once
-export function createGround({ keep = 72 } = {}) {
+export function createGround({ keep = 96 } = {}) {
   const own = `ground-${++made}-`, slots = [], ready = new Map();   // ready: 'cx,cy' of the map = its slot
   let map = null, n = 1, job = null, clock = 0;
   const seen = (camera, more, fn) => {
-    const hw = camera.w / camera.zoom / 2 + more, hh = camera.h / camera.zoom / 2 + more;
+    const { wide = 1 } = camera, hw = camera.w * wide / camera.zoom / 2 + more, hh = camera.h * wide / camera.zoom / 2 + more;
     for (let cy = Math.floor((camera.y - hh) / SIDE); cy * SIDE < camera.y + hh; cy++) for (let cx = Math.floor((camera.x - hw) / SIDE); cx * SIDE < camera.x + hw; cx++) fn(cx, cy, wrap(cx, n) + ',' + wrap(cy, n));
   };
   // The next square to paint, the nearest one to the middle of the picture
