@@ -1,11 +1,13 @@
 // The engine without a game: editors with demo content. Also the smallest example of building a game on it
 import { start, extend, createElement, VERSION } from '../engine.js';
 import { bugs, screens2d } from './bugs.js';
+import { screens3d } from './room.js';
 
 const E = (type, name, a, x, y, w, h, more) => createElement(type, { name, a, x, y, w, h, ...more });
 const K = (cam, target, fov = 40) => ({ cam, target, fov });
 extend({
-  views: [{ id: 'bugs', name: '2D demo', icon: 'pad', root: 'bugs', load: () => import('./bugs.js').then(m => m.createBugsView) }],
+  views: [{ id: 'bugs', name: '2D demo', icon: 'pad', root: 'bugs', load: () => import('./bugs.js').then(m => m.createBugsView) },
+    { id: 'room', name: '3D demo', icon: 'pad', root: 'room', load: () => import('./room.js').then(m => m.createRoomView) }],
   sprites: bugs,
   talkActions: { shop: 'Open the shop' },
   dialogues: [{ id: 'sheep', name: 'Sheep', kids: [
@@ -27,7 +29,7 @@ extend({
       E('slot', 'Roll', 'cb', -17, -14, 30, 30, { icon: 'icon:roll', cd: 'cd2', key: '2' }),
       E('slot', 'Spell', 'cb', 17, -14, 30, 30, { icon: 'icon:fire', cd: 'cd3', key: '3' })
     ].map((e, i) => ({ id: 'demo-' + i, ...e }))
-  }, ...screens2d()],
+  }, ...screens2d(), ...screens3d()],
   cutscenes: [{
     id: 'demo', kind: 'cutscene', name: 'Sheep and crate', place: 'world:demo',
     actors: [

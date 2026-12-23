@@ -1,0 +1,298 @@
+// Everything a realistic game in first person needs, put together: picture, loop, player, controls, sounds, music and the game UI above it.
+// const stage = createStage3d(element, { async build(stage) { stage.scene.add(...) }, update(dt, stage) {} }); stage.start('hud')
+// The counterpart of 2d/stage.js: the same loop, controls, screens and sounds, only the world is seen by a person
+import * as THREE from 'three';
+import { SITUATIONS, createMusic } from '../sound/music.js';
+import { createEffects } from '../sound/effects.js';
+import { openStore } from '../lib/store.js';
+import { createUiSounds } from '../ui/sounds.js';
+import { createUI, HEIGHT } from '../ui/runtime.js';
+import { COMMANDS, sampleData } from '../ui/data.js';
+import { ELEMENTS } from '../ui/elements.js';
+import { SCREENS, VERSION } from '../ui/screens.js';
+import { SKIN, SKINS, loadFonts } from '../ui/pixels.js';
+import { PROJECT } from '../project.js';
+import { createLoop } from '../2d/loop.js';
+import { createInput } from '../2d/input.js';
+import { HELD, createPicture } from './picture.js';
+import { createPerson } from './person.js';
+import { createWatch, QUALITY } from './quality.js';
+import { lightFromScene } from './surroundings.js';
+
+const isScreen = d => d?.id === 'theme' ? !!SKINS[d.skin] : typeof d?.name === 'string' && Array.isArray(d.els) && d.els.every(e => ELEMENTS[e?.type] && /^[lcr][tcb]$/.test(e.a) && [e.x, e.y, e.w, e.h].every(Number.isFinite));
+const KEY = 'quality3d', LOCK_REST = 1300;   // a browser refuses to take the mouse again right after Esc
+
+// options:
+//   build(stage)   async, once before the first start: fills stage.scene, may load models
+//   light          [x, y, z] the place from which the light of the surroundings is taken (the eyes at the start)
+//   look           values of the picture, see picture.js
+//   person         values of the player, see person.js
+//   quality        'auto' (from the highest down until it is smooth), 'high', 'medium' or 'low'. What the player chose by setQuality wins
+//   actions        controls, see 2d/input.js. `aim` is the right button of the mouse
+//   live           ids of screens during which the game runs and the mouse belongs to it (['hud'])
+//   away           id of the screen shown when the player lets the mouse go by Esc. A click on it outside its buttons goes back
+//   data, models, render, hearing, rate   as in createStage2d. Places of sounds are metres
+//   update(dt, stage)  fixed step, frame(dt, stage)  once per picture before it is drawn, paint(ctx, w, h, stage)
+//   onUse(el, kind, id, stage), onScreen(id, stage)   as in createStage2d
+export function createStage3d(host, options = {}) {
+  const { live = ['hud'], away = '', models = [], data = sampleData(models) } = options;
+  const canvas = document.createElement('canvas'), paper = document.createElement('canvas'), ctx = paper.getContext('2d');
+  for (const c of [canvas, paper]) Object.assign(c.style, { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', touchAction: 'none', outline: 'none' });
+  if (PROJECT.ui !== 'smooth') paper.style.imageRendering = 'pixelated';
+  paper.tabIndex = 0;
+  paper.setAttribute('aria-label', 'Game');
+  if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+  host.style.overflow = 'hidden';
+  host.prepend(canvas, paper);
+
+  let chosen = options.quality ?? 'auto';
+  try { const kept = localStorage.getItem(KEY); if (kept === 'auto' || QUALITY[kept]) chosen = kept; } catch {}
+  const scene = new THREE.Scene(), person = createPerson(options.person), picture = createPicture(canvas, { ...options.look, quality: chosen === 'auto' ? 'high' : chosen });
+  scene.add(person.hand);
+  let W = 640, H = HEIGHT, saved = [], moods = {}, screens = [], mood = null, song = false, used = null, drag = null, watch = createWatch(picture), last = live[0], locked = false, free = false, released = -1e9, asking = 0, built = null, turn = 0;
+  const input = createInput(paper, { get w() { return W; }, get h() { return H; }, toWorld: (x, y) => ({ x, y }) }, { ...options, actions: { aim: ['Mouse2', 'Pad6'], ...options.actions } });
+  const sfx = createEffects({ reach: 60, side: 5, ...options.hearing }), uiSounds = createUiSounds(), music = createMusic();
+  const uiHost = {
+    get screens() { return screens; }, theme: { skin: SKIN }, data, models,
+    render: (...a) => options.render?.(...a) ?? null, nameOf: id => models.find(m => m.id === id)?.name,
+    onSound: uiSounds.on, onUse: use, sound: { play: uiSounds.play, stop: uiSounds.stop, prepare: uiSounds.prepareIds, volume: uiSounds.volume }
+  };
+  const ui = createUI(uiHost);
+  function layout() {
+    uiHost.theme = saved.find(d => d.id === 'theme') ?? { skin: SKIN };
+    screens = SCREENS.map(s => saved.find(d => d.id === s.id && d.els && (d.v ?? 1) >= VERSION) ?? s);
+  }
+  openStore(list => { saved = list; layout(); }, () => {}, 'ui', isScreen);
+  openStore(list => { moods = Object.fromEntries(list.filter(s => s.kind === 'music' && s.mix).map(s => [s.situation, s.mix])); }, () => {}, 'sounds', s => !!s);
+
+  function use(el) {
+    const [kind, id] = (el.action ?? '').split(':');
+    if (options.onUse?.(el, kind, id, stage) === false) return;
+    if (kind === 'go') { uiSounds.use(el); return live.includes(id) ? enter(id) : stage.show(id); }
+    const c = COMMANDS[id], ok = c?.run?.(data, () => sampleData(models), models) !== false;
+    if (ok && c?.sound) uiSounds.play(c.sound); else uiSounds.use(el, ok);
+    if (ok && c?.go) live.includes(c.go) ? enter(c.go) : stage.show(c.go);
+  }
+  const isLive = () => live.includes(ui.screen), off = new AbortController();
+  const on = (target, type, fn, o) => target.addEventListener(type, fn, { signal: off.signal, ...o });
+
+  // --- The mouse belongs to the game while it is locked. Where a page may not lock it, looking around is dragging
+  function enter(id = last) {
+    if (input.way === 'touch' || input.way === 'pad' || free || locked || !paper.requestPointerLock) return stage.show(id);
+    clearTimeout(asking);
+    const wait = released + LOCK_REST - performance.now();
+    if (wait > 0) { asking = setTimeout(() => enter(id), wait); return; }
+    last = id;
+    const failed = () => { free = true; stage.show(id); };
+    // unadjustedMovement = without the acceleration of the system, not every system has it
+    const ask = o => { try { return Promise.resolve(paper.requestPointerLock(o)); } catch (e) { return Promise.reject(e); } };
+    ask({ unadjustedMovement: true }).catch(() => { if (!locked) return ask().catch(failed); });
+  }
+  on(document, 'pointerlockchange', () => {
+    const now = document.pointerLockElement === paper;
+    if (now === locked) return;
+    locked = now;
+    if (now) { if (loop.running) stage.show(last); else document.exitPointerLock(); return; }
+    released = performance.now();
+    input.clear();
+    if (loop.running && isLive() && away) stage.show(away);
+  });
+  on(document, 'mousemove', e => {
+    if (!locked || !isLive() || Math.abs(e.movementX) > 600 || Math.abs(e.movementY) > 600) return;   // some browsers send a jump now and then
+    input.way = 'mouse';
+    person.look(e.movementX, e.movementY);
+  });
+
+  const loop = createLoop({
+    rate: options.rate,
+    before() { input.poll(); if (input.way === 'pad' && !isLive() && ui.screen === away && input.hit('Pad0')) enter(); },
+    update(dt) { stage.time += dt; options.update?.(dt, stage); input.step(); },
+    draw(alpha, real) {
+      if (!loop.paused) {
+        const a = input.aim;
+        if (a) person.look(a.x * Math.abs(a.x) * real * 1500, a.y * Math.abs(a.y) * real * 1000);
+        person.update(real * loop.speed, input.move, input.down('aim'));
+        options.frame?.(real * loop.speed, stage);
+        if (chosen === 'auto' && !document.hidden) watch(real);
+      } else input.step();
+      picture.render(scene, person.camera, person.hand.children.length ? person.heldCamera : null);
+      ctx.clearRect(0, 0, W, H);
+      options.paint?.(ctx, W, H, stage);
+      uiSounds.watch(data);
+      ui.draw(ctx, W, H, real);
+    }
+  });
+
+  // --- Controls
+  const point = e => { const r = paper.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * W, (e.clientY - r.top) / r.height * H]; };
+  on(paper, 'pointerdown', e => {
+    if (!loop.running) return;
+    e.preventDefault();
+    paper.focus({ preventScroll: true });
+    const p = point(e), touch = e.pointerType === 'touch';
+    if (locked) { input.press('Mouse' + e.button); return; }
+    try { paper.setPointerCapture(e.pointerId); } catch {}
+    input.way = touch ? 'touch' : 'mouse';
+    if (e.button !== 2 && used === null && ui.down(p)) { used = e.pointerId; return; }
+    if (!isLive()) { if (ui.screen === away) enter(); return; }
+    if (touch && p[0] < W / 2) { input.touch(e.pointerId, ...p); return; }
+    if (!drag) drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    if (!touch) { input.press('Mouse' + e.button); if (!free) enter(ui.screen); }
+  });
+  on(paper, 'pointermove', e => {
+    // While one button of the mouse is held, others come as moves
+    if (e.pointerType === 'mouse' && e.button >= 0 && used !== e.pointerId) { if (!(e.buttons & [1, 4, 2][e.button])) input.release('Mouse' + e.button); else if (isLive()) input.press('Mouse' + e.button); }
+    if (locked) return;
+    const p = point(e);
+    if (input.drag(e.pointerId, ...p)) return;
+    if (drag?.id === e.pointerId && isLive()) { const k = e.pointerType === 'touch' ? 2.4 : 1; person.look((e.clientX - drag.x) * k, (e.clientY - drag.y) * k); drag.x = e.clientX; drag.y = e.clientY; return; }
+    ui.move(p);
+  });
+  for (const type of ['pointerup', 'pointercancel']) on(paper, type, e => {
+    if (drag?.id === e.pointerId) drag = null;
+    if (used === e.pointerId) { used = null; ui.up(type === 'pointerup' ? point(e) : null); return; }
+    if (!input.lift(e.pointerId)) input.release('Mouse' + Math.max(0, e.button));
+  });
+  on(paper, 'pointerleave', () => ui.move(null));
+  on(paper, 'contextmenu', e => e.preventDefault());
+  on(paper, 'wheel', e => { e.preventDefault(); if (isLive()) input.wheel += Math.sign(e.deltaY); }, { passive: false });
+  on(window, 'keydown', e => {
+    if (!loop.running || e.ctrlKey || e.metaKey || e.altKey || e.key === 'Tab' || e.target.matches?.('input,textarea,select')) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const playing = isLive();
+    if (playing && e.key === 'Escape' && away) { stage.show(away); return; }   // only without a locked mouse, otherwise the browser takes Esc
+    if (e.repeat && (playing || !e.key.startsWith('Arrow'))) return;
+    if (playing) { input.press(e.code); input.way = 'mouse'; if (/^Arrow|^Enter$/.test(e.key)) return; }
+    ui.key(/^Digit\d$/.test(e.code) ? e.code[5] : e.key);   // on a Czech keyboard digits need Shift
+  }, { capture: true });
+  on(window, 'keyup', e => { input.release(e.code); }, { capture: true });
+  on(window, 'blur', () => input.clear());
+  on(document, 'visibilitychange', () => { if (document.hidden && loop.running) { input.clear(); options.onLeave?.(stage); } });
+
+  function resize() {
+    const w = host.clientWidth, h = host.clientHeight, dpr = devicePixelRatio || 1;
+    if (!w || !h) return;
+    const smooth = PROJECT.ui === 'smooth', exact = Math.max(1, Math.min(h * dpr / HEIGHT, w * dpr / (w < h ? HEIGHT : HEIGHT * 1.55))), k = smooth ? exact : Math.max(1, Math.round(exact)), sharp = smooth ? k : 1;
+    W = Math.ceil(w * dpr / k); H = Math.ceil(h * dpr / k);
+    paper.width = Math.round(W * sharp); paper.height = Math.round(H * sharp);
+    ctx.setTransform(sharp, 0, 0, sharp, 0, 0);
+    ctx.imageSmoothingEnabled = smooth;
+    picture.resize(w, h, dpr);
+    person.resize(w / h);
+    options.onResize?.(stage);
+  }
+  const watcher = new ResizeObserver(resize);
+  watcher.observe(host);
+  for (const type of ['pointerup', 'keydown']) on(paper, type, () => { if (mood && !song) stage.tune(mood); });
+
+  // --- Things in the hand: drawn by the second camera, and in the world only as a shadow
+  const ghost = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+  let shadows = [];
+  const spot = new THREE.Vector3();
+
+  const stage = {
+    scene, person, camera: person.camera, picture, input, loop, ui, sfx, uiSounds, music, data, canvas, paper,
+    time: 0,   // seconds of the game, it stands while paused
+    get paused() { return loop.paused; },
+    get size() { return { w: W, h: H }; },
+    get quality() { return chosen; },
+    // 'auto', 'high', 'medium' or 'low', remembered in this browser
+    setQuality(id) {
+      if (id !== 'auto' && !QUALITY[id]) return;
+      chosen = id;
+      try { localStorage.setItem(KEY, id); } catch {}
+      picture.setQuality(id === 'auto' ? 'high' : id);
+      watch = createWatch(picture);
+    },
+    // Puts an object into the hand, null = nothing. pose is described at hold() in person.js. Call again after parts with a mesh were added to it
+    hold(object, pose) {
+      for (const s of shadows) s.removeFromParent();
+      shadows = [];
+      person.hold(object, pose);
+      const meshes = [];
+      object?.traverse(o => { if (o.isMesh) meshes.push(o); });
+      for (const o of meshes) {
+        o.layers.set(HELD);
+        o.receiveShadow = true;
+        if (!o.castShadow) continue;
+        const s = o.isSkinnedMesh ? new THREE.SkinnedMesh(o.geometry, ghost) : new THREE.Mesh(o.geometry, ghost);
+        if (o.isSkinnedMesh) s.bind(o.skeleton, o.bindMatrix);
+        s.castShadow = true;
+        s.raycast = () => {};
+        o.add(s);
+        shadows.push(s);
+      }
+      return object;
+    },
+    // Takes a thing out of the hand back to the world, for example to put it on a table
+    release(object, parent = scene) {
+      stage.hold(null);
+      object.traverse(o => o.layers.set(0));
+      parent.add(object);
+      return object;
+    },
+    // Light of the surroundings again, after a large change of the scene
+    relight(at = options.light ?? [person.position.x, person.position.y + person.eye, person.position.z]) { lightFromScene(picture.renderer, scene, at); },
+    // A sound at a place in the world: play('id', { at: [x, y, z] or a Vector3, vol, rate }), without `at` it is everywhere. It is louder when near and comes from its side
+    play(id, { at, ...o } = {}) {
+      if (!at) { sfx.play(id, o); return; }
+      const p = at.isVector3 ? spot.copy(at) : spot.set(...at);
+      p.applyMatrix4(person.camera.matrixWorldInverse);
+      sfx.play(id, { ...o, x: p.x, y: Math.hypot(p.y, p.z) });
+    },
+    // Opens a UI screen. Outside `live` the game stands and the mouse is free. Into a live one the player gets by enter(), so that the mouse is locked too
+    show(id, { fade = 0 } = {}) {
+      ui.show(id, { fade });
+      if (isLive()) last = id;
+      input.clear();
+      drag = null;
+      loop.paused = !isLive();
+      sfx.mute(loop.paused);
+      if (loop.paused && locked) document.exitPointerLock();
+      paper.style.cursor = 'default';
+      const own = screens.find(s => s.id === id)?.music ?? SCREENS.find(s => s.id === id)?.music;
+      if (own) stage.tune(own);
+      options.onScreen?.(id, stage);
+    },
+    enter,   // from a click or a key: locks the mouse and opens a live screen
+    tune(id) {
+      if (id === mood && song) return;
+      mood = id;
+      const s = SITUATIONS.find(s => s.id === id);
+      if (!s) return;
+      music.set({ mix: { ...s.mix, ...moods[id] } });
+      if (!song && navigator.userActivation?.hasBeenActive !== false) { song = true; music.play().catch(e => { console.error(e); song = false; }); }
+    },
+    async start(screen = away || live[0]) {
+      const mine = ++turn;
+      built ??= (async () => {
+        await loadFonts();
+        await options.build?.(stage);
+        resize();
+        person.place();
+        stage.relight();
+        await picture.compile(scene, person.camera);
+      })();
+      await built;
+      if (mine !== turn) return stage;   // stopped while loading
+      layout();
+      resize();
+      uiSounds.prepare(screens);
+      loop.start();
+      stage.show(screen);
+      paper.focus({ preventScroll: true });
+      return stage;
+    },
+    // Leaves the picture as it is, start() goes on
+    stop() { turn++; clearTimeout(asking); loop.stop(); if (locked) document.exitPointerLock(); input.clear(); sfx.stop(); uiSounds.stop(); music.stop(); song = false; },
+    resize,
+    dispose() {
+      stage.stop(); off.abort(); watcher.disconnect();
+      scene.traverse(o => { if (!o.isMesh) return; o.geometry.dispose(); for (const m of [o.material].flat()) { for (const v of Object.values(m)) if (v?.isTexture) v.dispose(); m.dispose(); } });
+      scene.userData.surroundings?.dispose();
+      picture.dispose(); canvas.remove(); paper.remove();
+    }
+  };
+  return stage;
+}
