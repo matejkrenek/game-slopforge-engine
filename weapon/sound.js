@@ -29,7 +29,7 @@ export function createWeaponSound(weapon, sfx) {
     // After weapon.update. dt = real time of the frame in s: events keep their distances inside it, in slow motion they spread
     update(dt) {
       const now = weapon.state.t, span = now - before, scale = span > 0 ? dt / span : 0;
-      for (const e of waiting) sfx.play(e.name, soundValues(e, weapon.spec), { delay: Math.min(dt, Math.max(0, e.t - before) * scale) });
+      for (const e of waiting) sfx.play(e.name, soundValues(e, weapon.spec), { delay: Math.min(dt, Math.max(0, e.t - before) * scale), pan: e.pan ?? 0 });
       waiting = [];
       before = now;
       const values = lastingValues(weapon.feel());
