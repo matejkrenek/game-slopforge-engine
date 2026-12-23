@@ -7,7 +7,7 @@
 //   pose: how it is held, see hold() in person.js     recoil: see recoil.js
 //   muzzle, port: names of empty nodes at the end of the barrel and at the opening for cases
 //   zero: distance in m where the sights are right, spread: radians of chance, drag: of the air, see ballistics.js
-//   pellets: { count, radius, spread } instead of one bullet: how many, m, radians of chance. One bullet-hit then says how many `pellets` hit one surface at once
+//   pellets: { count, radius, spread, mark } instead of one bullet: how many, m, radians from the middle to the edge of the pattern, radius of the holes when they should be seen better than real ones. One bullet-hit then says how many `pellets` hit one surface at once
 //   finger: { slack, press } speeds of the trigger finger in mm/s before the wall and through it
 //   fire: how strong the flash and smoke are, about 1
 //   felt: { event: what the player feels on the whole screen and in the ears, see senses.js }
@@ -25,6 +25,7 @@ import { createHands } from './grips.js';
 import { HELD } from './picture.js';
 import { loadModel } from './models.js';
 import { aimed, createBallistics } from './ballistics.js';
+import { scatter } from './scatter.js';
 import { createBodies } from './bodies.js';
 import { createGunfire } from './gunfire.js';
 import { createMarks } from './marks.js';
@@ -94,7 +95,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     if (clean.has(object)) return;
     gunfire.hit(hit);
     if (!marks.has(object)) {
-      const m = createMarks(surface, { radius: (shooting.pellets?.radius ?? C.radius) * 0.92, most: limits.get(object) });
+      const m = createMarks(surface, { radius: (shooting.pellets?.mark ?? shooting.pellets?.radius ?? C.radius) * 0.92, most: limits.get(object) });
       // On the thing itself, so that the mark moves with it
       object.add(m.mesh);
       marks.set(object, m);
@@ -117,8 +118,9 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
       if (can?.sag) way.applyAxisAngle(v.set(1, 0, 0).applyQuaternion(person.camera.quaternion), -can.sag);
       // Something so close that the muzzle is already in it is hit too: the bullet starts at the eye
       const eye = muzzle.clone().addScaledVector(way, -way.dot(v.copy(muzzle).sub(person.camera.position)));
-      const from = bullets.between(eye, muzzle) ? eye : muzzle, { count = 1, spread = shooting.spread } = shooting.pellets ?? {};
-      for (let i = 0; i < count; i++) bullets.fire(from, way, count > 1 ? speed * rnd(0.03) : speed, { spread: spread * (can?.spread ?? 1), late });
+      const from = bullets.between(eye, muzzle) ? eye : muzzle, pellets = shooting.pellets, narrow = can?.spread ?? 1;
+      if (pellets) for (const off of scatter(pellets.count, pellets.spread * narrow)) gunfire.streak(muzzle, bullets.fire(from, way, speed * rnd(0.03), { off, late }).way);
+      else bullets.fire(from, way, speed, { spread: shooting.spread * narrow, late });
       gunfire.shot(muzzle, sight.way, shooting.fire ?? 1, shot ?? undefined);
       hot = 1;
     },
