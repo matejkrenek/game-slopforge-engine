@@ -49,10 +49,13 @@ export function feelOf(spec, s) {
 export function createPistol(spec, { bus = createBus(), random = Math.random, state = newState(spec) } = {}) {
   const S = spec.slide, T = spec.trigger, K = spec.striker, M = spec.magazine, D = spec.takedown;
   let s = state, debt = 0;
-  const strip = spec.strip;                          // units in the order they come off, the first is the slide
+  const strip = spec.strip;                          // units in the order they come off, one of them is the slide
+  // What the takedown lever sets free. Usually the slide, which then runs off the rails. Otherwise a unit in front of it, and the slide is free once everything before it is off
+  const frees = D.frees ?? 'slide', lever = frees !== 'slide', first = strip.slice(0, strip.indexOf('slide'));
+  const free = () => !s.off.slide && (lever ? first.every(p => s.off[p]) : s.takedown.open);
   const say = (name, data) => bus.emit(name, { t: s.t, ...data });
   const refuse = (what, why) => { say('refused', { what, why }); return false; };
-  const closed = () => !s.off.slide && s.slide.x >= 0 && s.slide.x <= S.battery;
+  const closed = () => !s.off.slide && !(lever && s.takedown.open) && s.slide.x >= 0 && s.slide.x <= S.battery;
   const spring = x => x > 0 ? S.spring[0] + S.spring[1] * x : 0;
   const hit = (speed, full) => ({ speed: Math.abs(speed), force: clamp(Math.abs(speed) / full, 0, 1) });
   const mag = () => s.magazine?.seated ? s.magazine.mag : null;
@@ -119,7 +122,7 @@ export function createPistol(spec, { bus = createBus(), random = Math.random, st
     const d = s.slide, before = d.x;
     if (s.off.slide) return;
     if (s.bullet > 0) d.v += d.kick * dt;   // gas pushes only while the bullet is in the barrel
-    const low = s.takedown.open ? -D.rail : 0;
+    const low = free() ? -D.rail : 0;
     if (d.hand) {
       d.x = toward(d.x, clamp(d.hand.to, low, S.travel), d.hand.speed * dt);
       if (s.stop.held && d.x < S.stop) d.x = Math.min(before, S.stop);
@@ -146,7 +149,7 @@ export function createPistol(spec, { bus = createBus(), random = Math.random, st
     if (d.x === S.travel && d.v > 0 && !d.hand) d.v *= -S.bounce;
     d.peak = Math.max(d.peak, d.x);
     passed(before, d.x);
-    if (d.x <= 0 && !s.takedown.open) {
+    if (d.x <= 0 && !low) {
       const v = d.v;
       d.x = 0;
       if (d.open) {
@@ -193,21 +196,30 @@ export function createPistol(spec, { bus = createBus(), random = Math.random, st
       s.chamber = round; s.bolt = null; d.fed = fresh;
       say('round-chamber', { round, fresh, ...hit(d.v, S.front) });
     }
-    if (s.takedown.open) {
+    if (lever) {
+      if (!free()) return;
+      if (d.coming && b >= 0) { d.coming = false; say('slide-on', { ...hit(d.v, S.hand), precision: 1 }); }
+      else if (b <= -D.rail && !d.coming) slideOff();
+      else if (b < 0 && !d.hand) { d.x = 0; d.v = 0; }   // the springs do not throw it off
+    } else if (s.takedown.open) {
       if (b < 0 && s.striker.set) {   // the striker still hangs on the trigger bar
         d.x = 0; d.v = 0;
         s.takedown.open = false;
         refuse('slide', 'striker');
-      } else if (b <= -D.rail && !d.coming) {
-        s.off.slide = true; d.hand = null; d.v = 0; d.open = false; d.peak = 0;
-        s.trigger.connected = false;
-        say('slide-off', { precision: 1 });
-      } else if (back(D.relock) && !s.takedown.press) {
+      } else if (b <= -D.rail && !d.coming) slideOff();
+      else if (back(D.relock) && !s.takedown.press) {
         s.takedown.open = false;
         say('takedown-close', { force: 0.4 });
         if (d.coming) { d.coming = false; s.check = 'cycle'; say('slide-on', { ...hit(d.v, S.hand), precision: 1 }); }
       }
     }
+  }
+
+  function slideOff() {
+    const d = s.slide;
+    s.off.slide = true; d.hand = null; d.v = 0; d.open = false; d.peak = 0;
+    s.trigger.connected = false;
+    say('slide-off', { precision: 1 });
   }
 
   function moveMagazine(dt) {
@@ -230,10 +242,10 @@ export function createPistol(spec, { bus = createBus(), random = Math.random, st
   }
 
   // What keeps the slide lock from going down, '' = nothing
-  const locked = () => s.magazine ? 'magazine' : s.chamber || s.bolt ? 'chamber' : s.slide.x < D.from ? 'forward' : '';
+  const locked = () => s.magazine ? 'magazine' : s.chamber || s.bolt ? 'chamber' : lever ? s.slide.x > S.battery ? 'open' : '' : s.slide.x < D.from ? 'forward' : '';
   function open() {
     s.takedown.open = true;
-    say('takedown-open', { x: s.slide.x, force: 0.3, precision: clamp(1 - Math.abs(s.slide.x - D.best) / D.best, 0, 1) });
+    say('takedown-open', { x: s.slide.x, force: 0.3, precision: lever ? 1 : clamp(1 - Math.abs(s.slide.x - D.best) / D.best, 0, 1) });
     return true;
   }
 
@@ -248,7 +260,7 @@ export function createPistol(spec, { bus = createBus(), random = Math.random, st
     const up = s.stop.held || s.stop.thumb > 0 || mag() && !mag().count && s.slide.x > S.stop;
     s.stop.up = toward(s.stop.up, up ? 1 : 0, dt / 0.006);
     s.latch.catch = toward(s.latch.catch, s.latch.press ? 1 : 0, dt / 0.02);
-    s.takedown.down = toward(s.takedown.down, s.takedown.press || s.takedown.open ? 1 : 0, dt / 0.02);
+    s.takedown.down = toward(s.takedown.down, s.takedown.press || s.takedown.open ? 1 : 0, dt / (D.turn ?? 0.02));
   }
 
   const weapon = {
@@ -311,21 +323,34 @@ export function createPistol(spec, { bus = createBus(), random = Math.random, st
     },
 
     // ---- taking apart ----
-    // Slide lock on both sides, true while it is pulled down
+    // Slide lock on both sides, true while it is pulled down. A lever that frees another unit stays where it was turned: true = open, false = locked
     unlock(on) {
-      s.takedown.press = on;
+      if (lever && !on) {
+        if (!s.takedown.open) return true;
+        const gone = strip.find(p => s.off[p]);
+        if (gone) return refuse('takedown', gone);
+        s.takedown.open = false;
+        s.check = 'cycle';
+        say('takedown-close', { force: 0.4, precision: 1 });
+        return true;
+      }
+      s.takedown.press = on && !lever;
       if (!on || s.takedown.open || s.off.slide) return true;
       const why = locked();
       return why ? refuse('takedown', why) : open();
     },
-    // Units come off in the order of spec.strip and go back in the opposite one. '' = it goes, otherwise what is in the way
+    // Units come off in the order of spec.strip and go back in the opposite one. '' = it goes, otherwise what is in the way: another unit, or 'lock' = the lever
     blocked(part) {
       const i = strip.indexOf(part);
+      if (lever && part === frees) {
+        if (s.off[part] && s.slide.coming) return 'slide';
+        if (!s.takedown.open && !strip.slice(0, i).some(p => !s.off[p])) return 'lock';
+      }
       if (s.off[part]) return strip.slice(i + 1).find(p => s.off[p]) ?? strip.slice(0, i).find(p => !s.off[p]) ?? '';
       return strip.slice(0, i).find(p => !s.off[p]) ?? '';
     },
     take(part) {
-      if (part === strip[0]) return refuse(part, 'rails');   // the slide goes off by dragging it forward
+      if (part === 'slide') return refuse(part, weapon.blocked(part) || 'rails');   // the slide goes off by dragging it forward
       if (s.off[part]) return refuse(part, 'off');
       const why = weapon.blocked(part);
       if (why) return refuse(part, why);
@@ -338,10 +363,10 @@ export function createPistol(spec, { bus = createBus(), random = Math.random, st
       const why = weapon.blocked(part);
       if (why) return refuse(part, why);
       delete s.off[part];
-      if (part !== strip[0]) { say('part-on', { part, precision: 1 }); return true; }
-      // The slide starts at the front of the rails, held by a hand, and must be dragged back until the lock jumps up
+      if (part !== 'slide') { say('part-on', { part, precision: 1 }); return true; }
+      // The slide starts at the front of the rails, held by a hand, and must be dragged back until the lock jumps up, or to its closed place where there is none
       Object.assign(s.slide, { x: -D.rail, v: 0, hand: { to: -D.rail, speed: S.hand }, coming: true, byHand: true });
-      s.takedown.open = true;
+      if (!lever) s.takedown.open = true;
       say('slide-start', {});
       return true;
     },
@@ -357,7 +382,7 @@ export function createPistol(spec, { bus = createBus(), random = Math.random, st
     if (magazine) s.magazine = { mag: weapon.magazine(rounds), depth: 0, v: 0, seated: true, falling: false, tries: 1, hand: null };
     if (chamber) s.chamber = makeRound();
     if (!striker) { s.striker.set = false; s.striker.x = 0; s.trigger.x = T.dead; s.trigger.connected = false; }
-    if (off) for (const unit of strip) s.off[unit] = true;
+    if (off) { for (const unit of strip) s.off[unit] = true; if (lever) { s.takedown.open = true; s.takedown.down = 1; } }
     return weapon;
   };
   return weapon;
