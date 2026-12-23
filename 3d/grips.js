@@ -38,7 +38,7 @@ export function fingerOf(f, values = {}, on = 1) {
 export const turnOf = (turn, q = new THREE.Quaternion()) => q.setFromEuler(new THREE.Euler(turn[0] * RAD, turn[1] * RAD, turn[2] * RAD, 'YXZ'));
 
 export function createHands(arms, grips, nodeOf) {
-  const all = new Map(grips.map(g => [g.id, g])), inverse = new THREE.Matrix4(), m = new THREE.Matrix4(), one = new THREE.Vector3(1, 1, 1), scale = new THREE.Vector3();
+  const all = new Map(grips.map(g => [g.id, g])), inverse = new THREE.Matrix4(), m = new THREE.Matrix4(), one = new THREE.Vector3(1, 1, 1), scale = new THREE.Vector3(), axis = new THREE.Vector3(), turnBy = new THREE.Quaternion(), axisTurn = new THREE.Quaternion();
   const sides = Object.fromEntries(['right', 'left'].map(side => [side, { arm: arms[side], grip: null, from: null, k: 1, time: 0.25 }]));
   let on = 0, values = {}, clock = 0;
   // Where a grip puts the hand now, in the space of the arms
@@ -55,7 +55,7 @@ export function createHands(arms, grips, nodeOf) {
   }
   const hands = {
     arms, grips: all, sides, finger: false,
-    life: 1,                                // how much fingers move on their own, 0 = still
+    life: 1,                                // how much fingers move on their own, 0 = still, and hands are where they should be at once
     fingerTime: 0.07,                       // how long the finger takes to the trigger, s
     get onTrigger() { return on; },
     // A new grip, or another shape of one that a hand may be holding right now
@@ -74,7 +74,13 @@ export function createHands(arms, grips, nodeOf) {
         const a = new THREE.Vector3(), q = new THREE.Quaternion();
         if (!node) { a.copy(at); q.copy(turn); } else m.decompose(a, q, scale);
         s.from = { part, at: a.toArray(), quaternion: q, fingers: structuredClone(fingers), way: s.grip.way };
-        s.k = 0; s.time = time;
+        s.time = time;
+        // It keeps the speed it had, so a move that is broken off turns into the next one
+        // A hand that only rode on a part needs none, it still rides on it
+        const own = free || s.k < 1;
+        s.round = null;
+        s.push = own && s.speed ? s.speed.clone().multiplyScalar(time) : null; s.twist = own && s.spin ? s.spin.clone().multiplyScalar(time) : null;
+        s.k = 0;
       } else { s.from = null; s.k = 1; }
       s.grip = next;
     },
@@ -86,6 +92,7 @@ export function createHands(arms, grips, nodeOf) {
       on = Math.max(0, Math.min(1, on + (hands.finger ? step : -step * 0.35)));
       arms.root.updateWorldMatrix(true, false);
       for (const s of Object.values(sides)) {
+        const seen = s.arm.root.visible;
         s.arm.root.visible = !!s.grip;
         if (!s.grip) continue;
         inverse.copy(arms.root.matrixWorld).invert();
@@ -94,14 +101,33 @@ export function createHands(arms, grips, nodeOf) {
           s.k = Math.min(1, s.k + dt / s.time);
           const k = soft(s.k), a = read(s.from), swing = Math.sin(Math.PI * k);
           pose.at.lerpVectors(a.at, pose.at, k);
-          pose.turn.slerpQuaternions(a.turn, pose.turn, k);
+          // The turn keeps the way round it has begun, also when both ends move and the other way becomes shorter
+          turnBy.copy(a.turn).invert().multiply(pose.turn);
+          if (s.round ? turnBy.dot(s.round) < 0 : turnBy.w < 0) turnBy.set(-turnBy.x, -turnBy.y, -turnBy.z, -turnBy.w);
+          s.round = (s.round ?? new THREE.Quaternion()).copy(turnBy);
+          const half = Math.acos(Math.max(-1, Math.min(1, turnBy.w)));
+          if (half > 1e-4) pose.turn.copy(a.turn).multiply(axisTurn.setFromAxisAngle(axis.set(turnBy.x, turnBy.y, turnBy.z).normalize(), 2 * half * k));
           for (let i = 0; i < 3; i++) pose.at.setComponent(i, pose.at.getComponent(i) + swing * ((s.from.way?.[i] ?? 0) * (1 - k) + (s.grip.way?.[i] ?? 0) * k));
+          if (s.push) {
+            const left = s.k * (1 - s.k) ** 3;
+            pose.at.addScaledVector(s.push, left);
+            if (s.twist.lengthSq() > 1e-8) pose.turn.premultiply(turnBy.setFromAxisAngle(axis.copy(s.twist).normalize(), s.twist.length() * left));
+          }
           // Fingers open on the way
           for (const f of FINGERS) pose.fingers[f] = ZERO.map((_, i) => { const part = own(s.k, f, i), v = (a.fingers[f][i] ?? 0) + ((pose.fingers[f][i] ?? 0) - (a.fingers[f][i] ?? 0)) * part; return i < 3 ? v * (1 - 0.55 * Math.sin(Math.PI * part)) : v; });
           if (s.k >= 1) s.from = null;
         }
         for (const f of FINGERS) if (f !== 'index' || !hands.finger) pose.fingers[f] = ZERO.map((_, i) => (pose.fingers[f][i] ?? 0) + (i < 3 ? hands.life * alive(clock, f, i) : 0));
-        s.arm.set(pose, dt);
+        // The speed of the hand, for the next hold()
+        if (dt > 0 && s.last) {
+          s.speed = (s.speed ?? new THREE.Vector3()).copy(pose.at).sub(s.last.at).divideScalar(dt);
+          turnBy.copy(pose.turn).multiply(axisTurn.copy(s.last.turn).invert());
+          if (turnBy.w < 0) turnBy.set(-turnBy.x, -turnBy.y, -turnBy.z, -turnBy.w);
+          s.spin = (s.spin ?? new THREE.Vector3()).set(turnBy.x, turnBy.y, turnBy.z).multiplyScalar(2 / dt);
+        }
+        if (dt > 0 || !s.last) s.last = { at: pose.at.clone(), turn: pose.turn.clone() };
+        s.arm.quick = s.grip.fingers.index?.by === 'trigger' && hands.finger ? ['index'] : null;
+        s.arm.set(pose, seen && hands.life ? dt : 0);
       }
     }
   };

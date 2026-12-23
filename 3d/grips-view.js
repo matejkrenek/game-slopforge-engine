@@ -65,7 +65,7 @@ export function createGripsView({ weapon, nodes, root, scene, changed, panel }) 
       arms.root.position.set(...(about.eyes ?? [0, 0, 0]));
       scene.add(arms.root);
       hands = createHands(arms, known, name => nodes[name] ?? root);
-      hands.life = arms.left.elbowTime = arms.right.elbowTime = 0;   // still, to look at
+      hands.life = 0;   // still, to look at
       if (skin?.now.model) await dress();
       note = '';
     }

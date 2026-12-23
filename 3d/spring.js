@@ -11,3 +11,14 @@ export function spring(hard, damp) {
   } };
   return s;
 }
+
+// Goes after a number that may jump and never jumps itself, not even in its speed: g.step(to, dt) returns where it is. time = how long it takes, s. Without dt it is there at once
+export function glide(time) {
+  const g = { time, x: null, v: 0, set(x) { g.x = x; g.v = 0; return x; }, step(to, dt) {
+    if (g.x === null || !(dt > 0) || !(g.time > 0)) return g.set(to);
+    const w = 4 / g.time, e = Math.exp(-w * dt), d = g.x - to, n = (g.v + w * d) * dt;
+    g.x = to + (d + n) * e; g.v = (g.v - w * n) * e;
+    return g.x;
+  } };
+  return g;
+}
