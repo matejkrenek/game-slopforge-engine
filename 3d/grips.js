@@ -1,0 +1,115 @@
+// How hands hold things, as data, and hands that go smoothly from one hold to another.
+//   const hands = createHands(arms, grips, name => nodes[name]);
+//   hands.hold('right', 'pistol'); hands.hold('left', 'magazine', { time: 0.25 });
+//   hands.finger = true;                                    the finger goes to the trigger
+//   hands.update(dt, valuesOf(spec, weapon.state));         after the parts have moved
+// One grip: {
+//   id, name, hand: 'right' | 'left',
+//   part: name of the part it holds. Its place is in the coordinates of that part, so the hand goes with it. '' = the space of the arms
+//   at: [x, y, z] of the wrist in metres, turn: [x, y, z] degrees (order YXZ), an unturned hand has its fingers to -Z and its back up
+//   fingers: { thumb, index, middle, ring, little }, each [curl, curl, curl, spread, roll] in degrees added to a resting hand, see arms.js
+//     or { off: [...], by: 'trigger', poses: [[value, [...]], ...] } = follows a number of the weapon (weapon/pose.js, valuesOf), `off` is where it lies until hands.finger is true
+//   way: [x, y, z] metres it makes a detour by when it comes or leaves, so that it does not go through things
+//   show: [parts] what the editor leaves visible, touch: [grips] of the other hand it lies on
+// }
+import * as THREE from 'three';
+import { openStore } from '../lib/store.js';
+import { FINGERS } from './arms.js';
+
+const RAD = Math.PI / 180, ZERO = [0, 0, 0, 0, 0], soft = k => k * k * (3 - 2 * k);
+const blend = (a, b, k) => ZERO.map((_, i) => (a[i] ?? 0) + ((b[i] ?? 0) - (a[i] ?? 0)) * k);
+
+export function fingerOf(f, values = {}, on = 1) {
+  if (!f) return ZERO;
+  if (Array.isArray(f)) return f;
+  const v = values[f.by] ?? 0, { poses } = f;
+  let i = 1;
+  while (i < poses.length - 1 && v > poses[i][0]) i++;
+  const [a, from] = poses[i - 1], [b, to] = poses[i] ?? poses[0];
+  const now = blend(from, to, b === a ? 0 : Math.min(1, Math.max(0, (v - a) / (b - a))));
+  return on < 1 && f.off ? blend(f.off, now, on) : now;
+}
+export const turnOf = (turn, q = new THREE.Quaternion()) => q.setFromEuler(new THREE.Euler(turn[0] * RAD, turn[1] * RAD, turn[2] * RAD, 'YXZ'));
+
+export function createHands(arms, grips, nodeOf) {
+  const all = new Map(grips.map(g => [g.id, g])), inverse = new THREE.Matrix4(), m = new THREE.Matrix4(), one = new THREE.Vector3(1, 1, 1), scale = new THREE.Vector3();
+  const sides = Object.fromEntries(['right', 'left'].map(side => [side, { arm: arms[side], grip: null, from: null, k: 1, time: 0.25 }]));
+  let on = 0, values = {};
+  // Where a grip puts the hand now, in the space of the arms
+  function read(grip, out = { at: new THREE.Vector3(), turn: new THREE.Quaternion(), fingers: {} }) {
+    out.at.set(...grip.at);
+    if (grip.quaternion) out.turn.copy(grip.quaternion); else turnOf(grip.turn, out.turn);
+    const node = grip.part && nodeOf(grip.part);
+    if (node) {
+      node.updateWorldMatrix(true, false);
+      m.compose(out.at, out.turn, one).premultiply(node.matrixWorld).premultiply(inverse).decompose(out.at, out.turn, scale);
+    }
+    for (const f of FINGERS) out.fingers[f] = fingerOf(grip.fingers[f], values, soft(on));
+    return out;
+  }
+  const hands = {
+    arms, grips: all, sides, finger: false,
+    fingerTime: 0.07,                       // how long the finger takes to the trigger, s
+    get onTrigger() { return on; },
+    // A new grip, or another shape of one that a hand may be holding right now
+    add(grip) { all.set(grip.id, grip); for (const s of Object.values(sides)) if (s.grip?.id === grip.id) s.grip = grip; },
+    // null = the arm is not seen. time = 0 at once, free = true lets the part go, so that it does not take the hand along when it flies away
+    hold(side, id, { time = 0.28, free = false } = {}) {
+      const s = sides[side], next = id === null ? null : all.get(id);
+      if (next === undefined) throw new Error(`There is no grip "${id}", there are: ${[...all.keys()].join(', ')}`);
+      if (next === s.grip) return;
+      // From where it is now, even in the middle of another way. It is kept in the coordinates of the part it leaves
+      if (s.grip && next && time > 0) {
+        const { at, turn, fingers } = s.pose, part = free ? '' : s.grip.part, node = part && nodeOf(part);
+        arms.root.updateWorldMatrix(true, false);
+        m.compose(at, turn, one).premultiply(arms.root.matrixWorld);
+        if (node) { node.updateWorldMatrix(true, false); m.premultiply(inverse.copy(node.matrixWorld).invert()); }
+        const a = new THREE.Vector3(), q = new THREE.Quaternion();
+        if (!node) { a.copy(at); q.copy(turn); } else m.decompose(a, q, scale);
+        s.from = { part, at: a.toArray(), quaternion: q, fingers: structuredClone(fingers), way: s.grip.way };
+        s.k = 0; s.time = time;
+      } else { s.from = null; s.k = 1; }
+      s.grip = next;
+    },
+    gripOf: side => sides[side].grip?.id ?? null,
+    still: side => sides[side].k >= 1,
+    update(dt = 0, now = {}) {
+      values = now;
+      const step = dt / hands.fingerTime;
+      on = Math.max(0, Math.min(1, on + (hands.finger ? step : -step * 0.35)));
+      arms.root.updateWorldMatrix(true, false);
+      for (const s of Object.values(sides)) {
+        s.arm.root.visible = !!s.grip;
+        if (!s.grip) continue;
+        inverse.copy(arms.root.matrixWorld).invert();
+        const pose = s.pose = read(s.grip);
+        if (s.from) {
+          s.k = Math.min(1, s.k + dt / s.time);
+          const k = soft(s.k), a = read(s.from), swing = Math.sin(Math.PI * k);
+          pose.at.lerpVectors(a.at, pose.at, k);
+          pose.turn.slerpQuaternions(a.turn, pose.turn, k);
+          for (let i = 0; i < 3; i++) pose.at.setComponent(i, pose.at.getComponent(i) + swing * ((s.from.way?.[i] ?? 0) * (1 - k) + (s.grip.way?.[i] ?? 0) * k));
+          // Fingers open on the way
+          for (const f of FINGERS) pose.fingers[f] = blend(a.fingers[f], pose.fingers[f], k).map((v, i) => i < 3 ? v * (1 - 0.45 * swing) : v);
+          if (s.k >= 1) s.from = null;
+        }
+        s.arm.set(pose);
+      }
+    }
+  };
+  return hands;
+}
+
+// Grips of one thing with the changes saved in the Objects view: onList(grips) now and after every change
+export function openGrips(id, grips, onList, onStatus = () => {}) {
+  const of = g => id + '-' + g.id;
+  let saved = new Map();
+  const list = () => grips.map(g => saved.get(of(g)) ?? g);
+  const store = openStore(docs => { saved = new Map(docs.map(d => [d.id, d.grip])); onList(list()); }, onStatus, 'grips', d => d?.id?.startsWith(id + '-') && Array.isArray(d.grip?.at) && FINGERS.every(f => d.grip.fingers?.[f]));
+  return {
+    list, ready: store.ready,
+    changed: g => saved.has(of(g)),
+    save(grip) { store.save({ id: of(grip), grip }); },
+    reset(grip) { store.remove(of(grip)); }
+  };
+}

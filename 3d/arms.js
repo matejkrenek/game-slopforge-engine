@@ -1,0 +1,106 @@
+// Arms of the player: a skinned model of the right arm, its mirror for the left one, both reach by the shoulder and elbow to wherever the hand should be.
+//   const arms = await createArms(url); parent.add(arms.root);
+//   arms.right.set({ at: Vector3, turn: Quaternion, fingers: { index: [curl, curl, curl, spread, roll], ... } });
+// `at` is the wrist and `turn` the hand in the space of arms.root: an unturned hand has its fingers to -Z and its back up. Metres; fingers in degrees added to the resting hand:
+// three joints from the knuckle to the tip, more = closed, spread = to the thumb, roll = around the finger. The same numbers mean the same shape on both hands.
+// The model has bones upper, fore, twist (lower forearm, turns with the hand), hand and thumb1 to little3. In each +Y runs along it and +Z is the back of the finger or hand.
+import * as THREE from 'three';
+import { loadModel } from './models.js';
+
+export const FINGERS = ['thumb', 'index', 'middle', 'ring', 'little'];
+const RAD = Math.PI / 180, { min, max } = Math, V = () => new THREE.Vector3(), Q = () => new THREE.Quaternion();
+const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
+// From the axes of the hand in `turn` (fingers -Z, back +Y) to the axes of its bone (fingers +Y, back +Z)
+const BONE = new THREE.Quaternion().setFromAxisAngle(X, -Math.PI / 2);
+const flip = o => { o.position.x *= -1; o.quaternion.y *= -1; o.quaternion.z *= -1; };
+
+// The other hand: the shape, its bones and their rest are seen in a mirror. In a mirrored bone +X is turned round, so that its axes stay right-handed
+function mirrored(root) {
+  root.updateMatrixWorld(true);
+  root.traverse(o => { if (o.isBone) flip(o); });
+  root.updateMatrixWorld(true);
+  const done = new Map();
+  root.traverse(o => {
+    if (!o.isSkinnedMesh) return;
+    const g = o.geometry.clone();
+    for (const name of ['position', 'normal', 'tangent']) {
+      const a = g.attributes[name]; if (!a) continue;
+      const b = a.clone();
+      for (let i = 0; i < b.count; i++) { b.setX(i, -b.getX(i)); if (name === 'tangent') b.setW(i, -b.getW(i)); }
+      g.setAttribute(name, b);
+    }
+    const index = g.index.clone();
+    for (let i = 0; i < index.count; i += 3) { const a = index.getX(i); index.setX(i, index.getX(i + 1)); index.setX(i + 1, a); }
+    g.setIndex(index);
+    g.boundingBox = g.boundingSphere = null;
+    o.geometry = g;
+    let skeleton = done.get(o.skeleton);
+    if (!skeleton) done.set(o.skeleton, skeleton = new THREE.Skeleton(o.skeleton.bones));   // the new rest is what the bones show now
+    o.bind(skeleton, o.matrixWorld);
+  });
+  return root;
+}
+
+function createArm(root, side, { shoulder, elbow }) {
+  const bones = {}, rest = {}, mirror = side === 'left' ? -1 : 1, meshes = [];
+  root.traverse(o => { if (o.isBone) { bones[o.name] = o; rest[o.name] = { q: o.quaternion.clone(), p: o.position.clone() }; } if (o.isSkinnedMesh) { o.frustumCulled = false; o.material.side = THREE.DoubleSide; meshes.push(o); } });
+  const lengthOf = names => names.reduce((n, b) => n + bones[b].position.length(), 0), upperLength = lengthOf(['fore']), foreLength = lengthOf(['twist', 'hand']);
+  const from = V(), pole = V(), way = V(), bend = V(), end = V(), back = V(), side3 = V(), basis = new THREE.Matrix4(), q = Q(), parent = Q(), turned = Q(), angles = new THREE.Euler();
+  const holder = bones.upper.parent;
+  // Turns a bone so that its +Y looks along `along` and +Z as near to `up` as it can
+  function aim(bone, along, up) {
+    back.copy(up).addScaledVector(along, -up.dot(along)).normalize();
+    side3.crossVectors(along, back);
+    turned.setFromRotationMatrix(basis.makeBasis(side3, along, back));
+    bone.quaternion.copy(parent).invert().multiply(turned);
+    parent.copy(turned);
+  }
+  const arm = {
+    side, root, bones, meshes, mirror, shoulder: new THREE.Vector3(...shoulder), elbow: new THREE.Vector3(...elbow), at: V(), turn: Q(), fingers: {},
+    // The rest of a finger's joint with angles added, for `bone` and for computing where a finger would be
+    joint(name, k, a, out = Q()) {
+      out.copy(rest[name + (k + 1)].q);
+      if (!a) return out;
+      return out.multiply(q.setFromEuler(angles.set(-a[k] * RAD, k ? 0 : (a[4] ?? 0) * RAD * mirror, k ? 0 : (a[3] ?? 0) * RAD * mirror, 'ZXY')));
+    },
+    place: name => rest[name].p,
+    curl(fingers) { for (const f of FINGERS) { arm.fingers[f] = fingers[f]; for (let k = 0; k < 3; k++) arm.joint(f, k, fingers[f], bones[f + (k + 1)].quaternion); } },
+    set({ at, turn, fingers }) {
+      arm.at.copy(at); arm.turn.copy(turn);
+      if (fingers) arm.curl(fingers);
+      // Two bones to the wrist. Too far = the arm comes from a nearer shoulder, a hand never lets go of what it holds
+      from.copy(arm.shoulder);
+      way.subVectors(at, from);
+      let d = way.length();
+      const full = (upperLength + foreLength) * 0.995;
+      way.divideScalar(d || 1);
+      if (d > full) { from.copy(at).addScaledVector(way, -full); d = full; }
+      const along = (upperLength ** 2 - foreLength ** 2 + d * d) / (2 * d), out = Math.sqrt(max(0, upperLength ** 2 - along * along));
+      pole.copy(arm.elbow).addScaledVector(way, -arm.elbow.dot(way)).normalize();
+      bend.copy(from).addScaledVector(way, along).addScaledVector(pole, out);
+      parent.identity();
+      bones.upper.position.copy(from);
+      pole.negate();
+      aim(bones.upper, end.subVectors(bend, from).normalize(), pole);
+      aim(bones.fore, end.subVectors(at, bend).normalize(), pole);
+      // The lower forearm turns with the hand, but only around itself
+      const grip = Q().copy(turn).multiply(BONE);
+      const dorsal = V().copy(Z).applyQuaternion(grip), forward = V().copy(end);
+      if (Math.abs(dorsal.dot(forward)) > 0.8) dorsal.lerp(V().copy(Y).applyQuaternion(grip).multiplyScalar(dorsal.dot(forward) > 0 ? -1 : 1), 0.7);   // a hand bent back does not flip the sleeve
+      aim(bones.twist, forward, dorsal);
+      bones.hand.quaternion.copy(parent).invert().multiply(grip);
+      return arm;
+    }
+  };
+  holder.position.set(0, 0, 0); holder.quaternion.identity(); holder.updateMatrixWorld(true);
+  return arm;
+}
+
+// shoulders = where the right one is, elbow = the way the right elbow points
+export async function createArms(url, { shoulder = [0.19, -0.2, 0.18], elbow = [0.45, -1, 0.1] } = {}) {
+  const files = await Promise.all([loadModel(url), loadModel(url)]), root = new THREE.Group();
+  root.name = 'arms';
+  mirrored(files[1].root);
+  const [right, left] = files.map((f, i) => { const g = new THREE.Group(); g.add(f.root); root.add(g); return createArm(f.root, i ? 'left' : 'right', { shoulder: [shoulder[0] * (i ? -1 : 1), shoulder[1], shoulder[2]], elbow: [elbow[0] * (i ? -1 : 1), elbow[1], elbow[2]] }); });
+  return { root, right, left };
+}

@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { row } from '../lib/library.js';
 import { applyPose } from '../weapon/pose.js';
 import { createWeaponPanel } from '../weapon/panel.js';
+import { createGripsView } from './grips-view.js';
 import { loadModel } from './models.js';
 import { createPicture } from './picture.js';
 import { lightFromScene } from './surroundings.js';
@@ -53,7 +54,7 @@ export function createWeaponsView(root, setSub) {
 
   const plane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0);   // keeps what is left of it
   const inside = new THREE.MeshBasicMaterial({ color: '#8c4a43', side: THREE.BackSide, clippingPlanes: [plane] });   // the inner side of a cut wall seen through the cut looks like the cut itself
-  let weapon = null, nodes = {}, rests = new Map(), away = new Map(), skins = [], rounds = [], panel = null, pose = null;
+  let weapon = null, nodes = {}, rests = new Map(), away = new Map(), skins = [], rounds = [], panel = null, pose = null, hands = null;
   let spread = 0, filled = 0, cut = null, names = false, writing = true, picked = null, alone = false, shown = false, dirty = true, frame = 0, turn = 0, fly = null;
   const draw = () => { dirty = true; };
   controls.addEventListener('change', draw);
@@ -96,7 +97,8 @@ export function createWeaponsView(root, setSub) {
       if (!whole && !p.layer) { o.material.side = THREE.FrontSide; const f = new THREE.Mesh(o.geometry, inside); f.visible = false; f.userData.fill = true; o.add(f); }
     }
     message.hidden = true;
-    if (weapon.mechanics) { foot.hidden = false; panel = createWeaponPanel(foot, { spec: weapon.mechanics, show(p) { pose = p; place(); keepInView(); } }); }
+    if (weapon.hands) hands = createGripsView({ weapon, nodes, root: model.root, scene, changed: () => place(), panel: () => { if (weapon === next) drawSide(); } });
+    if (weapon.mechanics) { foot.hidden = false; panel = createWeaponPanel(foot, { spec: weapon.mechanics, show(p, { state }) { pose = p; hands?.live(state); place(); keepInView(); } }); }
     else foot.hidden = true;
     filled = weapon.fill?.start ?? 0;
     if (weapon.fill) pose = weapon.fill.pose(filled);
@@ -127,7 +129,7 @@ export function createWeaponsView(root, setSub) {
     picture.look.aoReach = [l * 0.05, l * 0.05];
   }
   function clear() {
-    panel?.dispose(); panel = null; pose = null; laid = 0; picked = null; alone = false;
+    panel?.dispose(); hands?.dispose(); panel = null; pose = null; hands = null; laid = 0; picked = null; alone = false;
     foot.replaceChildren();
     for (const o of skins) o.material.dispose();
     if (weapon) scene.children.filter(o => o !== sun && o !== sun.target).forEach(o => scene.remove(o));
@@ -138,18 +140,19 @@ export function createWeaponsView(root, setSub) {
   function place() {
     if (!weapon) return;
     for (const [o, r] of rests) { o.position.copy(r.position); o.quaternion.copy(r.quaternion); o.scale.copy(r.scale); }
-    if (pose) {
-      applyPose(nodes, pose);
-      for (const g of rounds) { const kind = pose[g.name]?.kind; g.traverse(o => { if (/^(case|primer|bullet|case_fired)$/.test(o.name)) o.visible = (o.name === 'case_fired') === (kind === 'case'); }); }
+    const only = hands?.show, wanted = hands?.pose() ?? pose;   // a grip may want its part alone and at rest
+    if (wanted) {
+      applyPose(nodes, wanted);
+      for (const g of rounds) { const kind = only ? 'live' : wanted[g.name]?.kind; if (only) g.visible = true; g.traverse(o => { if (/^(case|primer|bullet|case_fired)$/.test(o.name)) o.visible = (o.name === 'case_fired') === (kind === 'case'); }); }
     }
     for (const [o, v] of away) {
-      const off = pose?.[o.name]?.off;   // a unit taken off lies aside
+      const off = wanted?.[o.name]?.off;   // a unit taken off lies aside
       if (off) o.visible = true;
-      if (off || spread) o.position.addScaledVector(away.get(nodes[pose?.[o.name]?.with]) ?? v, off ? Math.max(spread, 1) : spread);
+      if (off || spread) o.position.addScaledVector(away.get(nodes[wanted?.[o.name]?.with]) ?? v, off ? Math.max(spread, 1) : spread);
     }
     for (const o of skins) {
       const p = o.userData.part, mark = o.name.startsWith('markings');
-      const show = !(mark && !writing) && !(alone && picked && !inPart(o, picked));
+      const show = !(mark && !writing) && !(alone && picked && !inPart(o, picked)) && !(only && !only.some(id => inPart(o, id)));
       o.layers.mask = show ? 1 : 0;
       const f = o.children.find(c => c.userData.fill);
       if (f) { f.visible = cut !== null; f.layers.mask = o.layers.mask; }
@@ -160,6 +163,7 @@ export function createWeaponsView(root, setSub) {
       o.material.emissiveIntensity = on ? 0.35 : 0;
     }
     if (cut !== null) plane.constant = cut;
+    hands?.place();
     draw();
   }
   // Parts laid aside while taking apart would be out of the picture, so the camera steps back when one goes off or on
@@ -182,6 +186,7 @@ export function createWeaponsView(root, setSub) {
       for (let p = o; p; p = p.parent) seen &&= p.visible;
       if (seen) { o.geometry.boundingBox ?? o.geometry.computeBoundingBox(); box.union(one.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld)); }
     }
+    if (!id) for (const p of hands?.points() ?? []) box.expandByPoint(p);
     return box;
   }
   function look(name, now, id) {
@@ -253,7 +258,8 @@ export function createWeaponsView(root, setSub) {
       check('Names of parts', names, on => { names = on; draw(); }),
       ...writes ? [check('Writing on the metal', writing, on => { writing = on; place(); })] : []] : [],
       ...p ? [el('h2', { textContent: p.name }), el('p', { textContent: p.note ?? '' }), el('div', { className: 'w-buttons' }, button('Only this part', alone, () => { alone = !alone; place(); drawSide(); look(null, false, alone ? picked : null); }), button('Come closer', null, () => look(null, false, picked)))]
-        : !all.length ? [] : [el('p', { className: 'w-hint', textContent: 'Click a part to see what it does.' })]);
+        : !all.length ? [] : [el('p', { className: 'w-hint', textContent: 'Click a part to see what it does.' })],
+      ...hands ? [hands.draw()] : []);
   }
   tools.append(...Object.keys(SIDES).map(n => button(n, null, () => look(n))));
 
@@ -313,7 +319,7 @@ export function createWeaponsView(root, setSub) {
   }
 
   return {
-    get weapon() { return weapon; }, get nodes() { return nodes; }, open, look, pick,
+    get weapon() { return weapon; }, get nodes() { return nodes; }, get hands() { return hands; }, camera, controls, open, look, pick,
     set({ spread: s = spread, cut: c = cut, names: n = names }) { spread = s; cut = c; names = n; place(); drawSide(); },
     render() { fly && (camera.position.copy(fly.position), controls.target.copy(fly.target), fly = null); controls.update(); drawNames(); picture.render(scene, camera); },
     show(sub) {

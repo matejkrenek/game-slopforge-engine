@@ -10,6 +10,7 @@
 //   width: half of the width in metres, how far the cut can go
 //   mechanics: how it moves (see weapon/), adds the playback at the bottom
 //   fill: { name, max, start, pose(n) } a slider that puts it into a pose, such as the number of rounds in a magazine
+//   hands: { model: arms, grips: [...] see grips.js, eyes: [x, y, z] where the eyes are, in metres from the weapon } shows how it is held and lets the grips be changed
 //   side: 'Left' | 'Right' | 'Top' | 'Front' | 'Back' where it is seen from first
 // }
 export const WEAPONS = [];
