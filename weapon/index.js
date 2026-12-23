@@ -2,7 +2,7 @@
 export { EVENTS, createBus } from './events.js';
 export { createMagazine, makeRound } from './magazine.js';
 export { createPistol, feelOf } from './pistol.js';
-export { along, applyPose, magazinePose, poseOf, valuesOf } from './pose.js';
+export { along, applyPose, faceOf, magazinePose, poseOf, valuesOf } from './pose.js';
 export { createJournal } from './journal.js';
 export { record, snapshot } from './record.js';
-export { createWeaponSound } from './sound.js';
+export { createWeaponSound, soundName } from './sound.js';

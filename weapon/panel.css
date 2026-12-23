@@ -8,3 +8,5 @@
 .wp-line{position:relative;height:84px;background:var(--field);cursor:ew-resize;touch-action:none}
 .wp-line canvas{position:absolute;inset:0;width:100%;height:100%}
 .wp-head{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--time);pointer-events:none}
+.wp-bar .wp-quick{min-height:30px;padding:0 14px;background:var(--pick);color:#fff}
+.wp-bar [aria-pressed=false]{opacity:.45}
