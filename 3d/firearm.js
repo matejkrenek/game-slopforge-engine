@@ -12,6 +12,7 @@
 //   case: { radius, length, mass, away: [right, up, back] m/s, spin: [x, y, z] rad/s, vary: share of chance }
 // }
 // gun.attach('sight', option, object) puts a sight or another thing on the weapon, option is described at `attachments` in weapons.js, null takes it off
+// More weapons: createFirearm(stage, {...}, { held: false }) for those that wait, then gun.take() swaps the one in the hand. update() is called for all of them, what a waiting one has shot goes on
 // Sends case-hit, case-rest and bullet-hit to weapon.bus, so sound hears everything in one place
 import * as THREE from 'three';
 import { applyPose, createPistol, faceOf, magazinePose, poseOf, valuesOf } from '../weapon/index.js';
@@ -30,20 +31,19 @@ import { openSkin } from './skins.js';
 const ROUND = /^(case|primer|bullet|case_fired)$/, MM = 0.001, HELD_TIME = 0.06, BLEND = 0.35;
 const rnd = k => 1 + (Math.random() * 2 - 1) * k;
 
-export async function createFirearm(stage, { model, round, mechanics, shooting, hands: worn = null }, { most = 200, fire = {} } = {}) {
+export async function createFirearm(stage, { model, round, mechanics, shooting, hands: worn = null }, { most = 200, fire = {}, held = true } = {}) {
   const { scene, person } = stage, C = shooting.case, weapon = createPistol(mechanics);
   const [gun, one, arms] = await Promise.all([loadModel(model), loadModel(round), worn && createArms(worn.model, worn)]), nodes = Object.fromEntries(gun.parts), rounds = [];
   const put = (name, into) => { const g = into ?? new THREE.Group(); if (!into) { g.name = name; gun.root.add(g); nodes[name] = g; } const copy = one.root.clone(true); copy.traverse(o => { o.castShadow = false; }); g.add(copy); rounds.push([name, copy]); };
   for (const name of gun.parts.keys()) if (/^mag_round_/.test(name)) put(name, nodes[name]);
   put('round_chamber'); put('round_feed');
-  stage.hold(gun.root, shooting.pose);
   const hands = arms && createHands(arms, worn.grips, name => firearm.instead[name] ?? nodes[name] ?? gun.root);
-  const skin = arms && worn.skins ? openSkin(worn.skins, one => arms.wear(one.model).then(on => { if (on) stage.wear(arms.root); }).catch(console.error)) : null;
+  const isHeld = () => gun.root.parent === person.hand;
+  const skin = arms && worn.skins ? openSkin(worn.skins, one => arms.wear(one.model).then(on => { if (on && isHeld()) stage.wear(arms.root); }).catch(console.error)) : null;
   if (skin?.now.model) await arms.wear(skin.now.model).catch(console.error);
-  if (hands) { stage.wear(arms.root); for (const side of ['right', 'left']) hands.hold(side, worn[side] ?? null, { time: 0 }); }
+  if (hands) { for (const side of ['right', 'left']) hands.hold(side, worn[side] ?? null, { time: 0 }); }
 
   const recoil = createRecoil(shooting.recoil), gunfire = createGunfire(scene, fire), marks = new Map(), queue = [];
-  person.kick = recoil;
   scene.add(createMarks().mesh);   // empty, only so that its shader is ready before the first hit
   const bullets = createBallistics({ drag: shooting.drag, parent: scene, onHit: struck });
   bullets.look = pick(['bullet']);
@@ -164,7 +164,14 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
         (option.parent ? nodes[option.parent] : gun.root).add(object);
         attached.set(slot, { option, object });
       }
+      if (isHeld()) firearm.take();
+    },
+    get held() { return isHeld(); },
+    // Into the hand, instead of what is there
+    take() {
       stage.hold(gun.root, Object.assign({}, shooting.pose, ...[...attached.values()].map(a => a.option.pose)));
+      stage.wear(arms?.root ?? null);
+      person.kick = recoil;
       firearm.place();
     },
     // Before the first picture and after a jump to another state
@@ -175,6 +182,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
       for (const name in eased) firearm.extra[name] = eased[name].step(eased[name].to, dt);
       gunfire.pace = stage.loop?.speed ?? 1;
       gunfire.update(dt); recoil.update(dt); bullets.update(dt); bodies.update(dt);
+      if (!isHeld()) { queue.length = 0; gunfire.draw(); pile(); return; }
       // In steps, so that the finger slows down at the wall whatever the frame rate
       for (let left = dt; left > 1e-9; left -= 0.002) { if (pulling) firearm.trigger(true); weapon.update(Math.min(left, 0.002)); }
       pose();
@@ -189,6 +197,11 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
       pile();
     }
   };
-  firearm.place();
+  if (held) firearm.take();
+  else {
+    pose();
+    // Its textures go to the graphics card now, not when it is drawn for the first time
+    for (const root of [gun.root, arms?.root]) root?.traverse(o => { for (const m of [o.material ?? []].flat()) for (const v of Object.values(m)) if (v?.isTexture) stage.picture.renderer.initTexture(v); });
+  }
   return firearm;
 }
