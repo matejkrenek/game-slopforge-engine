@@ -80,8 +80,15 @@ export const FOLDERS = {
 };
 export const sounds = Object.values(FOLDERS).flat();
 export const places = {};
+// A folder that already exists gets the new sounds at its end, a sound with the id of a default one replaces it
 export function addSounds(folders) {
-  for (const [name, list] of Object.entries(folders)) { FOLDERS[name] = list; places[name] = list.map(x => x.id); sounds.push(...list); }
+  for (const [name, list] of Object.entries(folders)) {
+    const ids = new Set(list.map(x => x.id)), keep = x => !ids.has(x.id);
+    for (const f of Object.keys(FOLDERS)) { FOLDERS[f] = FOLDERS[f].filter(keep); places[f] = FOLDERS[f].map(x => x.id); }
+    FOLDERS[name] = [...(FOLDERS[name] ?? []), ...list];
+    places[name] = FOLDERS[name].map(x => x.id);
+    sounds.splice(0, sounds.length, ...sounds.filter(keep), ...list);
+  }
 }
 // Leaves only what the interface itself needs, for projects that start from nothing
 const BASIC = ['hover', 'open-window', 'close-window', 'click', 'confirm', 'back', 'error'];
