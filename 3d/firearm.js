@@ -9,6 +9,7 @@
 //   zero: distance in m where the sights are right, spread: radians of chance, drag: of the air, see ballistics.js
 //   finger: { slack, press } speeds of the trigger finger in mm/s before the wall and through it
 //   fire: how strong the flash and smoke are, about 1
+//   felt: { event: what the player feels on the whole screen and in the ears, see senses.js }
 //   case: { radius, length, mass, away: [right, up, back] m/s, spin: [x, y, z] rad/s, vary: share of chance }
 // }
 // gun.attach('sight', option, object) puts a sight or another thing on the weapon, option is described at `attachments` in weapons.js, null takes it off
@@ -66,7 +67,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   let pulling = false, end = 0, sight = null, hot = null;
   const v = new THREE.Vector3(), w = new THREE.Vector3(), m4 = new THREE.Matrix4(), size = new THREE.Vector3(), q = new THREE.Quaternion(), tilt = new THREE.Quaternion(), angles = new THREE.Euler();
   const at = name => nodes[name].getWorldPosition(new THREE.Vector3()), turned = list => new THREE.Vector3(...list).applyQuaternion(q);
-  weapon.on(e => { if (HANDLED[e.name]) queue.push(e); });
+  weapon.on(e => { if (HANDLED[e.name] || shooting.felt?.[e.name]) queue.push(e); });
 
   // An event of the surroundings, heard from its place. late = how long before the end of this frame it happened
   function send(name, point, late, data) {
@@ -188,7 +189,11 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
       pose();
       gun.root.updateWorldMatrix(true, true);
       gun.root.getWorldQuaternion(q);
-      for (const e of queue.splice(0)) HANDLED[e.name](e, Math.max(0, end - e.t));
+      for (const e of queue.splice(0)) {
+        const late = Math.max(0, end - e.t);
+        HANDLED[e.name]?.(e, late);
+        stage.senses?.feel(shooting.felt?.[e.name], e.name === 'fire' ? 1 : e.force ?? 1, late);
+      }
       person.place();
       gun.root.updateWorldMatrix(true, true);
       hands?.update(dt, values());
