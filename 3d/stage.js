@@ -15,7 +15,6 @@ import { PROJECT } from '../project.js';
 import { createLoop } from '../2d/loop.js';
 import { createInput } from '../2d/input.js';
 import { HELD, createPicture } from './picture.js';
-import { createBody } from './body.js';
 import { createPerson } from './person.js';
 import { createSenses } from './senses.js';
 import { createWatch, QUALITY } from './quality.js';
@@ -29,9 +28,8 @@ const KEY = 'quality3d', LOCK_REST = 1300;   // a browser refuses to take the mo
 //   light          [x, y, z] the place from which the light of the surroundings is taken (the eyes at the start)
 //   look           values of the picture, see picture.js
 //   person         values of the player, see person.js
-//   body           false = the player casts no shadow, see body.js. Without it only things in the hand do
 //   quality        'auto' (from the highest down until it is smooth), 'high', 'medium' or 'low'. What the player chose by setQuality wins
-//   actions        controls, see 2d/input.js. `aim` is the right button of the mouse, `run` Shift, `leanLeft` and `leanRight` Q and E
+//   actions        controls, see 2d/input.js. `aim` is the right button of the mouse, `run` Shift, `leanLeft` and `leanRight` Q and E, `crouch` C, `jump` Space
 //   live           ids of screens during which the game runs and the mouse belongs to it (['hud'])
 //   away           id of the screen shown when the player lets the mouse go by Esc. A click on it outside its buttons goes back
 //   data, models, render, hearing, rate   as in createStage2d. Places of sounds are metres
@@ -51,11 +49,9 @@ export function createStage3d(host, options = {}) {
   let chosen = options.quality ?? 'auto';
   try { const kept = localStorage.getItem(KEY); if (kept === 'auto' || QUALITY[kept]) chosen = kept; } catch {}
   const scene = new THREE.Scene(), person = createPerson(options.person), picture = createPicture(canvas, { ...options.look, quality: chosen === 'auto' ? 'high' : chosen });
-  const body = options.body === false ? null : createBody(person, options.person);
   scene.add(person.hand);
-  if (body) scene.add(body.root);
   let W = 640, H = HEIGHT, saved = [], moods = {}, screens = [], mood = null, song = false, used = null, drag = null, watch = createWatch(picture), last = live[0], locked = false, free = false, released = -1e9, asking = 0, built = null, turn = 0;
-  const input = createInput(paper, { get w() { return W; }, get h() { return H; }, toWorld: (x, y) => ({ x, y }) }, { ...options, actions: { aim: ['Mouse2', 'Pad6'], run: ['ShiftLeft', 'ShiftRight', 'Pad10'], leanLeft: ['KeyQ'], leanRight: ['KeyE'], ...options.actions } });
+  const input = createInput(paper, { get w() { return W; }, get h() { return H; }, toWorld: (x, y) => ({ x, y }) }, { ...options, actions: { aim: ['Mouse2', 'Pad6'], run: ['ShiftLeft', 'ShiftRight', 'Pad10'], leanLeft: ['KeyQ'], leanRight: ['KeyE'], crouch: ['KeyC'], jump: ['Space'], ...options.actions } });
   const senses = createSenses();
   const sfx = createEffects({ reach: 60, side: 5, ...options.hearing }), uiSounds = createUiSounds(), music = createMusic();
   const uiHost = {
@@ -109,14 +105,14 @@ export function createStage3d(host, options = {}) {
     person.look(e.movementX, e.movementY);
   });
 
-  // One press leans, the same key again straightens, the other one goes to the other side. Read every frame, fixed steps are rare in slow motion
-  const leanKeys = { leanLeft: false, leanRight: false };
-  function lean() {
+  // One press leans, the same key again straightens, the other one goes to the other side. Crouching is the same. Read every frame, fixed steps are rare in slow motion
+  const keys = {}, pressed = action => { const now = input.down(action), was = keys[action]; keys[action] = now; return now && !was; };
+  function posture() {
     for (const [action, side] of [['leanLeft', -1], ['leanRight', 1]]) {
-      const now = input.down(action);
-      if (now && !leanKeys[action]) person.leaning = person.leaning === side ? 0 : side;
-      leanKeys[action] = now;
+      if (pressed(action)) person.leaning = person.leaning === side ? 0 : side;
     }
+    if (pressed('crouch')) person.crouching = !person.crouching;
+    if (pressed('jump')) person.jump();
   }
 
   const loop = createLoop({
@@ -127,15 +123,14 @@ export function createStage3d(host, options = {}) {
       if (!loop.paused) {
         const a = input.aim;
         if (a) person.look(a.x * Math.abs(a.x) * real * 1500, a.y * Math.abs(a.y) * real * 1000);
-        lean();
+        posture();
         person.update(real * loop.speed, input.move, input.down('aim'), input.down('run'));
-        body?.update();
         senses.update(real * loop.speed);
         options.frame?.(real * loop.speed, stage);
         if (chosen === 'auto' && !document.hidden) watch(real);
       } else input.step();
       picture.shock = senses.shock;
-      picture.render(scene, person.camera, person.hand.children.length ? person.heldCamera : null);
+      picture.render(scene, person.camera, person.hand.children.length ? person.heldCamera : null, person.bent > 0.5);
       ctx.clearRect(0, 0, W, H);
       options.paint?.(ctx, W, H, stage);
       uiSounds.watch(data);
@@ -206,28 +201,11 @@ export function createStage3d(host, options = {}) {
   watcher.observe(host);
   for (const type of ['pointerup', 'keydown']) on(paper, type, () => { if (mood && !song) stage.tune(mood); });
 
-  // --- Things in the hand: drawn by the second camera, and in the world only as a shadow
-  const ghost = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
-  let shadows = [], worn = null, wornShadows = [];
+  // --- Things in the hand: drawn only by the second camera
+  let worn = null;
   const spot = new THREE.Vector3();
 
-  function dress(object) {
-    const meshes = [], made = [];
-    object?.traverse(o => { if (o.isMesh && !o.userData.ghost) meshes.push(o); });
-    for (const o of meshes) {
-      o.layers.set(HELD);
-      o.receiveShadow = true;
-      if (!o.castShadow) continue;
-      const s = o.isSkinnedMesh ? new THREE.SkinnedMesh(o.geometry, ghost) : new THREE.Mesh(o.geometry, ghost);
-      if (o.isSkinnedMesh) { s.bind(o.skeleton, o.bindMatrix); s.frustumCulled = o.frustumCulled; }
-      s.castShadow = true;
-      s.userData.ghost = true;
-      s.raycast = () => {};
-      o.add(s);
-      made.push(s);
-    }
-    return made;
-  }
+  function dress(object) { object?.traverse(o => { if (o.isMesh) { o.layers.set(HELD); o.receiveShadow = true; } }); }
 
   const stage = {
     scene, person, senses, camera: person.camera, picture, input, loop, ui, sfx, uiSounds, music, data, canvas, paper,
@@ -245,18 +223,16 @@ export function createStage3d(host, options = {}) {
     },
     // Puts an object into the hand, null = nothing. pose is described at hold() in person.js. Call again after parts with a mesh were added to it
     hold(object, pose) {
-      for (const s of shadows) s.removeFromParent();
       person.hold(object, pose);
-      shadows = dress(object);
+      dress(object);
       return object;
     },
     // Arms of the player, or anything else that moves with the eyes beside the thing in the hand, null = nothing. Its space: the eyes are at zero and look to -Z
     wear(object) {
-      for (const s of wornShadows) s.removeFromParent();
       worn?.removeFromParent();
       worn = object;
       if (object) person.hand.add(object);
-      wornShadows = dress(object);
+      dress(object);
       return object;
     },
     // A thing with a place in the world that hands touch, for example on a table while `person.focus` is on: it is drawn with the hands. To be called once

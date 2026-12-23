@@ -130,6 +130,15 @@ export function createPicture(canvas, { quality = 'high', ...look } = {}) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;   // the one whose softness follows light.shadow.radius
   renderer.shadowMap.autoUpdate = false;          // once a frame, see render()
+  // The player casts no shadow on the world, only on what is in the hands: the world and the hands have shadow maps of their own, drawn one after the other
+  let casting = 1, near = null;   // layers that cast now, near = only lamps that reach this camera
+  const lamps = renderer.shadowMap.render, spot = new THREE.Vector3();
+  renderer.shadowMap.render = (lights, scene, camera) => {
+    const { mask } = camera.layers;
+    camera.layers.mask = casting;
+    lamps.call(renderer.shadowMap, near ? lights.filter(l => l.isDirectionalLight || spot.setFromMatrixPosition(l.matrixWorld).distanceTo(near.position) < l.shadow.camera.far + 1) : lights, scene, camera);
+    camera.layers.mask = mask;
+  };
   renderer.toneMapping = look.tone;
   renderer.info.autoReset = false;
 
@@ -193,13 +202,14 @@ export function createPicture(canvas, { quality = 'high', ...look } = {}) {
     setQuality(id) { if (!QUALITY[id] || id === level) return; level = id; q = QUALITY[id]; if (size[0]) make(); picture.onQuality?.(id); },
     onQuality: null,
     resize(w, h, dpr = 1) { if (w === size[0] && h === size[1] && dpr === size[2]) return; size = [w, h, dpr]; make(); },
-    // held = camera for the things in the hand, null = nothing is held
-    render(scene, camera, held = null) {
+    // held = camera for the things in the hand, null = nothing is held, touching = the hands work on something in the world, so their shadow falls on it too
+    render(scene, camera, held = null, touching = false) {
       if (!targets) return;
       const { world, held: hand, joined, corners, glow } = targets;
       renderer.info.reset();
       sized(scene, q.shadow);
       renderer.toneMappingExposure = look.exposure;
+      casting = touching ? 1 | 1 << HELD : 1; near = null;
       renderer.shadowMap.needsUpdate = true;
       renderer.setRenderTarget(world);
       renderer.setClearColor(0, 1);
@@ -214,7 +224,10 @@ export function createPicture(canvas, { quality = 'high', ...look } = {}) {
         const dimmed = [];
         scene.traverse(o => { if (!o.isLight) return; o.layers.enable(HELD); if (o.userData.held !== undefined) { dimmed.push([o, o.intensity]); o.intensity *= o.userData.held; } });
         scene.background = null;
+        if (!touching) { casting = 1 | 1 << HELD; near = held; renderer.shadowMap.needsUpdate = true; }
         renderer.render(scene, held);
+        renderer.shadowMap.needsUpdate = false;
+        casting = 1; near = null;
         scene.background = back;
         for (const [light, full] of dimmed) light.intensity = full;
       }
