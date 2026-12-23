@@ -214,6 +214,15 @@ sfx.fade('step', 0.12);                                       // what is left of
 ### Music
 A song (`SONGS`) is a loop of aligned stems that always play together, a situation (`SITUATIONS`) picks a song and mixes the stems. All stems of a song must have exactly the same length. `const music = createMusic(); await music.play(); music.set(situation)`, `music.prepare([ids])` loads ahead, `music.muffle(true)` takes the treble away smoothly and `false` gives it back, `music.linger(9)` before a `set` lets the song that plays now ring out for about 9 s under the next one. It can only start after a click.
 
+**Music that follows how much is going on** (`sound/score.js`): give the situations of a song a `level`, 0 = nothing happens, 1 = the worst. Between two of them it is mixed from both, so it grows and calms down without steps.
+```js
+const score = createScore();          // one for the whole game, it goes on from one stage to another
+score.play('hall');                   // a song by its id, another one comes in slowly over the old one
+score.level(0.6); score.update(dt);   // every frame. The level is followed quickly up and slowly down
+score.muffle(true); score.volume(0.5); score.prepare('street');
+```
+It waits for the first click by itself, is silent in a hidden tab, and mixes changed in the Sounds view apply. `mixAt(song, level)` is the mix alone.
+
 ## Story
 The Story view has two halves. **Script** is writing for the author, such as the background of the world and of characters: files in folders, in Markdown that looks formatted while writing (`story/writer.js`). A game does not read it. **Dialogues** is a tree of what characters say: characters, situations under them as deep as needed, lines, and questions the player can ask with answers and further questions. The panel Try it plays the talk.
 - `extend({ dialogues: [{ id, name, kids: [...] }], talkActions: { shop: 'Open the shop' } })`, the format is in `story/dialogues.js`. Ids are unique in the whole tree and must not change
