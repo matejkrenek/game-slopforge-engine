@@ -55,6 +55,7 @@ export function createWeaponsView(root, setSub) {
   const plane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0);   // keeps what is left of it
   const inside = new THREE.MeshBasicMaterial({ color: '#8c4a43', side: THREE.BackSide, clippingPlanes: [plane] });   // the inner side of a cut wall seen through the cut looks like the cut itself
   let weapon = null, nodes = {}, rests = new Map(), away = new Map(), skins = [], rounds = [], panel = null, pose = null, hands = null;
+  let fitted = {}, hidden = [];   // chosen attachments: { slot: { option, object } }, names of parts they hide
   let spread = 0, filled = 0, cut = null, names = false, writing = true, picked = null, alone = false, shown = false, dirty = true, frame = 0, turn = 0, fly = null;
   const draw = () => { dirty = true; };
   controls.addEventListener('change', draw);
@@ -80,11 +81,24 @@ export function createWeaponsView(root, setSub) {
       for (const name of model.parts.keys()) if (/^mag_round_/.test(name)) put(name, nodes[name]);
       put('round_chamber'); put('round_feed');
     }
-    const info = new Map(partsOf().map(p => [p.id, p]));
     for (const o of Object.values(nodes)) rests.set(o, { position: o.position.clone(), quaternion: o.quaternion.clone(), scale: o.scale.clone() });
     for (const p of partsOf()) if (p.away && nodes[p.id]) away.set(nodes[p.id], new THREE.Vector3(...p.away));
-    const meshes = [];
-    model.root.traverse(o => { if (o.isMesh) meshes.push(o); });
+    prepare(model.root);
+    message.hidden = true;
+    if (weapon.hands) hands = createGripsView({ weapon, nodes, root: model.root, scene, changed: () => place(), panel: () => { if (weapon === next) drawSide(); } });
+    if (weapon.mechanics) { foot.hidden = false; panel = createWeaponPanel(foot, { spec: weapon.mechanics, show(p, { state }) { pose = p; hands?.live(state); place(); keepInView(); } }); }
+    else foot.hidden = true;
+    filled = weapon.fill?.start ?? 0;
+    if (weapon.fill) pose = weapon.fill.pose(filled);
+    place();
+    fit();
+    look(weapon.side ?? 'Left', true);
+    drawList(); drawSide(); setSub(weapon.id);
+  }
+  // Every mesh gets a material of its own, so that it can be cut and lit up
+  function prepare(root) {
+    const info = new Map(partsOf().map(p => [p.id, p])), meshes = [];
+    root.traverse(o => { if (o.isMesh) meshes.push(o); });
     for (const o of meshes) {
       let part = o;
       while (part && !info.has(part.name)) part = part.parent;
@@ -96,16 +110,23 @@ export function createWeaponsView(root, setSub) {
       skins.push(o);
       if (!whole && !p.layer) { o.material.side = THREE.FrontSide; const f = new THREE.Mesh(o.geometry, inside); f.visible = false; f.userData.fill = true; o.add(f); }
     }
-    message.hidden = true;
-    if (weapon.hands) hands = createGripsView({ weapon, nodes, root: model.root, scene, changed: () => place(), panel: () => { if (weapon === next) drawSide(); } });
-    if (weapon.mechanics) { foot.hidden = false; panel = createWeaponPanel(foot, { spec: weapon.mechanics, show(p, { state }) { pose = p; hands?.live(state); place(); keepInView(); } }); }
-    else foot.hidden = true;
-    filled = weapon.fill?.start ?? 0;
-    if (weapon.fill) pose = weapon.fill.pose(filled);
-    place();
-    fit();
-    look(weapon.side ?? 'Left', true);
-    drawList(); drawSide(); setSub(weapon.id);
+  }
+  // Puts a thing from `attachments` on the weapon, null = as it is made
+  async function attach(slot, option) {
+    const mine = turn, object = await option?.build();
+    if (mine !== turn) return;
+    const old = fitted[slot];
+    if (old) { old.object.removeFromParent(); skins = skins.filter(o => { if (!inPart(o, old.object.name)) return true; o.material.dispose(); return false; }); }
+    delete fitted[slot];
+    if (option) {
+      object.name = 'attached_' + slot;
+      object.position.set(...(option.at ?? [0, 0, 0]));
+      (option.parent ? nodes[option.parent] : Object.values(nodes)[0]).add(object);
+      fitted[slot] = { option, object };
+      prepare(object);
+    }
+    hidden = Object.values(fitted).flatMap(f => f.option.hide ?? []);
+    place(); drawSide();
   }
   const partsOf = () => weapon.parts ?? [];
   const named = root => { const parts = new Map(); root.traverse(o => { if (o.name) parts.set(o.name, o); }); return { root, parts }; };
@@ -133,7 +154,7 @@ export function createWeaponsView(root, setSub) {
     foot.replaceChildren();
     for (const o of skins) o.material.dispose();
     if (weapon) scene.children.filter(o => o !== sun && o !== sun.target).forEach(o => scene.remove(o));
-    nodes = {}; rests = new Map(); away = new Map(); skins = []; rounds = [];
+    nodes = {}; fitted = {}; hidden = []; rests = new Map(); away = new Map(); skins = []; rounds = [];
   }
 
   // Everything goes back to rest, then to the pose of the mechanism and then apart
@@ -152,15 +173,15 @@ export function createWeaponsView(root, setSub) {
     }
     for (const o of skins) {
       const p = o.userData.part, mark = o.name.startsWith('markings');
-      const show = !(mark && !writing) && !(alone && picked && !inPart(o, picked)) && !(only && !only.some(id => inPart(o, id)));
+      const show = !(mark && !writing) && !(alone && picked && !inPart(o, picked)) && !hidden.some(id => inPart(o, id)) && !(only && !only.some(id => inPart(o, id)));
       o.layers.mask = show ? 1 : 0;
       const f = o.children.find(c => c.userData.fill);
       if (f) { f.visible = cut !== null; f.layers.mask = o.layers.mask; }
       o.material.clippingPlanes = cut !== null && !o.userData.whole ? [plane] : null;
       o.material.clipShadows = true;
       const on = picked && !alone && p && inPart(o, picked);
-      o.material.emissive.set(on ? '#2b66b1' : '#000000');
-      o.material.emissiveIntensity = on ? 0.35 : 0;
+      const { emissive } = o.material;   // a mark in a pane of glass has none, a part that shines by itself keeps its light
+      if (emissive) { const own = o.userData.shine ??= [emissive.clone(), o.material.emissiveIntensity]; if (on) emissive.set('#2b66b1'); else emissive.copy(own[0]); o.material.emissiveIntensity = on ? 0.35 : own[1]; }
     }
     if (cut !== null) plane.constant = cut;
     hands?.place();
@@ -198,6 +219,14 @@ export function createWeaponsView(root, setSub) {
     const far = Math.max(size.y / tall, across / tall / camera.aspect, 0.005) * 0.56 + (name === 'Left' || name === 'Right' ? size.x / 2 : size.length() * 0.12);
     fly = { target: middle.clone(), position: middle.clone().addScaledVector(to, far) };
     if (now) { controls.target.copy(fly.target); camera.position.copy(fly.position); fly = null; }
+    draw();
+  }
+
+  // The eye behind the sight
+  const eyeOf = () => Object.values(fitted).find(f => f.option.eye)?.option.eye ?? weapon.eye;
+  function lookThrough() {
+    const { at, far } = eyeOf(), target = new THREE.Vector3(...at);
+    fly = { target, position: target.clone().add(step.set(0, 0, far)) };
     draw();
   }
 
@@ -253,6 +282,9 @@ export function createWeaponsView(root, setSub) {
     cutRange.hidden = cut === null;
     side.replaceChildren(
       ...weapon.fill ? [range(weapon.fill.name, 0, weapon.fill.max, 1, filled, v => { filled = v; pose = weapon.fill.pose(v); place(); })] : [],
+      ...(weapon.attachments ?? []).flatMap(({ id, name, options }) => [el('h2', { textContent: name }), el('div', { className: 'w-buttons' },
+        ...[{ name: 'Own' }, ...options].map(o => button(o.name, (fitted[id]?.option.id ?? undefined) === o.id, () => attach(id, o.id ? o : null).catch(console.error))))]),
+      ...eyeOf() ? [el('div', { className: 'w-buttons' }, button('Look through the sight', null, lookThrough))] : [],
       ...all.length ? [range('Spread apart', 0, 1, 0.005, spread, v => { spread = v; place(); }),
       check('Cut open', cut !== null, on => { cut = on ? 0 : null; place(); drawSide(); if (on) look('Right'); }), cutRange,
       check('Names of parts', names, on => { names = on; draw(); }),
@@ -319,7 +351,7 @@ export function createWeaponsView(root, setSub) {
   }
 
   return {
-    get weapon() { return weapon; }, get nodes() { return nodes; }, get hands() { return hands; }, camera, controls, open, look, pick,
+    get weapon() { return weapon; }, get nodes() { return nodes; }, get hands() { return hands; }, camera, controls, open, look, pick, attach, lookThrough,
     set({ spread: s = spread, cut: c = cut, names: n = names }) { spread = s; cut = c; names = n; place(); drawSide(); },
     render() { fly && (camera.position.copy(fly.position), controls.target.copy(fly.target), fly = null); controls.update(); drawNames(); picture.render(scene, camera); },
     show(sub) {
