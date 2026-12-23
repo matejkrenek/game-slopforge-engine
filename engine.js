@@ -18,6 +18,7 @@ export { createKit } from './lib/kit.js';
 export { block, dome, domeRim, horn, loft } from './lib/shapes.js';
 export { createPixelRenderer, pixelate } from './lib/pixel.js';
 export { createMusic, SITUATIONS } from './sound/music.js';
+export { createScore, mixAt } from './sound/score.js';
 export { resolve, voicesOf, idleOf, beats } from './sound/pairing.js';
 export * as soundParts from './sound/parts.js';
 export { CHESTS as CRATE_KINDS, CHEST_SOUNDS } from './sound/crates.js';
