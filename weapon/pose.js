@@ -14,12 +14,15 @@ export function along(curve, v) {
 
 // Numbers that parts can follow (`by` in spec.moves)
 export function valuesOf(spec, s) {
-  const m = s.magazine?.mag.state, hand = m?.hand;
+  const m = s.magazine?.mag.state, hand = m?.hand, { cover, pitch } = spec.magazine;
+  // The slide presses the rounds in the grip down a little until it is behind them
+  const pressed = m && cover && !s.off[spec.strip[0]] ? along(cover, s.slide.x) * Math.max(0, 1 - s.magazine.depth / 5) / pitch : 0;
   return {
     slide: s.slide.x, trigger: s.trigger.x, touch: s.trigger.touch, disconnect: s.trigger.connected ? 0 : 1,
     striker: s.striker.x, stop: s.stop.up, lock: s.takedown.down, catch: s.latch.catch,
     magazine: s.magazine?.depth ?? spec.magazine.length,
-    column: m ? m.rounds.length + (hand?.press ?? 0) + m.rise : 0,   // height of the rounds over the follower, in rounds
+    pressed,
+    column: m ? m.rounds.length + (hand?.press ?? 0) + m.rise + pressed : 0,   // height of the rounds over the follower, in rounds
     grip: s.bolt || s.chamber ? 1 : 0                                 // the extractor holds something
   };
 }
@@ -29,8 +32,10 @@ export function poseOf(spec, s) {
   const pose = {}, v = valuesOf(spec, s);
   const of = part => pose[part] ??= { pos: [0, 0, 0], rot: [0, 0, 0], scale: [1, 1, 1], visible: true };
   follow(spec.moves, v, of);
-  for (const [unit, parts] of Object.entries(spec.units)) if (s.off[unit]) for (const p of parts) of(p).off = true;
-  if (s.magazine) column(spec, s.magazine.mag.state, of);
+  // What is still inside the slide goes away with it: `with` = the part it lies in
+  const [first] = spec.strip;
+  for (const [unit, parts] of Object.entries(spec.units)) if (s.off[first] || s.off[unit]) for (const p of parts) { of(p).off = true; if (!s.off[unit]) of(p).with = spec.units[first][0]; }
+  if (s.magazine) column(spec, s.magazine.mag.state, of, v.pressed);
   else of(spec.magazine.part).visible = false;
   const chamber = of('round_chamber'), feed = of('round_feed');
   round(chamber, s.chamber);
@@ -64,8 +69,8 @@ function follow(moves, v, of) {
 const round = (p, r) => { p.visible = !!r; p.kind = r?.kind ?? ''; };
 
 // Rounds in the magazine, 01 is the top one. After one is gone the rest rises from one place lower
-function column(spec, m, of) {
-  const n = m.rounds.length, down = m.rise + (m.hand?.press ?? 0);
+function column(spec, m, of, pressed = 0) {
+  const n = m.rounds.length, down = m.rise + (m.hand?.press ?? 0) + pressed;
   for (let i = 1; i <= spec.magazine.rounds; i++) {
     const p = of(spec.magazine.round(i));
     p.visible = i <= n;
