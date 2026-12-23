@@ -93,16 +93,19 @@ export function createScatter({ seed = 1, cell, things, ok = () => true, gap = (
   return function scatter(cx, cy) {
     const key = cx + ',' + cy;
     if (made.has(key)) return made.get(key);
-    const around = [], list = [], rnd = random('scatter', seed, cx, cy), mine = turn(cx, cy);
-    for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) if (turn(cx + x, cy + y) < mine) around.push(...scatter(cx + x, cy + y));
+    const all = [], list = [], rnd = random('scatter', seed, cx, cy), mine = turn(cx, cy);
+    for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) if (turn(cx + x, cy + y) < mine) all.push(...scatter(cx + x, cy + y));
     for (const thing of things(cx, cy, rnd)) for (let i = 0; i < tries; i++) {
       const x = (cx - 0.5 + rnd()) * cell, y = (cy - 0.5 + rnd()) * cell, room = thing.r + gap(thing);
       if (!ok(x, y, thing)) { if (i) continue; break; }   // the first try decides, else the edge of a place would be more crowded than its middle
-      if ([...around, ...list].some(o => Math.hypot(o.x - x, o.y - y) < o.r + Math.max(room, thing.r + gap(o)))) continue;
-      list.push({ ...thing, x, y });
+      let free = true;
+      for (const o of all) { const dx = o.x - x, dy = o.y - y, d = o.r + Math.max(room, thing.r + gap(o)); if (dx * dx + dy * dy < d * d) { free = false; break; } }
+      if (!free) continue;
+      const put = { ...thing, x, y };
+      list.push(put); all.push(put);
       break;
     }
-    if (made.size > 400) made.clear();
+    if (made.size > 3000) made.clear();
     made.set(key, list);
     return list;
   };

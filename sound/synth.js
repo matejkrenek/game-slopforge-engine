@@ -147,3 +147,20 @@ export function toWav(data) {
   data.forEach((x, i) => v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x)) * 32767, true));
   return new Blob([v], { type: 'audio/wav' });
 }
+
+// The end of a wave melts into its beginning, so that a loop has no gap
+export function seamless(data) {
+  let end = data.length, peak = 0;
+  for (const v of data) peak = Math.max(peak, Math.abs(v));
+  while (end > 2000 && Math.abs(data[end - 1]) < peak * 0.05) end--;
+  const mix = Math.floor(end * 0.25), from = Math.floor(end * 0.05), n = end - from - mix, to = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const k = Math.min(1, i / mix); to[i] = data[from + i] * Math.sqrt(k) + (i < mix ? data[from + n + i] * Math.sqrt(1 - k) : 0); }
+  return to;
+}
+
+// The same file is a worker too (workshop.js): it gets { sound } or { melt: a wave for seamless() } and sends a wave back, null = it cannot be computed
+if (typeof WorkerGlobalScope !== 'undefined' && globalThis instanceof WorkerGlobalScope) onmessage = e => {
+  let data = null;
+  try { data = e.data.melt ? seamless(e.data.melt) : render(e.data.sound); } catch (x) { console.error(x); }
+  postMessage(data, data ? [data.buffer] : []);
+};

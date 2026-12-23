@@ -6,7 +6,7 @@
 // as: a root may change the drawing of whatever is fitted on it, as(part) returns a part with the same id, such as a larger one (enlarge.js)
 // Fitted: { path: id of a part }, path = ids of sockets from the root, 'wing-l/tip'
 import { canvasOf } from '../ui/pixels.js';
-import { allSprites, edgeOf, picture, spriteOf } from './sprites.js';
+import { MEMORY, allSprites, edgeOf, picture, spriteOf } from './sprites.js';
 
 export const KINDS = {}, MARKS = {};   // id: name, added by extend({ parts: { kinds, marks } })
 export const partsOf = kind => allSprites().filter(s => s.part === kind);
@@ -38,7 +38,7 @@ export function compose(root, fitted) {
   const all = assemble(root, fitted), [mx, my] = middleOf(root);
   let rx = 1, ry = 1;
   for (const { part, x, y } of all.pieces) { rx = Math.max(rx, mx - x + 1, x + part.w - mx); ry = Math.max(ry, my - y + 1, y + part.h - my); }
-  const canvas = canvasOf(rx * 2 + 1, ry * 2 + 1), g = canvas.getContext('2d'), dx = rx - mx, dy = ry - my;
+  const canvas = canvasOf(rx * 2 + 1, ry * 2 + 1), g = canvas.getContext('2d', MEMORY), dx = rx - mx, dy = ry - my;
   for (const { part, x, y, flip } of all.pieces) {
     const img = picture({ ...part, turns: 0 }), e = edgeOf(part) ? 1 : 0;
     g.setTransform(flip ? -1 : 1, 0, 0, 1, x + dx + (flip ? part.w : 0), y + dy);

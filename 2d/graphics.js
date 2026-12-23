@@ -107,51 +107,86 @@ const WHITE = 0xffffffff, NONE = {};
 export function createGraphics(canvas, camera, { look = 'pixel', background = '#07060d', bloom = 0 } = {}) {
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, powerPreference: 'high-performance' });
   if (!gl) throw new Error('WebGL2 is not available');
-  const pixel = look === 'pixel', max = Math.min(8192, gl.getParameter(gl.MAX_TEXTURE_SIZE)), SIDE = 2048;
+  const pixel = look === 'pixel', max = Math.min(8192, gl.getParameter(gl.MAX_TEXTURE_SIZE)), SIDE = Math.min(2048, max);
   let programs, quad, buffer, room = 0, atlas, targets = [], big = null, W = 1, H = 1, density = 1;
 
-  // --- Atlas: every picture is drawn once, on its first use, and stays in one texture
-  let shelves = [], bottom = 0, deep = SIDE, entries = new Map(), glyphs = new Map(), placed = [], free = [], full = false;   // free: places of pictures that have changed since, for others of the same size
-  function put(img) {
-    const old = free.findIndex(s => s.w === img.width && s.h === img.height);
-    if (old >= 0) { const [spot] = free.splice(old, 1); placed.find(p => p[1] === spot)[0] = img; send(img, spot); return spot; }
-    const w = img.width + 2, h = img.height + 2;
-    let s = shelves.find(s => s.h >= h && s.h < h * 1.4 + 4 && s.x + w <= SIDE);
-    if (!s) {
-      while (bottom + h > deep && deep < max) { deep *= 2; upload(); }
-      if (bottom + h > deep) { full = true; return { x: 0, y: 0, w: 0, h: 0 }; }   // emptied and drawn again before the next frame
-      shelves.push(s = { y: bottom, h, x: 0 });
-      bottom += h;
+  // --- Atlas: every picture is drawn once, on its first use, and stays in one texture. When there is no room left, those not seen for the longest time give theirs up and are drawn again if they come back.
+  // It is cut into shelves, each with free places: { y, h, spans: [{ x, w }] from the left, used: how many pictures are on it }. Empty shelves next to each other are one
+  let shelves = [], bottom = 0, deep = SIDE * 2, entries = new Map(), glyphs = new Map(), full = false, tick = 0;
+  function place(w, h) {
+    let best = null, at = null;
+    for (const s of shelves) if (s.used && s.h >= h && s.h < h * 1.4 + 4 && (!best || s.h < best.h)) { const span = s.spans.find(p => p.w >= w); if (span) { best = s; at = span; } }
+    if (!best) {
+      const i = shelves.reduce((b, s, i) => !s.used && s.h >= h && (b < 0 || s.h < shelves[b].h) ? i : b, -1);
+      if (i >= 0) { const s = shelves[i]; if (s.h > h) shelves.splice(i + 1, 0, { y: s.y + h, h: s.h - h, spans: [{ x: 0, w: SIDE }], used: 0 }); s.h = h; best = s; }
+      else {
+        while (bottom + h > deep && deep < max) grow();
+        if (bottom + h > deep) return null;
+        shelves.push(best = { y: bottom, h, spans: [{ x: 0, w: SIDE }], used: 0 });
+        bottom += h;
+      }
+      [at] = best.spans;
     }
-    const spot = { x: s.x + 1, y: s.y + 1, w: img.width, h: img.height };
-    s.x += w;
-    placed.push([img, spot]);
-    send(img, spot);
+    const spot = { x: at.x + 1, y: best.y + 1, w: w - 2, h: h - 2, shelf: best };
+    at.x += w; at.w -= w; best.used++;
+    if (!at.w) best.spans.splice(best.spans.indexOf(at), 1);
     return spot;
   }
-  function send(img, spot) {
+  function release({ x, w, shelf: s }) {
+    if (!s) return;
+    const from = x - 1, to = x + w + 1, i = s.spans.findIndex(p => p.x >= to), at = i < 0 ? s.spans.length : i;
+    s.spans.splice(at, 0, { x: from, w: to - from });
+    for (const n of [at, at - 1]) { const p = s.spans[n], q = s.spans[n + 1]; if (p && q && p.x + p.w === q.x) { p.w += q.w; s.spans.splice(n + 1, 1); } }
+    if (--s.used) return;
+    s.spans = [{ x: 0, w: SIDE }];
+    let n = shelves.indexOf(s);
+    if (shelves[n - 1]?.used === 0) { shelves[n - 1].h += s.h; shelves.splice(n--, 1); }
+    if (shelves[n + 1]?.used === 0) { shelves[n].h += shelves[n + 1].h; shelves.splice(n + 1, 1); }
+    if (n === shelves.length - 1) bottom = shelves.pop().y;
+  }
+  // The oldest pictures make room for at least a part of the atlas, never those of the picture being drawn
+  function evict() {
+    let room = SIDE * deep / 8;
+    const old = [...entries].filter(([, e]) => !e.missing && e.used < tick - 1 && e.shots.length).sort((a, b) => a[1].used - b[1].used);
+    for (const [id, e] of old) { if (room <= 0) break; for (const s of e.shots) if (s) room -= (s.w + 2) * (s.h + 2); forget(id); }
+    return old.length > 0;
+  }
+  function forget(id) { for (const s of entries.get(id)?.shots ?? []) if (s) release(s); entries.delete(id); }
+  function put(img) {
+    const w = img.width + 2, h = img.height + 2;
+    if (w > SIDE) { console.error('A picture is wider than ' + (SIDE - 2)); return { x: 0, y: 0, w: 0, h: 0 }; }
+    let spot = place(w, h);
+    while (!spot && evict()) spot = place(w, h);
+    if (!spot) { full = true; return { x: 0, y: 0, w: 0, h: 0 }; }   // emptied and drawn again before the next frame
     gl.bindTexture(gl.TEXTURE_2D, atlas);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    if (!pixel) gl.texSubImage2D(gl.TEXTURE_2D, 0, spot.x - 1, spot.y - 1, w, h, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(w * h * 4));   // nothing of what was there before shines in from the edge
     gl.texSubImage2D(gl.TEXTURE_2D, 0, spot.x, spot.y, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    return spot;
   }
-  function upload() {
-    if (atlas) gl.deleteTexture(atlas);
+  // Twice as deep. The graphics card copies what is there by itself
+  function grow() {
+    const from = gl.createFramebuffer(), old = atlas, was = deep;
+    deep *= 2;
     atlas = texture(SIDE, deep, !pixel);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    for (const [img, s] of placed) gl.texSubImage2D(gl.TEXTURE_2D, 0, s.x, s.y, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, from);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, old, 0);
+    gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, SIDE, was);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(from); gl.deleteTexture(old);
   }
-  function wipe() { shelves = []; placed = []; free = []; entries.clear(); glyphs.clear(); bottom = 0; full = false; }
+  function wipe() { shelves = []; entries.clear(); glyphs.clear(); bottom = 0; full = false; }
   function entry(id) {
     let e = entries.get(id);
-    if (e) return e;
+    if (e) { e.used = tick; return e; }
     const s = typeof id === 'string' ? spriteOf(id) : null;
-    if (s) e = { s, n: frameCount(s), turns: s.turns ?? 0, shots: [], edge: edgeOf(s) && pixel ? 2 : 0 };
+    if (s) e = { s, n: frameCount(s), turns: s.turns ?? 0, shots: [], edge: edgeOf(s) && pixel ? 2 : 0, used: tick };
     else { e = { missing: true }; console.error('Unknown sprite: ' + id); }
     entries.set(id, e);
     return e;
   }
   const shot = (e, f, turn) => e.shots[f * (e.turns || 1) + turn] ??= put(picture(e.s, f, turn, density));
-  onSprite(id => { for (const s of entries.get(id)?.shots ?? []) if (s?.w) free.push(s); entries.delete(id); });
+  onSprite(forget);
 
   // --- GL
   function texture(w, h, smooth) {
@@ -161,23 +196,33 @@ export function createGraphics(canvas, camera, { look = 'pixel', background = '#
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, f], [gl.TEXTURE_MAG_FILTER, f], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
     return t;
   }
+  // The card puts programs together by itself meanwhile (`at` waits for it), so all are begun at once and nothing stands still when one is needed for the first time
   function program(vert, frag) {
-    const p = gl.createProgram();
-    for (const [type, source] of [[gl.VERTEX_SHADER, vert], [gl.FRAGMENT_SHADER, frag]]) { const s = gl.createShader(type); gl.shaderSource(s, source); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(s)); gl.attachShader(p, s); }
+    const p = gl.createProgram(), all = [[gl.VERTEX_SHADER, vert], [gl.FRAGMENT_SHADER, frag]].map(([type, source]) => { const s = gl.createShader(type); gl.shaderSource(s, source); gl.compileShader(s); gl.attachShader(p, s); return s; });
     gl.linkProgram(p);
-    const at = {};
-    for (let i = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) - 1; i >= 0; i--) { const { name } = gl.getActiveUniform(p, i); at[name] = gl.getUniformLocation(p, name); }
-    return { p, at };
+    let at = null;
+    return {
+      p,
+      get done() { return !!at || !aside || gl.getProgramParameter(p, aside.COMPLETION_STATUS_KHR); },
+      get at() {
+        if (at) return at;
+        if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(all.map(s => gl.getShaderInfoLog(s)).filter(Boolean).join('\n') || gl.getProgramInfoLog(p));
+        at = {};
+        for (let i = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) - 1; i >= 0; i--) { const { name } = gl.getActiveUniform(p, i); at[name] = gl.getUniformLocation(p, name); }
+        return at;
+      }
+    };
   }
-  // A shader of a game is put together when it is drawn for the first time. A broken one is reported once and not drawn
-  let painters = new Map();
+  // Shaders of a game. One that is not ready yet is not drawn, a broken one is reported once and never drawn
+  let painters = new Map(), aside = null;
   function painter(id) {
-    const s = SHADERS.get(id), was = painters.get(id);
-    if (was?.s === s && s) return was.made;
-    let made = null;
-    try { if (!s) throw new Error('Unknown shader: ' + id); made = program(PAINTS, PAINTED(s.code)); } catch (e) { console.error(e); }
-    painters.set(id, { s, made });
-    return made;
+    const s = SHADERS.get(id);
+    let was = painters.get(id);
+    if (!was || was.s !== s) painters.set(id, was = { s, made: s ? program(PAINTS, PAINTED(s.code)) : null, ok: false });
+    if (!s && !was.told) { was.told = true; console.error('Unknown shader: ' + id); }
+    if (!was.made || !was.ok && !was.made.done) return null;
+    if (!was.ok) try { was.ok = !!was.made.at; } catch (e) { console.error(e); was.made = null; }
+    return was.made;
   }
   function paint({ id, x, y, w, h, values }, cx, cy, z) {
     const made = painter(id);
@@ -193,8 +238,9 @@ export function createGraphics(canvas, camera, { look = 'pixel', background = '#
     gl.useProgram(programs.main.p);
   }
   function setup() {
-    painters = new Map();
+    painters = new Map(); aside = gl.getExtension('KHR_parallel_shader_compile');
     programs = { main: program(VERT, FRAG), blur: program(FULL, BLUR), last: program(FULL, LAST), globe: program(FULL, GLOBE) };
+    for (const id of SHADERS.keys()) painter(id);
     quad = gl.createVertexArray();
     buffer = gl.createBuffer();
     room = 0;
@@ -204,8 +250,8 @@ export function createGraphics(canvas, camera, { look = 'pixel', background = '#
     [[3, 48], [4, 52]].forEach(([i, at]) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 4, gl.UNSIGNED_BYTE, true, WORDS * 4, at); gl.vertexAttribDivisor(i, 1); });
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    atlas = null;
-    upload();
+    wipe();
+    atlas = texture(SIDE, deep, !pixel);
     targets = []; big = null;
     if (W > 1) makeTargets();
   }
@@ -285,6 +331,17 @@ export function createGraphics(canvas, camera, { look = 'pixel', background = '#
         left += wide * scale;
       }
     },
+    // Is every frame of a sprite, or every n-th one, ready to be drawn at once?
+    has(id, n = 1) { const e = entries.get(id); if (!e?.s) return false; e.used = tick; for (let f = 0; f < e.n; f += n) if (!e.shots[f * (e.turns || 1)]) return false; return true; },
+    // The same as prepare in small pieces, a chore (lib/chores.js): stage.warm(ids). n = only every n-th frame. A sprite that takes long to draw can have *ahead(frame), which does it in pieces
+    *warm(ids, n = 1) {
+      for (const id of ids) for (let f = 0, t = 0; ;) {
+        const e = entry(id);
+        if (e.missing || f >= e.n) break;
+        if (!e.shots[f * (e.turns || 1) + t]) { if (e.s.ahead) { yield* e.s.ahead(f); yield; } if (entries.get(id) === e) shot(e, f, t); yield; }
+        if (++t >= (e.turns || 1)) { t = 0; f += n; }
+      }
+    },
     // Draws sprites ahead, so that the first use does not slow the game down
     prepare(ids) { for (const id of ids) { const e = entry(id); if (!e.missing) for (let f = 0; f < e.n; f++) for (let t = 0; t < (e.turns || 1); t++) shot(e, f, t); } },
     size: id => { const e = entry(id); return e.missing ? { w: 0, h: 0 } : { w: e.s.w ?? e.s.rows?.[0].length ?? e.s.frames[0][0].length, h: e.s.h ?? e.s.rows?.length ?? e.s.frames[0].length }; },
@@ -294,7 +351,7 @@ export function createGraphics(canvas, camera, { look = 'pixel', background = '#
       if (!pixel && density !== Math.ceil(px)) { density = Math.ceil(px); wipe(); }
       makeTargets();
     },
-    begin() { if (full) { wipe(); } for (const l of order) { l.n = 0; l.paints.length = 0; } now = order[0]; if (!now) g.layer('main'); },
+    begin() { tick++; if (full) wipe(); for (const l of order) { l.n = 0; l.paints.length = 0; } now = order[0]; if (!now) g.layer('main'); },
     end() {
       const soft = g.bloom > 0, { at, p } = programs.main;
       const plain = !soft && !(g.fade[1] > 0), ball = camera.globe, px = canvas.width / W, first = plain ? null : targets[0];

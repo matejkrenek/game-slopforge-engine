@@ -1,7 +1,7 @@
 // A larger version of a pixel art drawing whose pixels stay as small as they were: edges are smoothed, the outline stays one pixel thin and the free surface can get details.
 // Parts of modular.js keep their joint, sockets and marks at the same places. enlarge(sprite, 1.5) returns a new sprite with the same id, the same one until the drawing changes
 import { canvasOf } from '../ui/pixels.js';
-import { picture } from './sprites.js';
+import { MEMORY, picture } from './sprites.js';
 
 const kept = new WeakMap();
 // Twice as large, corners rounded (Scale2x)
@@ -22,7 +22,7 @@ export function enlarge(sprite, k, { detail = null, key = '' } = {}) {
   if (!kept.has(sprite)) kept.set(sprite, new Map());
   const mine = kept.get(sprite), name = k + key;
   if (mine.has(name)) return mine.get(name);
-  const flat = picture({ ...sprite, turns: 0, outline: false }), { width: w, height: h } = flat, src = new Uint32Array(flat.getContext('2d').getImageData(0, 0, w, h).data.buffer.slice(0)), big = twice(twice(src, w, h), w * 2, h * 2);
+  const flat = picture({ ...sprite, turns: 0, outline: false }), { width: w, height: h } = flat, src = new Uint32Array(flat.getContext('2d', MEMORY).getImageData(0, 0, w, h).data.buffer.slice(0)), big = twice(twice(src, w, h), w * 2, h * 2);
   // The same parity, so that a middle column stays in the middle
   const size = n => { const m = Math.round(n * k); return (m - n) % 2 ? m + 1 : m; }, W = size(w), H = size(h), clear = v => v >>> 24 === 0;
   const from = (n, N, m) => n < N / 2 ? Math.floor((n + 0.5) * m * 4 / N) : m * 4 - 1 - Math.floor((N - n - 0.5) * m * 4 / N);   // the same from both ends
@@ -60,7 +60,7 @@ export function enlarge(sprite, k, { detail = null, key = '' } = {}) {
     const i = y * W + x, v = out[i], c = deep[i] > 1 && detail(x, y, deep[i], W, H, [v & 255, v >>> 8 & 255, v >>> 16 & 255]);
     if (c) out[i] = (0xff000000 | c[2] << 16 | c[1] << 8 | c[0]) >>> 0;
   }
-  const canvas = canvasOf(W, H), g = canvas.getContext('2d'), img = g.createImageData(W, H);
+  const canvas = canvasOf(W, H), g = canvas.getContext('2d', MEMORY), img = g.createImageData(W, H);
   new Uint32Array(img.data.buffer).set(out);
   g.putImageData(img, 0, 0);
   const place = ([x, y]) => [Math.round((x + 0.5) * W / w - 0.5), Math.round((y + 0.5) * H / h - 0.5)], { rows, frames, src: file, colors, ...rest } = sprite;
