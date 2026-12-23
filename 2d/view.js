@@ -1,5 +1,8 @@
 // Sprites view: sprites and particle effects of a 2D game. List on the left, drawing board or a live effect in the middle, properties on the right
+import { createDownload, fileName, pngOf, project, zip } from '../lib/download.js';
 import { createFolders, showMenu } from '../lib/library.js';
+import { drawSheet, enlarged } from '../lib/sheet.js';
+import { PROJECT } from '../project.js';
 import { canvasOf } from '../ui/pixels.js';
 import { artFolders, artStatus, openArt } from './art.js';
 import { createCamera } from './camera.js';
@@ -7,10 +10,10 @@ import { createGraphics } from './graphics.js';
 import { KINDS, MARKS, middleOf } from './modular.js';
 import { PART, SHAPES, allEffects, createParticles, defaultEffect, effectOf } from './particles.js';
 import { mainOf, recolor } from './recolor.js';
-import { CODE, allSprites, defaultSprite, drawFrame, frameCount, picture, spriteOf } from './sprites.js';
+import { CODE, allSprites, defaultSprite, drawFrame, frameCount, loadSprites, picture, spriteOf } from './sprites.js';
 
 const HTML = `
-<nav class="lib" aria-label="Sprites and effects"><div class="tabs"><button id="p-tab-sprites" type="button">Sprites</button><button id="p-tab-effects" type="button">Effects</button></div><div id="p-list" class="stories"></div><div id="p-add" class="foot"></div></nav>
+<nav class="lib" id="p-lib" aria-label="Sprites and effects"><div class="tabs"><button id="p-tab-sprites" type="button">Sprites</button><button id="p-tab-effects" type="button">Effects</button></div><div id="p-list" class="stories"></div><div id="p-add" class="foot"></div></nav>
 <main id="p-main"><div class="ik-tools" id="p-tools"></div>
   <div class="ik-board" id="p-board"><canvas aria-label="Drawing board"></canvas></div><div class="ik-colors" id="p-colors"></div>
   <div id="p-stage"></div><div id="p-strip"></div></main>
@@ -67,12 +70,38 @@ export function createSpritesView(root, onHash) {
   function reset() { clearTimeout(timer); timer = null; const id = cur.id; store[tab].remove(id); open(base(id) ? id : first()); }
 
   // --- Lists and tools
-  const folders = createFolders({ save: d => store[tab].save(d), redraw: () => list(), box: $('list'), foot: $('add') });
+  const folders = createFolders({ save: d => store[tab].save(d), redraw: () => list(), box: $('list'), foot: $('add'), folderMore: (f, keys) => tab === 'sprites' ? [asSheet('Download as one picture', f, () => [{ name: f, keys }]), asZip('Download PNG in a ZIP', f, () => [{ name: f, keys }])] : [] });
+  // --- Files. The sprite being drawn is taken as it is on the board
+  const shot = (id, f = 0) => picture({ ...(id === cur?.id ? cur : spriteOf(id)), turns: 0 }, f), nameOf = id => (id === cur?.id ? cur : spriteOf(id)).name ?? id;
+  const asPng = (name, id) => downloads.entry(name, async () => {
+    await loadSprites();
+    const all = Array.from({ length: frameCount(id === cur?.id ? cur : spriteOf(id)) }, (_, f) => shot(id, f)), strip = canvasOf(all[0].width * all.length, all[0].height);   // frames side by side
+    all.forEach((c, i) => strip.getContext('2d').drawImage(c, i * c.width, 0));
+    return [fileName(nameOf(id)) + '.png', await pngOf(enlarged(strip))];
+  });
+  const made = async whole => (whole && await PROJECT.showcase?.()) || [];
+  const asSheet = (name, title, groups, whole) => downloads.entry(name, async () => {
+    await loadSprites();
+    const list = groups().map(g => ({ name: g.name ?? 'Other', big: !whole, items: g.keys.map(id => ({ name: nameOf(id), canvas: shot(id) })) }));
+    return [fileName(project(), title) + '.png', await pngOf(await drawSheet(project(), [...(await made(whole)).map(g => ({ ...g, big: true })), ...list]))];
+  });
+  const asZip = (name, title, groups, whole) => downloads.entry(name, async () => {
+    await loadSprites();
+    const files = [];
+    for (const g of await made(whole)) for (const i of g.items) files.push([`${g.name}/${i.name}.png`, await pngOf(enlarged(i.canvas))]);
+    for (const g of groups()) for (const id of g.keys) { const n = frameCount(id === cur?.id ? cur : spriteOf(id)); for (let f = 0; f < n; f++) files.push([`${g.name ?? 'Other'}/${nameOf(id)}${n > 1 ? ' ' + (f + 1) : ''}.png`, await pngOf(enlarged(shot(id, f)))]); }
+    return [fileName(project(), title) + '.zip', await zip(files)];
+  });
+  const downloads = createDownload($('lib'), () => {
+    const groups = folders.groups(), mine = groups.find(g => g.keys.includes(cur?.id)), f = mine?.name;
+    return [...(cur ? ['This sprite', asPng(`${nameOf(cur.id)}, PNG`, cur.id)] : []), ...(f ? ['Folder ' + f, asSheet('One picture', f, () => [mine]), asZip('PNG in a ZIP', f, () => [mine])] : []), 'Everything', asSheet('One large picture', 'sprites', () => groups, true), asZip('All PNG in a ZIP', 'sprites', () => groups, true)];
+  });
   function list() {
     for (const t of ['sprites', 'effects']) $('tab-' + t).setAttribute('aria-pressed', t === tab);
+    downloads.hide(tab !== 'sprites');
     const base = {};
     for (const s of all()) if (s.folder) (base[s.folder] ??= []).push(s.id);
-    folders.draw({ id: tab, folders: { [tab]: base } }, tab, artFolders[tab], all().map(s => ({ key: s.id, name: (s.id === cur?.id ? cur.name : s.name) ?? s.id, folder: s.folder, on: s.id === cur?.id, open: () => open(s.id), more: [['Duplicate', () => add(s.id === cur?.id ? cur : tab === 'sprites' ? toEdit(s) : s)]] })),
+    folders.draw({ id: tab, folders: { [tab]: base } }, tab, artFolders[tab], all().map(s => ({ key: s.id, name: (s.id === cur?.id ? cur.name : s.name) ?? s.id, folder: s.folder, on: s.id === cur?.id, open: () => open(s.id), more: [['Duplicate', () => add(s.id === cur?.id ? cur : tab === 'sprites' ? toEdit(s) : s)], tab === 'sprites' && asPng('Download PNG', s.id)] })),
       { label: 'New', make: place => { const kinds = tab === 'sprites' ? Object.entries(KINDS) : []; if (kinds.length) showMenu($('add'), [['Picture', () => add(null, place)], 'Part', ...kinds.map(([k, name]) => [name, () => add(null, place, k)])]); else add(null, place); } });
   }
   function tools() {
