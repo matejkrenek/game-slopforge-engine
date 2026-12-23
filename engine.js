@@ -9,6 +9,8 @@ export { openGear } from './lib/gear.js';
 export { openStore } from './lib/store.js';
 export { row } from './lib/library.js';
 export { onTable, openTables, rowOf, rowsOf } from './lib/tables.js';
+export { createDownload, fileName, pngOf, project, zip } from './lib/download.js';
+export { drawSheet, enlarged } from './lib/sheet.js';
 export { createKit } from './lib/kit.js';
 export { block, dome, domeRim, horn, loft } from './lib/shapes.js';
 export { createPixelRenderer, pixelate } from './lib/pixel.js';

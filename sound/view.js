@@ -1,5 +1,5 @@
 // Sounds view: library on the left, wave and tracks in the middle, properties on the right
-import { WAVES, LAYER, layerOf, masterOf, renderLayer, render, dryLength, toWav, RATE } from './synth.js';
+import { WAVES, LAYER, layerOf, masterOf, renderLayer, render, dryLength, RATE } from './synth.js';
 import { sounds, places, PARTS } from './sounds.js';
 import { createPlayer } from './player.js';
 import { el, track, drawWave, drawSpectrum, drawRuler } from './tracks.js';
@@ -9,9 +9,11 @@ import { isFolders } from '../lib/clip.js';
 import { setIcon } from '../lib/editor.js';
 import { createMusicView } from './music-view.js';
 import { SONGS } from './music.js';
+import { canFilm, film, toMp3 } from './files.js';
+import { breathe, createDownload, fileName, project, zip } from '../lib/download.js';
 
 const HTML = `
-<nav class="lib" aria-label="Sounds"><div id="z-kind" class="tabs"></div><div id="z-list" class="stories"></div><div id="z-songs" class="stories" hidden></div><div id="z-add" class="foot"></div></nav>
+<nav class="lib" id="z-lib" aria-label="Sounds"><div id="z-kind" class="tabs"></div><div id="z-list" class="stories"></div><div id="z-songs" class="stories" hidden></div><div id="z-add" class="foot"></div></nav>
 <main id="z-editor" class="waves">
   <div class="line"><span class="gutter"></span><canvas id="z-ruler"></canvas></div>
   <div class="line big"><span class="gutter">Wave</span><canvas id="z-wave"></canvas></div>
@@ -27,7 +29,6 @@ const HTML = `
       <input id="z-name" type="text" maxlength="40" aria-label="Sound name">
       <span id="z-state" role="status"></span>
       <button id="z-reset" type="button"></button>
-      <button id="z-wav" type="button" hidden>Download WAV</button>
     </span>
   </div>
   <div id="z-tracks"></div>
@@ -139,11 +140,29 @@ export function createSoundView(root, onHash) {
     $('name').select();
   }
 
-  const folders = createFolders({ save: c => store.save(c), redraw: () => drawList(), box: $('list'), foot: $('add') });
+  const folders = createFolders({ save: c => store.save(c), redraw: () => drawList(), box: $('list'), foot: $('add'), folderMore: (f, keys) => [asZip(`Download ${keys.length} MP3 in a ZIP`, f, [{ name: f, keys }])] });
+  // --- Files
+  const live = i => i === id ? sound : get(i), wave = i => i === id ? data : render(live(i));
+  const asMp3 = (name, i) => downloads.entry(name, async () => [fileName(live(i).name) + '.mp3', await toMp3([wave(i)])]);
+  const asZip = (name, title, groups) => downloads.entry(name, async say => {
+    const files = [], n = groups.reduce((s, g) => s + g.keys.length, 0);
+    for (const g of groups) for (const i of g.keys) { say(`${files.length + 1} of ${n}`); await breathe(); files.push([`${g.name ?? 'Other'}/${live(i).name}.mp3`, await toMp3([wave(i)])]); }
+    return [fileName(project(), title) + '.zip', await zip(files)];
+  });
+  const asVideo = (name, title, groups) => canFilm && downloads.entry(name, async say => {
+    const list = [];
+    for (const g of groups) { const items = []; for (const i of g.keys) { await breathe(); items.push({ name: live(i).name, data: wave(i) }); } list.push({ name: g.name ?? 'Other', items }); }
+    return [fileName(project(), title) + '.mp4', await film(`${project()} / ${title}`, list, say)];
+  });
+  const downloads = createDownload($('lib'), () => {
+    if (music.open) return music.downloads(downloads.entry);
+    const groups = folders.groups(), mine = groups.find(g => g.keys.includes(id)), f = mine?.name;
+    return ['This sound', asMp3(`${sound.name}, MP3`, id), ...(f ? ['Folder ' + f, asZip('MP3 in a ZIP', f, [mine]), asVideo('Video with names', f, [mine])] : []), 'Everything', asZip('All sounds, MP3 in a ZIP', 'sounds', groups), asVideo('Video of all sounds', 'Sounds', groups)];
+  });
   function drawList() {
     folders.draw({ id: 'sounds', folders: { sound: places } }, 'sound', saved, all().map(s => ({
       key: s.id, name: s.id === id ? sound.name : s.name, on: s.id === id, open: () => s.id === id ? play() : open(s.id),
-      more: [['Duplicate', () => add({ ...(s.id === id ? sound : s), name: s.name + ' 2' })]]
+      more: [['Duplicate', () => add({ ...(s.id === id ? sound : s), name: s.name + ' 2' })], asMp3('Download MP3', s.id)]
     })), { label: 'New sound', make: place => add({ name: 'Sound ' + (all().length - sounds.length + 1), layers: [PARTS['Blow']], master: {} }, place) });
   }
   function drawBar() {
@@ -279,13 +298,6 @@ export function createSoundView(root, onHash) {
     store.remove(gone);
     open(next, false);
   });
-  window.claude?.use?.('downloads').then(d => {
-    if (!d) return;
-    $('wav').hidden = false;
-    const file = () => (sound.name.normalize('NFD').replace(/[^\w ]/g, '').trim().replace(/ +/g, '-').toLowerCase() || 'sound') + '.wav';
-    $('wav').addEventListener('click', () => d.save({ filename: file(), data: toWav(data) }).catch(e => { console.error(e); $('state').textContent = 'Not downloaded'; }));
-  }, () => {});
-
   // In this view keys belong only to it, the 3D editor below does not get them
   addEventListener('keydown', e => {
     if (!active || e.key === 'Escape' || e.key === 'Tab') return;
