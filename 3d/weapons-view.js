@@ -5,6 +5,7 @@ import { row } from '../lib/library.js';
 import { applyPose } from '../weapon/pose.js';
 import { createWeaponPanel } from '../weapon/panel.js';
 import { createGripsView } from './grips-view.js';
+import { createGround } from './ground.js';
 import { loadModel } from './models.js';
 import { createPicture } from './picture.js';
 import { createShots } from './shots.js';
@@ -60,7 +61,7 @@ export function createWeaponsView(root, setSub) {
   const inside = new THREE.MeshBasicMaterial({ color: '#8c4a43', side: THREE.BackSide, clippingPlanes: [plane] });   // the inner side of a cut wall seen through the cut looks like the cut itself
   let weapon = null, nodes = {}, rests = new Map(), away = new Map(), skins = [], rounds = [], panel = null, pose = null, hands = null, shots = null, moment = null, sfx = null;
   let fitted = {}, hidden = [];   // chosen attachments: { slot: { option, object } }, names of parts they hide
-  let spread = 0, filled = 0, cut = null, names = false, writing = true, picked = null, alone = false, move = null, fallen = [], shown = false, dirty = true, frame = 0, turn = 0, fly = null;
+  let spread = 0, filled = 0, cut = null, names = false, writing = true, picked = null, alone = false, move = null, fallen = [], live = null, ground = null, speed = 1, went = 0, shown = false, dirty = true, frame = 0, turn = 0, fly = null;
   const draw = () => { dirty = true; };
   controls.addEventListener('change', draw);
   controls.addEventListener('start', () => { fly = null; });
@@ -71,6 +72,7 @@ export function createWeaponsView(root, setSub) {
     if (next === weapon) return;
     message.hidden = false;
     message.textContent = 'Loading…';
+    if (next.live) return openLive(next, mine);
     const files = await Promise.all([next.model ? loadModel(next.model) : built(next), next.round && loadModel(next.round)]);
     if (mine !== turn) return;
     clear();
@@ -110,6 +112,40 @@ export function createWeaponsView(root, setSub) {
     fit();
     look(weapon.side ?? 'Left', true);
     drawList(); drawSide(); setSub(weapon.id);
+  }
+  // Something that moves by itself: no parts, the same list of moves
+  const kept = new Map();
+  async function openLive(next, mine) {
+    if (!kept.has(next)) kept.set(next, next.live().catch(e => { kept.delete(next); throw e; }));
+    const one = await kept.get(next);
+    if (mine !== turn) return;
+    clear();
+    weapon = next; live = one; foot.hidden = true; message.hidden = true;
+    ground = createGround(live.size[1] * 1.6);
+    scene.add(live.root, ground.mesh);
+    move = live.moves[0].id;
+    live.play(move);
+    went = 0; stay.copy(live.at);
+    fit();
+    look(weapon.side ?? 'Front', true);
+    drawList(); drawSide(); setSub(weapon.id);
+  }
+  const stay = new THREE.Vector3();   // where it was in the last picture
+  function goOn(now) {
+    const dt = went ? Math.min(0.05, (now - went) / 1000) * speed : 0;
+    went = now;
+    live.update(dt);
+    // A jump back to the start takes the camera along too
+    step.subVectors(live.at, stay).setY(0);
+    for (const v of [camera.position, controls.target, ...fly ? [fly.position, fly.target] : []]) v.add(step);
+    stay.copy(live.at);
+    follow();
+    dirty = true;
+  }
+  function follow() {
+    const { x, z } = live.at, l = Math.hypot(...live.size);
+    ground.under(x, z);
+    sun.target.position.set(x, 0, z); sun.position.set(0.45, 0.82, 0.32).multiplyScalar(l * 4).add(sun.target.position);
   }
   // What hands do with it was chosen, null = the weapon alone again. The first one is seen as the player sees it, then the camera stays where it is
   function opened(id) {
@@ -179,6 +215,7 @@ export function createWeaponsView(root, setSub) {
   }
   function clear() {
     panel?.dispose(); hands?.dispose(); shots?.dispose(); panel = null; pose = null; hands = null; shots = null; moment = null; laid = 0; picked = null; alone = false; move = null; fallen = []; eyes.hidden = true;
+    ground?.dispose(); live = ground = null; sun.target.position.set(0, 0, 0);
     foot.replaceChildren();
     for (const o of skins) o.material.dispose();
     if (weapon) scene.children.filter(o => o !== sun && o !== sun.target).forEach(o => scene.remove(o));
@@ -187,7 +224,7 @@ export function createWeaponsView(root, setSub) {
 
   // Everything goes back to rest, then to the pose of the mechanism and then apart
   function place() {
-    if (!weapon) return;
+    if (!weapon || live) return;
     for (const [o, r] of rests) { o.position.copy(r.position); o.quaternion.copy(r.quaternion); o.scale.copy(r.scale); }
     const only = hands?.show, wanted = hands?.pose() ?? pose;   // a grip may want its part alone and at rest
     if (wanted) {
@@ -238,6 +275,7 @@ export function createWeaponsView(root, setSub) {
       for (let p = o; p; p = p.parent) seen &&= p.visible;
       if (seen) { o.geometry.boundingBox ?? o.geometry.computeBoundingBox(); box.union(one.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld)); }
     }
+    if (live) { const [w, h, d] = live.size, { x, z } = live.at; box.min.set(x - w / 2, 0, z - d / 2); box.max.set(x + w / 2, h, z + d / 2); }
     if (!id) for (const p of hands?.points() ?? []) box.expandByPoint(p);
     return box;
   }
@@ -319,10 +357,12 @@ export function createWeaponsView(root, setSub) {
     const all = partsOf(), p = all.find(x => x.id === picked), wide = weapon.width ?? 0.016, writes = all.some(x => x.layer);
     const cutRange = range('Place of the cut', -wide, wide, 0.0002, cut ?? 0, v => { cut = v; place(); });
     cutRange.hidden = cut === null;
-    const { list = [] } = panel && hands && weapon.moves || {};
+    const list = live ? live.moves : panel && hands && weapon.moves?.list || [], play = id => { if (!live) return panel.perform(id); live.play(move = id); drawSide(); };
     side.replaceChildren(
       ...list.length ? [el('h2', { textContent: 'Animations' })] : [],
-      ...[...new Set(list.map(m => m.group))].flatMap(g => [el('h3', { textContent: g }), el('div', { className: 'w-buttons' }, ...list.filter(m => m.group === g).map(m => button(m.name, m.id === move, () => panel.perform(m.id))))]),
+      ...[...new Set(list.map(m => m.group))].flatMap(g => [el('h3', { textContent: g }), el('div', { className: 'w-buttons' }, ...list.filter(m => m.group === g).map(m => button(m.name, m.id === move, () => play(m.id))))]),
+      ...live ? [range('Speed', 0, 1, 0.05, speed, v => { speed = v; })] : [],
+      ...(live?.choices ?? []).flatMap(({ name, options, get, pick }) => [el('h2', { textContent: name }), el('div', { className: 'w-buttons' }, ...options.map(o => button(o.name, get() === o.id, () => { pick(o.id); drawSide(); })))]),
       ...weapon.fill && !panel ? [range(weapon.fill.name, 0, weapon.fill.max, 1, filled, v => { filled = v; pose = weapon.fill.pose(v); place(); })] : [],
       ...(weapon.attachments ?? []).flatMap(({ id, name, options }) => [el('h2', { textContent: name }), el('div', { className: 'w-buttons' },
         ...[{ name: 'Own' }, ...options].map(o => button(o.name, (fitted[id]?.option.id ?? undefined) === o.id, () => attach(id, o.id ? o : null).catch(console.error))))]),
@@ -376,6 +416,7 @@ export function createWeaponsView(root, setSub) {
   // Draws only when something has changed
   function tick() {
     frame = requestAnimationFrame(tick);
+    if (live) goOn(performance.now());
     if (fly) {
       // Around the weapon, not through it
       orbit.setFromVector3(step.copy(camera.position).sub(controls.target)); goal.setFromVector3(step.copy(fly.position).sub(fly.target));
@@ -395,11 +436,11 @@ export function createWeaponsView(root, setSub) {
   }
 
   return {
-    get weapon() { return weapon; }, get nodes() { return nodes; }, get hands() { return hands; }, get panel() { return panel; }, camera, controls, open, look, pick, attach, lookThrough,
+    get weapon() { return weapon; }, get nodes() { return nodes; }, get hands() { return hands; }, get panel() { return panel; }, get live() { return live; }, camera, controls, open, look, pick, attach, lookThrough,
     set({ spread: s = spread, cut: c = cut, names: n = names }) { spread = s; cut = c; names = n; place(); drawSide(); },
     render() { fly && (camera.position.copy(fly.position), controls.target.copy(fly.target), fly = null); controls.update(); drawNames(); picture.render(scene, camera); },
     show(sub) {
-      if (!shown) { shown = true; resize(); frame = requestAnimationFrame(tick); }
+      if (!shown) { shown = true; went = 0; resize(); frame = requestAnimationFrame(tick); }
       open(sub).catch(e => { console.error(e); message.hidden = false; message.textContent = 'The model did not load: ' + e.message; });
     },
     hide() { shown = false; cancelAnimationFrame(frame); panel?.stop(); sfx?.stop(); }

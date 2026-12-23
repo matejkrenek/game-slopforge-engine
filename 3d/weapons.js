@@ -18,6 +18,9 @@
 //     The same options go to gun.attach() of firearm.js
 //   eye: { at: [x, y, z] the middle of the sight, far: metres from it to the eye } adds a button that looks through the sight
 //   moves: { list: [{ id, name, group }], play: async id => run from take.js } what hands do with it in the game, needs mechanics, shooting and hands: every one can be played and is recorded anew each time, so it may differ
+//   live: async () => ({ root, size: [w, h, d] metres, at: Vector3 where it stands now, moves: [{ id, name, group }], play(id), update(dt),
+//     choices: [{ name, options: [{ id, name }], get: () => id, pick(id) }] }) instead of a model: something that moves by itself, such as a figure. It goes on in one move until another is played,
+//     the camera and the ground go with it. Called once, then it is kept. Of the others only id, name and side mean anything with it
 //   side: 'Left' | 'Right' | 'Top' | 'Front' | 'Back' where it is seen from first
 // }
 export const WEAPONS = [];
