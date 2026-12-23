@@ -8,6 +8,7 @@ export { typeOf, SETS, SLOTS, GROUPS } from './lib/types.js';
 export { openGear } from './lib/gear.js';
 export { openStore } from './lib/store.js';
 export { row } from './lib/library.js';
+export { onTable, openTables, rowOf, rowsOf } from './lib/tables.js';
 export { createKit } from './lib/kit.js';
 export { block, dome, domeRim, horn, loft } from './lib/shapes.js';
 export { createPixelRenderer, pixelate } from './lib/pixel.js';
