@@ -11,6 +11,11 @@
 //   mechanics: how it moves (see weapon/), adds the playback at the bottom
 //   fill: { name, max, start, pose(n) } a slider that puts it into a pose, such as the number of rounds in a magazine
 //   hands: { model: arms, grips: [...] see grips.js, skins: [...] other gloves, see skins.js, eyes: [x, y, z] where the eyes are, in metres from the weapon } shows how it is held and lets the grips be changed
+//   attachments: [{ id, name, options: [{ id, name,
+//     build: () => the thing (may be a promise), its zero is where it is fixed; parent: name of the part it is fixed to, at: [x, y, z] metres from the zero of that part,
+//     hide: [names of parts it takes the place of], pose: what it changes in shooting.pose, such as { sight, relief }, see hold() in person.js, eye: as below }] }] things to choose from, for example sights.
+//     The same options go to gun.attach() of firearm.js
+//   eye: { at: [x, y, z] the middle of the sight, far: metres from it to the eye } adds a button that looks through the sight
 //   side: 'Left' | 'Right' | 'Top' | 'Front' | 'Back' where it is seen from first
 // }
 export const WEAPONS = [];
