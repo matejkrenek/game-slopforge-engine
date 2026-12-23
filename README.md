@@ -28,6 +28,15 @@ An artifact holds at most 512 files. A game that has more lists them with `node 
 ## Developer mode
 Only in projects with `start({ play })`, the others always show their editors. On, the page has the bar with all views. Off, it is only the view `play`: no bar, no editors, nothing of them is loaded, and addresses of other views do nothing. It is on by default, off where `index.html` says `<html data-dev="off">`. The button Only game in the bar turns it off, Ctrl + Alt + D switches it anywhere, also in the middle of a game, `?dev` and `?dev=0` in the address too, and the browser remembers it. A game asks `dev.on` and `dev.watch(fn)` for its own tools (`lib/dev.js`).
 
+## Apps for Windows and Linux
+`desktop/` makes a program from a game with `start({ play })`: the page for players in a window of Electron. `npm ci --prefix engine/desktop` once, then
+- `node engine/desktop/build.mjs . --run` starts the game, `node engine/desktop/build.mjs . win32 linux` makes the apps in `node_modules/.desktop/`, both from any system
+- `node engine/desktop/steam.mjs . --branch=beta` writes the scripts for Steam and with `STEAM_USER` sends them there
+
+The game has `desktop/desktop.json`: `name` (also the folder of saved games, never change it after a release), `program` the name of the file, `company`, `copyright`, `background` the colour before the first picture, `steam: { app, depots: { win32, linux } }`, and `desktop/icon.png`, 256 x 256. The folder `desktop/` is never published on the web.
+
+`main.mjs` is the program, `preload.cjs` gives the page `window.desktop`, which the engine offers as `desktop` (null in a browser): `desktop.quit()`, the whole screen (used by `fullscreen`) and files for `openStore`, so saved games are plain JSON files with a backup. `build.mjs` lays libraries from the CDN next to the page, so the app never needs the internet, and turns the developer mode off for good (`data-dev="locked"`). `--smoke=<picture>` starts the app, takes a picture after 20 seconds and ends with 0 when there was no error.
+
 ## Folders
 - `lib/`: `kit` building blocks, `shapes` shared shapes, `forge` armor tools, `bake` joins gear parts into one mesh, `types` model types and slots, `item` item preview, `gear` who wears what, `ik` second hand on two-handed weapons, `viewer` 3D canvas, `fx` particles, trails and dust, `pixel` the pixel art look, `impact` hits, `editor` animation editor, `timeline`, `library` list with folders, `download` files made in the page, `sheet` large pictures of sprites, `clip` custom animations, `store` saving, `views` the bar of views, `dev` the developer mode, `app` the Models view
 - `models/`, `sound/`, `world/`, `cutscenes/`, `story/`, `ui/`: one view each, plus what games use from it
