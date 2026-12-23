@@ -15,8 +15,10 @@
 import * as THREE from 'three';
 import { openStore } from '../lib/store.js';
 import { FINGERS } from './arms.js';
+import { glide } from './spring.js';
 
 const RAD = Math.PI / 180, ZERO = [0, 0, 0, 0, 0], soft = k => k * k * (3 - 2 * k);
+const PALM = new THREE.Vector3(0, -0.015, -0.075);   // its middle, from the wrist of an unturned hand
 const blend = (a, b, k) => ZERO.map((_, i) => (a[i] ?? 0) + ((b[i] ?? 0) - (a[i] ?? 0)) * k);
 
 // When a finger sets out for a new grip, as a part of the whole way: thumb and index lead, the little one comes last, and each goes from the knuckle to the tip
@@ -53,6 +55,22 @@ export function createHands(arms, grips, nodeOf) {
     for (const f of FINGERS) out.fingers[f] = fingerOf(grip.fingers[f], values, soft(on));
     return out;
   }
+  // Moves of a hand on top of its grip: where they go and where they are now
+  const shifts = Object.fromEntries(['right', 'left'].map(side => [side, { to: { at: ZERO, turn: ZERO, fingers: {} }, at: [0, 0, 0].map(() => glide(0.3)), turn: [0, 0, 0].map(() => glide(0.3)), fingers: Object.fromEntries(FINGERS.map(f => [f, ZERO.map(() => glide(0.3))])) }]));
+  const far = new THREE.Vector3();
+  // The pose with the shift added. The pose itself stays as it is, because the next hold() starts from it
+  function shifted(side, pose, dt) {
+    const { to, at, turn, fingers } = shifts[side], { part } = sides[side].grip, node = part && nodeOf(part);
+    const move = at.map((g, i) => g.step(to.at[i], dt)), angle = turn.map((g, i) => g.step(to.turn[i], dt)), out = { at: pose.at.clone(), turn: pose.turn.clone(), fingers: {} };
+    far.set(...move);
+    if (node) far.transformDirection(m.copy(node.matrixWorld).premultiply(inverse)).multiplyScalar(Math.hypot(...move));
+    // Around the palm, that is what touches the thing
+    out.at.add(far).add(far.copy(PALM).applyQuaternion(out.turn));
+    out.turn.multiply(turnOf(angle, turnBy));
+    out.at.sub(far.copy(PALM).applyQuaternion(out.turn));
+    for (const f of FINGERS) { const more = fingers[f].map((g, i) => g.step(to.fingers[f]?.[i] ?? 0, dt)); out.fingers[f] = f === 'index' && hands.finger ? pose.fingers[f] : more.map((x, i) => x + (pose.fingers[f][i] ?? 0)); }
+    return out;
+  }
   const hands = {
     arms, grips: all, sides, finger: false,
     life: 1,                                // how much fingers move on their own, 0 = still, and hands are where they should be at once
@@ -84,6 +102,14 @@ export function createHands(arms, grips, nodeOf) {
       } else { s.from = null; s.k = 1; }
       s.grip = next;
     },
+    // A small move of a hand on the thing it holds, on top of its grip: { at: [x, y, z] metres along the axes of the part, turn: [x, y, z] degrees around the palm, fingers: { ring: [curl, ...] added }, time: how long it takes, s }.
+    // What is not given stays as it is, null = back to the grip
+    shift(side, to) {
+      const s = shifts[side], { at, turn, fingers, time = 0.3 } = to ?? { at: ZERO, turn: ZERO, fingers: Object.fromEntries(FINGERS.map(f => [f, ZERO])) };
+      if (at) { s.to.at = at; for (const g of s.at) g.time = time; }
+      if (turn) { s.to.turn = turn; for (const g of s.turn) g.time = time; }
+      for (const f in fingers) { s.to.fingers[f] = fingers[f]; for (const g of s.fingers[f]) g.time = time; }
+    },
     gripOf: side => sides[side].grip?.id ?? null,
     still: side => sides[side].k >= 1,
     update(dt = 0, now = {}) {
@@ -91,7 +117,7 @@ export function createHands(arms, grips, nodeOf) {
       const step = dt / hands.fingerTime;
       on = Math.max(0, Math.min(1, on + (hands.finger ? step : -step * 0.35)));
       arms.root.updateWorldMatrix(true, false);
-      for (const s of Object.values(sides)) {
+      for (const [side, s] of Object.entries(sides)) {
         const seen = s.arm.root.visible;
         s.arm.root.visible = !!s.grip;
         if (!s.grip) continue;
@@ -127,7 +153,7 @@ export function createHands(arms, grips, nodeOf) {
         }
         if (dt > 0 || !s.last) s.last = { at: pose.at.clone(), turn: pose.turn.clone() };
         s.arm.quick = s.grip.fingers.index?.by === 'trigger' && hands.finger ? ['index'] : null;
-        s.arm.set(pose, seen && hands.life ? dt : 0);
+        s.arm.set(shifted(side, pose, dt), seen && hands.life ? dt : 0);
       }
     }
   };
