@@ -19,7 +19,7 @@ A game imports only from `'engine'`. `engine.js` lists everything public, the re
 Raise `version` in `package.json` on every change of the public interface and say in the commit what games have to adjust.
 
 ## Publish
-`npm run files` prints the files of the page as `[{ as, path }]`. The page uses two artifact capabilities, `db` (saved edits) and `downloads` (without it the Download buttons are hidden). Every published project has its own database.
+`npm run files` prints the files of the page as `[{ as, path }]`. That is code, sounds (OGG, MP3, WAV), models (GLB) and pictures (PNG, JPG, WebP), never the folder `tools`. The page uses two artifact capabilities, `db` (saved edits) and `downloads` (without it the Download buttons are hidden). Every published project has its own database.
 
 ## Folders
 - `lib/`: `kit` building blocks, `shapes` shared shapes, `forge` armor tools, `bake` joins gear parts into one mesh, `types` model types and slots, `item` item preview, `gear` who wears what, `ik` second hand on two-handed weapons, `viewer` 3D canvas, `fx` particles, trails and dust, `pixel` the pixel art look, `impact` hits, `editor` animation editor, `timeline`, `library` list with folders, `download` files made in the page, `sheet` large pictures of sprites, `clip` custom animations, `store` saving, `views` the bar of views, `app` the Models view
