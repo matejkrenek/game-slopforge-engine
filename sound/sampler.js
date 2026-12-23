@@ -1,7 +1,7 @@
 // Playback of adaptive sounds (adaptive.js), with the echo of the place and other sounds held down after a loud one.
 //   const sfx = createSampler(); sfx.room('range');
 //   sfx.play('slide-front', { force: 0.8 });                       // values the layers follow; { delay, pan, vol } as the third argument
-//   sfx.ears(0.5);                                                 // after loud shots, 0 to 1, every frame: they ring (ringing.js) and quieter sounds are dull. sfx.calm() ends it
+//   sfx.ears(0.5, 0.2);                                            // after loud shots, 0 to 1, every frame: quieter sounds are dull and they ring (ringing.js), by the second number if it is given. sfx.calm() ends it
 //   createSampler({ from: () => ({ vol: 0.3, pan: -0.5 }) })      // everything it plays comes from a place: how loud it is there and from which side, asked again for every sound
 //   sfx.fade('id', 0.12);                                          // the rest of a sound goes silent
 //   const rub = sfx.loop('slide-move'); rub.set({ speed: 0.3 }); rub.stop();
@@ -116,13 +116,15 @@ export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random
   // Hearing after loud sounds. A bus that holds the others down is loud itself and stays as it is, only the rest is dull
   function dull(b) { b.ear.frequency.setTargetAtTime(b.loud || !hurt ? ctx.sampleRate / 2 : 14000 * 0.12 ** hurt, ctx.currentTime, 0.05); }
   // Called every frame. What rings and how is in ringing.js: a tone with a breath of noise around it for every voice
-  function ears(level) {
+  function ears(level, rings = level) {
     level = Math.max(0, Math.min(1, level));
-    if ((!level && !ringing) || !ctx || ctx.state === 'closed') return;
+    rings = Math.min(level, Math.max(0, rings));
+    if ((!level && !ringing && !hurt) || !ctx || ctx.state === 'closed') return;
     open();
     const t = ctx.currentTime;
     if (level !== hurt) { hurt = level; for (const b of buses.values()) dull(b); }
     if (!ringing) {
+      if (!rings) return;
       const n = Math.round(ctx.sampleRate * 3), hiss = ctx.createBuffer(1, n, ctx.sampleRate), d = hiss.getChannelData(0);
       for (let i = 0; i < n; i++) d[i] = random() * 2 - 1;
       ringing = { model: createRinging({ random }), last: t - 1 / 60, voices: null };
@@ -139,7 +141,7 @@ export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random
     const dt = Math.min(0.1, t - ringing.last);
     if (!(dt > 0)) return;
     ringing.last = t;
-    ringing.model.step(level, dt).forEach((v, i) => {
+    ringing.model.step(rings, dt).forEach((v, i) => {
       const n = ringing.voices[i], fresh = !n.was && v.gain;
       if (v.gain || n.was) n.gain.gain.setTargetAtTime(RING * v.gain, t, 0.02);
       n.was = v.gain;
@@ -149,15 +151,15 @@ export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random
       n.breath.gain.value = 0.7 * Math.sqrt(ctx.sampleRate * BREATH / v.pitch);   // about as loud whatever the width of the band
       n.side.pan.setTargetAtTime(v.pan, t, 0.03);
     });
-    if (!level && ringing.model.silent) { for (const n of ringing.voices) { n.tone.stop(t + 0.3); n.noise.stop(t + 0.3); } ringing = null; }
+    if (!rings && ringing.model.silent) { for (const n of ringing.voices) { n.tone.stop(t + 0.3); n.noise.stop(t + 0.3); } ringing = null; }
   }
   // At once, when nobody will call ears() any more
   function calm() {
+    if (hurt) { hurt = 0; for (const b of buses.values()) dull(b); }
     if (!ringing) return;
     const t = ctx.currentTime;
     for (const n of ringing.voices) { n.gain.gain.cancelScheduledValues(t); n.gain.gain.setTargetAtTime(0, t, 0.08); n.tone.stop(t + 0.6); n.noise.stop(t + 0.6); }
-    ringing = null; hurt = 0;
-    for (const b of buses.values()) dull(b);
+    ringing = null;
   }
   // After a loud sound the ears need a moment: everything of the other buses is quiet and comes back slowly. { to, hold, back } = loudness, s, s
   function duck({ to = 0.2, hold = 0.1, back = 0.8 }, mine, t) {
