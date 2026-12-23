@@ -179,9 +179,9 @@ export function createStage2d(host, options) {
     track(...list) { for (const p of list) pools.add(p); return stage; },
     get paused() { return loop.paused; },
     get size() { return { w: W, h: H }; },
-    // Opens a UI screen. Screens outside `live`, `behind` and `over` pause the game
-    show(id) {
-      ui.show(id);
+    // Opens a UI screen. Screens outside `live`, `behind` and `over` pause the game. fade = seconds in which the one before goes away over it (0 = at once)
+    show(id, { fade = 0 } = {}) {
+      ui.show(id, { fade });
       input.clear();
       loop.paused = !moves();
       sfx.mute(!isLive() && !over.includes(id));
