@@ -26,6 +26,7 @@ export function newState(spec) {
     bolt: null,                                        // round on the face of the slide: { round, fresh }
     lifter: null,                                      // round that waits below the slide: { round, k }, k = 1 in the tube, 0 on the lifter
     load: null,                                        // round that a hand brings to the tube: { round, at, to, speed }, at = mm that are left
+    loaded: false,                                     // the last one went in and the hand is still there
     lift: 0,                                           // 1 = the lifter is pushed out of its way
     bullet: 0,                                         // time left in the barrel
     magazine: null,                                    // { depth (0 = in), v, seated, hand, tries, mag }
@@ -264,7 +265,7 @@ export function createPistol(spec, { bus = createBus(), random = Math.random, st
     if (before > M.port && l.at <= M.port) m.offer(l.round);
     if (!m.state.hand) return;
     m.press(1 - l.at / M.pitch, l.speed);
-    if (l.at <= 0) { m.tuck(1, l.speed); s.load = null; }
+    if (l.at <= 0) { m.tuck(1, l.speed); s.load = null; s.loaded = true; }
   }
 
   // What keeps the slide lock from going down, '' = nothing
@@ -348,7 +349,7 @@ export function createPistol(spec, { bus = createBus(), random = Math.random, st
       const m = mag();
       if (!M.tube || s.load) return false;
       if (m.full) return refuse('round', 'full');
-      s.load = { round: makeRound(), at: M.way, to: M.way, speed: 0 };
+      s.load = { round: makeRound(), at: M.way, to: M.way, speed: 0 }; s.loaded = false;
       return true;
     },
     feed(to = 0, speed = M.hand) { if (s.load) Object.assign(s.load, { to: clamp(to, 0, M.way), speed }); },

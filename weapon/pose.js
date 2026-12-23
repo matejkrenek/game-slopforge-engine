@@ -27,7 +27,7 @@ export function valuesOf(spec, s) {
     magazine: s.magazine?.depth ?? spec.magazine.length,
     pressed,
     column: m ? m.rounds.length + (hand?.press ?? 0) + m.rise + pressed : 0,   // height of the rounds over the follower, in rounds
-    load: s.load?.at ?? spec.magazine.way ?? 0, lift: s.lift, raise: s.bolt?.fresh ? s.slide.x : 0,   // a tube: mm that are left to the shell in the hand, the lifter pushed by it, the slide while the lifter brings a shell up
+    load: s.load?.at ?? (s.loaded ? 0 : spec.magazine.way ?? 0), lift: s.lift, raise: s.bolt?.fresh ? s.slide.x : 0,   // a tube: mm that are left to the shell in the hand, the lifter pushed by it, the slide while the lifter brings a shell up
     grip: s.bolt || s.chamber ? 1 : 0                                 // the extractor holds something
   };
 }
@@ -40,7 +40,7 @@ export function poseOf(spec, s) {
   // What is still inside the slide goes away with it: `with` = the part it lies in
   for (const [unit, parts] of Object.entries(spec.units)) if (s.off.slide || s.off[unit]) for (const p of parts) { of(p).off = true; if (!s.off[unit]) of(p).with = spec.units.slide[0]; }
   if (s.magazine) column(spec, s.magazine.mag.state, of, v.pressed);
-  else of(spec.magazine.part).visible = false;
+  of(spec.magazine.part).visible = !!s.magazine;
   const chamber = of('round_chamber'), feed = of('round_feed');
   round(chamber, s.chamber);
   round(feed, s.bolt?.round ?? s.lifter?.round);

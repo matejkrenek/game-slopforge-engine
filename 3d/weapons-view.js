@@ -100,7 +100,7 @@ export function createWeaponsView(root, setSub) {
       const put = (name, parent) => { const g = parent ?? new THREE.Group(), copy = round.root.clone(true); if (!parent) { g.name = name; model.root.add(g); nodes[name] = g; } g.add(copy); rounds.push(g); g.visible = false; };
       for (const name of model.parts.keys()) if (/^mag_round_/.test(name)) put(name, nodes[name]);
       put('round_chamber'); put('round_feed');
-      if (next.mechanics?.magazine.tube) put('round_load');
+      if (next.mechanics?.magazine.tube) { put('round_load'); model.root.add(nodes.load_hand = new THREE.Object3D()); }
     }
     for (const o of Object.values(nodes)) rests.set(o, { position: o.position.clone(), quaternion: o.quaternion.clone(), scale: o.scale.clone() });
     for (const p of partsOf()) if (p.away && nodes[p.id]) away.set(nodes[p.id], new THREE.Vector3(...p.away));
