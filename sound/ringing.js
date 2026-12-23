@@ -1,15 +1,16 @@
 // Ears that ring after loud sounds. Only numbers, without audio, played in sampler.js: ears().
 // There is no fixed tone. A few voices wait, every loud sound feeds some of them by chance: a silent one starts at a new pitch, one that still rings goes on from where it is,
 // is pushed a little up and sinks back as it fades. A single shot leaves one or two thin tones, a burst adds lower and higher ones that stay longer. They waver as they like, never in a rhythm.
+// It should be noticed and not heard as a sound of its own: ears are the most sensitive around 4 kHz, so keep that part weak and short
 //   const ringing = createRinging(); ringing.step(level, dt)   level = how much the ears suffer, 0 to 1. Every rise is a new loud sound. Returns the voices { gain, pitch in Hz, pan }
 const { exp, max, min, sqrt } = Math;
 // range of the pitch in Hz, loudness, seconds until it fades to a third, level from which it can be heard
 const VOICES = [
-  { from: 3500, to: 4900, vol: 1, stay: 1.7, need: 0 },
-  { from: 5200, to: 7000, vol: 0.6, stay: 1.1, need: 0 },
-  { from: 2300, to: 3200, vol: 0.75, stay: 2.3, need: 0.24 },
-  { from: 7400, to: 9200, vol: 0.4, stay: 0.7, need: 0.12 },
-  { from: 1150, to: 1700, vol: 0.45, stay: 1.5, need: 0.42 }
+  { from: 3000, to: 3900, vol: 0.7, stay: 0.8, need: 0 },
+  { from: 4300, to: 5400, vol: 0.35, stay: 0.5, need: 0 },
+  { from: 2000, to: 2700, vol: 0.8, stay: 1.1, need: 0.24 },
+  { from: 5600, to: 6600, vol: 0.2, stay: 0.4, need: 0.2 },
+  { from: 1050, to: 1500, vol: 0.7, stay: 0.9, need: 0.42 }
 ];
 
 export function createRinging({ random = Math.random } = {}) {
