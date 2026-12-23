@@ -19,10 +19,10 @@ A game imports only from `'engine'`. `engine.js` lists everything public, the re
 Raise `version` in `package.json` on every change of the public interface and say in the commit what games have to adjust.
 
 ## Publish
-`npm run files` prints the files of the page as `[{ as, path }]`. The page uses two artifact capabilities, `db` (saved edits) and `downloads`. Every published project has its own database.
+`npm run files` prints the files of the page as `[{ as, path }]`. The page uses two artifact capabilities, `db` (saved edits) and `downloads` (without it the Download buttons are hidden). Every published project has its own database.
 
 ## Folders
-- `lib/`: `kit` building blocks, `shapes` shared shapes, `forge` armor tools, `bake` joins gear parts into one mesh, `types` model types and slots, `item` item preview, `gear` who wears what, `ik` second hand on two-handed weapons, `viewer` 3D canvas, `fx` particles, trails and dust, `pixel` the pixel art look, `impact` hits, `editor` animation editor, `timeline`, `library` list with folders, `clip` custom animations, `store` saving, `views` the bar of views, `app` the Models view
+- `lib/`: `kit` building blocks, `shapes` shared shapes, `forge` armor tools, `bake` joins gear parts into one mesh, `types` model types and slots, `item` item preview, `gear` who wears what, `ik` second hand on two-handed weapons, `viewer` 3D canvas, `fx` particles, trails and dust, `pixel` the pixel art look, `impact` hits, `editor` animation editor, `timeline`, `library` list with folders, `download` files made in the page, `sheet` large pictures of sprites, `clip` custom animations, `store` saving, `views` the bar of views, `app` the Models view
 - `models/`, `sound/`, `world/`, `cutscenes/`, `ui/`: one view each, plus what games use from it
 - `2d/`: everything for 2D games, see below
 - `demo/`: demo content of the standalone engine, `bugs.js` is a small 2D game
@@ -102,6 +102,13 @@ Common: `folder` in the editor's list, `turns: 32` prepares turned pictures, so 
 **With sound**: an effect may have `sound` (id) and `vol`, an animated sprite too, both are chosen in the Sprites view. In a stage use `stage.fx` instead of `particles`: `fx.play(id, x, y, ...)` plays both once, `fx.stream(id, x, y, dt, { level })` every step while it lasts and the sound loops along, `fx.animate(spriteId, x, y)` and `fx.start(spriteId, x, y)` play the sound of an animation (`2d/fx.js`). A mark of a part may name its `effect`, `compose` and `wholeSprite` pass it on.
 
 The Sprites view edits both (it shows up as soon as the project has a sprite). An edited sprite becomes a drawing by hand and wins over the default.
+
+## Downloads
+Sprites and Sounds have a Download button under the list, single things and folders also have it in their menus. Always the current state with saved edits.
+- Sprites: PNG enlarged 16 times (frames side by side), a folder or everything as one large picture or a ZIP
+- Sounds: MP3, a folder or everything in a ZIP or as a video with names (where the browser has WebCodecs); music as one round of the loop
+- A game sets the look by `project.sheet` and adds its own pictures, such as whole ships, by `project.showcase`, see `project.js`
+- A view of a game: `const d = createDownload(box, () => ['Heading', d.entry('Name', async say => ['file.png', blob])])`. The artifact saves only some types: PNG, ZIP, MP3 and MP4 yes, WAV no
 
 ## Sounds
 Everything is computed in code. `synth.js` is the synthesizer (layers, effects, WAV; also runs in Node), `sounds.js` default sounds by folder, `player.js` and `mixer.js` playback, `parts.js` building parts.
