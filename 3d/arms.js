@@ -16,6 +16,8 @@ const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new TH
 const BONE = new THREE.Quaternion().setFromAxisAngle(X, -Math.PI / 2);
 // Small angles stay, large ones come only near to the limit
 const eased = (a, limit) => Math.sign(a) * limit * (1 - Math.exp(-Math.abs(a) / limit));
+// Parts of the turn of the hand that the upper arm and the upper forearm take, and where the turn starts from the other side, radians for the right arm
+const SHARE = [0.5, 0.75], CUT = -0.75 * Math.PI;
 const flip = o => { o.position.x *= -1; o.quaternion.y *= -1; o.quaternion.z *= -1; };
 
 // The other hand: the shape, its bones and their rest are seen in a mirror. In a mirrored bone +X is turned round, so that its axes stay right-handed
@@ -49,7 +51,7 @@ function createArm(root, side, { shoulder, elbow, wrist }) {
   const bones = {}, rest = {}, mirror = side === 'left' ? -1 : 1, meshes = [];
   root.traverse(o => { if (o.isBone) { bones[o.name] = o; rest[o.name] = { q: o.quaternion.clone(), p: o.position.clone() }; } if (o.isSkinnedMesh) { o.frustumCulled = false; o.material.side = THREE.DoubleSide; meshes.push(o); } });
   const lengthOf = names => names.reduce((n, b) => n + bones[b].position.length(), 0), upperLength = lengthOf(['fore']), foreLength = lengthOf(['twist', 'hand']);
-  const from = V(), pole = V(), way = V(), bend = V(), end = V(), back = V(), side3 = V(), basis = new THREE.Matrix4(), q = Q(), parent = Q(), turned = Q(), angles = new THREE.Euler();
+  const from = V(), pole = V(), way = V(), bend = V(), end = V(), back = V(), side3 = V(), back2 = V(), basis = new THREE.Matrix4(), q = Q(), parent = Q(), turned = Q(), angles = new THREE.Euler();
   const holder = bones.upper.parent;
   // Every joint glides to where it should be, so nothing jumps when a grip or a state changes all at once
   const joints = {}, bends = [glide(0.16), glide(0.16)], elbows = [0, 1, 2].map(() => glide(0)), rolls = new Map();
@@ -71,6 +73,12 @@ function createArm(root, side, { shoulder, elbow, wrist }) {
     turned.setFromRotationMatrix(basis.makeBasis(side3, along, back));
     bone.quaternion.copy(parent).invert().multiply(turned);
     parent.copy(turned);
+  }
+  // How far a hand with its back to `to` is turned around the forearm from `up`. Which way round: a forearm turns the palm up over the thumb, never the other way
+  function rollOf(up, to, along) {
+    back2.copy(up).addScaledVector(along, -up.dot(along));
+    const far = Math.atan2(side3.crossVectors(back2, to).dot(along), back2.dot(to)) * mirror;
+    return (far < CUT ? far + 2 * Math.PI : far) * mirror;
   }
   const arm = {
     side, root, bones, meshes, mirror, shoulder: new THREE.Vector3(...shoulder), elbow: new THREE.Vector3(...elbow), wrist: [...wrist], elbowTime: 0.09,   // how far this wrist bends, and how long the elbow takes to follow, s
@@ -110,18 +118,20 @@ function createArm(root, side, { shoulder, elbow, wrist }) {
       end.subVectors(at, bend).applyQuaternion(turned.copy(grip).invert()).normalize();
       const bent = bends[0].step(eased(Math.atan2(end.z, end.y), arm.wrist[0] * RAD), dt), aside = bends[1].step(eased(Math.asin(Math.max(-1, Math.min(1, end.x))), arm.wrist[1] * RAD), dt);
       end.set(Math.sin(aside), Math.cos(aside) * Math.cos(bent), Math.cos(aside) * Math.sin(bent)).applyQuaternion(grip);
-      way.subVectors(bend, from).normalize();
       bend.copy(at).addScaledVector(end, -foreLength);
+      way.subVectors(bend, arm.shoulder).normalize();   // from the real shoulder, so the open end of the sleeve stays behind the eyes also when the hand comes up quickly
       from.copy(bend).addScaledVector(way, -upperLength);
       parent.identity();
       bones.upper.position.copy(from);
       pole.negate();
-      aim(bones.upper, end.subVectors(bend, from).normalize(), pole, dt);
-      aim(bones.fore, end.subVectors(at, bend).normalize(), pole, dt);
       // The lower forearm turns with the hand, but only around itself
-      const dorsal = V().copy(Z).applyQuaternion(grip), forward = V().copy(end);
+      const dorsal = V().copy(Z).applyQuaternion(grip), forward = V().subVectors(at, bend).normalize();
       const over = Math.min(1, max(0, (Math.abs(dorsal.dot(forward)) - 0.6) / 0.3));
       dorsal.lerp(V().copy(Y).applyQuaternion(grip).multiplyScalar(dorsal.dot(forward) > 0 ? -1 : 1), 0.7 * over);   // a hand bent back does not flip the sleeve
+      // The rest of the arm shares that turn. If one joint took all of it, a palm turned up would wring the sleeve there like a candy wrapper
+      const roll = rollOf(pole, dorsal, forward), upperWay = end.subVectors(bend, from).normalize();
+      aim(bones.upper, upperWay, back2.copy(pole).applyAxisAngle(upperWay, roll * SHARE[0]), dt);
+      aim(bones.fore, forward, back2.copy(pole).addScaledVector(forward, -pole.dot(forward)).applyAxisAngle(forward, roll * SHARE[1]), dt);
       aim(bones.twist, forward, dorsal, dt);
       bones.hand.quaternion.copy(parent).invert().multiply(grip);
       return arm;
