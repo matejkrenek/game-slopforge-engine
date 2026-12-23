@@ -27,14 +27,15 @@ const blep = (p, d) => p < d ? (p /= d, p + p - p * p - 1) : p > 1 - d ? (p = (p
 const PARTIALS = [[1, 1], [2.76, 0.7], [4.07, 0.35], [5.4, 0.5], [8.93, 0.3], [11.34, 0.2]];
 const VOWELS = [[320, 800, 2250], [460, 860, 2600], [760, 1180, 2550], [540, 1800, 2520], [290, 2250, 3000]];
 const formant = (m, i) => { const x = Math.min(3.999, Math.max(0, m * 4)), a = x | 0; return VOWELS[a][i] + (VOWELS[a + 1][i] - VOWELS[a][i]) * (x - a); };
-const slide = (a, b, p) => a * Math.pow(b / a, p);
+const slide = (a, b, p) => a === b ? a : a * Math.pow(b / a, p);
 
 // Filter (state variable). Returns [low, band, high pass]
 function filter() {
-  let a = 0, b = 0;
+  let a = 0, b = 0, last = -1, g = 0;
   const out = [0, 0, 0];
   return (x, hz, q) => {
-    const g = Math.tan(Math.PI * Math.min(hz, RATE * 0.45) / RATE), k = 1 / q;
+    if (hz !== last) { last = hz; g = Math.tan(Math.PI * Math.min(hz, RATE * 0.45) / RATE); }
+    const k = 1 / q;
     const v1 = (a + g * (x - b)) / (1 + g * (g + k)), v2 = b + g * v1;
     a = 2 * v1 - a;
     b = 2 * v2 - b;
@@ -48,10 +49,10 @@ export function renderLayer(layer, seed = 1) {
   const { wave } = l, low = filter(), high = filter(), mouths = [filter(), filter(), filter()], q = 0.7 + l.res * l.res * 14;
   const wide = l.lp < 17500 || l.lpTo < 17500, phases = PARTIALS.map(() => 0), gain = 1 + l.drive * l.drive * 24;
   const attack = Math.min(l.attack, l.len * 0.95), tail = Math.min(0.006, l.len / 4);
-  let ph = rnd() * (wave === 'voice' ? 0 : 1) * (wave === 'noise' ? 1 : 0), wob = 0, wobTo = 0, crack = 0;
+  let ph = rnd() * (wave === 'voice' ? 0 : 1) * (wave === 'noise' ? 1 : 0), wob = 0, wobTo = 0, crack = 0, cut = 0;
   for (let i = 0; i < n; i++) {
     const t = i / RATE, u = i / n, p = l.speed === 1 ? u : 1 - Math.pow(1 - u, l.speed);
-    const env = (t < attack ? t / attack : Math.pow(1 - (t - attack) / (l.len - attack), l.fade)) * Math.min(1, (l.len - t) / tail);
+    const env = (t < attack ? t / attack : l.fade ? Math.pow(1 - (t - attack) / (l.len - attack), l.fade) : 1) * Math.min(1, (l.len - t) / tail);
     if (i % 128 === 0) wobTo = rnd() * 2 - 1;
     wob += (wobTo - wob) * 0.01;
     let hz = slide(l.from, l.to, p);
@@ -83,7 +84,7 @@ export function renderLayer(layer, seed = 1) {
       x = x * 1.5 + src * 0.05;
     }
     if (l.rough && wave !== 'noise' && wave !== 'crackle') x *= 1 - l.rough * 0.55 * (1 + Math.sin(TAU * t * Math.min(70, hz * 0.5) + wob * 4));
-    if (wide) x = low(x, l.follow ? slide(l.lpTo, l.lp, Math.min(1, env)) : slide(l.lp, l.lpTo, p), q)[0];
+    if (wide) { if (l.follow || i % 16 === 0) cut = l.follow ? slide(l.lpTo, l.lp, Math.min(1, env)) : slide(l.lp, l.lpTo, p); x = low(x, cut, q)[0]; }   // 16 samples are too short to hear
     if (l.hp > 25) x = high(x, l.hp, 0.7)[2];
     if (l.drive) x = Math.tanh(x * gain) / Math.tanh(Math.sqrt(gain));
     one[i] = x * env * l.vol;

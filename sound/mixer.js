@@ -66,16 +66,18 @@ export function createMixer(get) {
     return buf;
   }
   // A sound that lasts: const engine = mixer.loop('engine'); engine.set({ vol, rate, pan }) any time, engine.stop(). Before the first click it waits silently
+  // Given at the start: lp = a low pass filter in Hz that set() can move (muffled to bright), anywhere: true = begins at a random place, so that it is not the same every time
   function loop(id, o = {}) {
     let now = { vol: 1, rate: 1, pan: 0, ...o }, nodes = null, ended = false;
     const open = () => {
       const w = !nodes && !ended && awake() && wave(id);
       if (!w) return;
       const src = new AudioBufferSourceNode(ctx, { buffer: w.loop ??= seamless(w.data), loop: true, playbackRate: now.rate }), gain = new GainNode(ctx, { gain: 0 }), side = new StereoPannerNode(ctx, { pan: now.pan });
-      src.connect(gain).connect(side).connect(out);
-      src.start();
+      const low = now.lp ? new BiquadFilterNode(ctx, { type: 'lowpass', frequency: now.lp, Q: 0.7 }) : null;
+      (low ? src.connect(low) : src).connect(gain).connect(side).connect(out);
+      src.start(0, now.anywhere ? Math.random() * w.loop.duration : 0);
       gain.gain.setTargetAtTime(now.vol, ctx.currentTime, 0.04);
-      nodes = { src, gain, side };
+      nodes = { src, gain, side, low };
       loops.add(handle);
     };
     const handle = {
@@ -85,6 +87,7 @@ export function createMixer(get) {
         if (!nodes) return;
         const t = ctx.currentTime;
         nodes.gain.gain.setTargetAtTime(now.vol, t, 0.04); nodes.src.playbackRate.setTargetAtTime(now.rate, t, 0.04); nodes.side.pan.setTargetAtTime(now.pan, t, 0.04);
+        nodes.low?.frequency.setTargetAtTime(now.lp, t, 0.04);
       },
       stop() { ended = true; loops.delete(handle); if (!nodes) return; nodes.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.04); nodes.src.stop(ctx.currentTime + 0.25); nodes = null; }
     };
