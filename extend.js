@@ -40,7 +40,7 @@ export function extend(game) {
   Object.assign(MARKS, game.parts?.marks);
   Object.assign(BUILDING, game.building);                   // buildings on a grid: { cell, kinds: { id: name }, link: id of a sprite }, see 2d/building.js
   Object.assign(PART_KINDS, game.building?.kinds);
-  WEAPONS.push(...(game.weapons ?? []));                    // realistic weapons for the Weapons view, format in 3d/weapons.js
+  WEAPONS.push(...(game.weapons ?? []));                    // realistic weapons and other things for the Objects view, format in 3d/weapons.js
   TABLES.push(...(game.tables ?? []));                      // data of the game for the Database view, format in lib/tables.js
   addDialogues(game.dialogues ?? []);                       // what characters say, a tree edited in the Story view, format in story/dialogues.js
   Object.assign(TALK_ACTIONS, game.talkActions);            // what may happen after an answer: { id: name }, the game does it itself

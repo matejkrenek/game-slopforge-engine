@@ -196,6 +196,7 @@ export function createPicture(canvas, { quality = 'high', ...look } = {}) {
         scene.background = back;
       }
       if (q.ao && look.ao) {
+        ao.uniforms.reach.value.set(...look.aoReach);
         setLens(ao.uniforms.worldLens.value, camera);
         setLens(ao.uniforms.heldLens.value, held ?? camera);
         const w = corners[0].width, h = corners[0].height;
