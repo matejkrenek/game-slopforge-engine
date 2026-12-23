@@ -8,6 +8,7 @@ const SMOKE = [0.62, 0.62, 0.64], FLASH = 0.014, REAL = 0.003;   // s, how long 
 // What flies out of a surface: dust [amount, colour], crumbs [amount, colour, size in m], sparks
 const HITS = {
   paper: { dust: [2, [0.8, 0.78, 0.72]], bits: [7, [0.82, 0.79, 0.7], 0.004], slow: true },
+  snow: { dust: [14, [0.86, 0.9, 0.96]], bits: [20, [0.88, 0.92, 0.98], 0.007] },
   rubber: { dust: [4, [0.16, 0.16, 0.17]], bits: [16, [0.05, 0.05, 0.055], 0.004] },
   concrete: { dust: [9, [0.6, 0.59, 0.57]], bits: [16, [0.5, 0.49, 0.47], 0.004], sparks: 3 },
   wood: { dust: [4, [0.5, 0.4, 0.28]], bits: [14, [0.55, 0.4, 0.25], 0.005] },
