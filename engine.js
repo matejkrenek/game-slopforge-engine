@@ -66,9 +66,12 @@ export { createParticles, effectOf } from './2d/particles.js';
 export { createInput } from './2d/input.js';
 export { frameCount, makeSprite, onSprite, picture, pointOf, spriteIcon, spriteOf } from './2d/sprites.js';
 export { createEffects } from './sound/effects.js';
+// Recordings in layers that follow the force of what happened (sound/adaptive.js)
+export { ROOMS } from './sound/adaptive.js';
+export { createSampler } from './sound/sampler.js';
 export { noise, random } from './world/helpers.js';
 // Weapons as machines: state, movement of parts, events, journal of steps (weapon/)
-export { EVENTS as WEAPON_EVENTS, along, applyPose, createBus, createJournal, createMagazine, createPistol, magazinePose, makeRound, poseOf, record as recordWeapon } from './weapon/index.js';
+export { EVENTS as WEAPON_EVENTS, along, applyPose, createBus, createJournal, createMagazine, createPistol, createWeaponSound, feelOf, magazinePose, makeRound, poseOf, record as recordWeapon } from './weapon/index.js';
 export { createWeaponPanel } from './weapon/panel.js';
 // Realistic 3D in first person (3d/)
 export { createStage3d } from './3d/stage.js';

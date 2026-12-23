@@ -149,11 +149,31 @@ Sprites and Sounds have a Download button under the list, single things and fold
 - A view of a game: `const d = createDownload(box, () => ['Heading', d.entry('Name', async say => ['file.png', blob])])`. The artifact saves only some types: PNG, ZIP, MP3 and MP4 yes, WAV no
 
 ## Sounds
-Everything is computed in code. `synth.js` is the synthesizer (layers, effects, WAV; also runs in Node), `sounds.js` default sounds by folder, `player.js` and `mixer.js` playback, `parts.js` building parts.
+Two kinds: sounds computed in code, below, and adaptive sounds made of recordings, which only games bring. `synth.js` is the synthesizer (layers, effects, WAV; also runs in Node), `sounds.js` default sounds by folder, `player.js` and `mixer.js` playback, `parts.js` building parts.
 - Values of a layer and of the whole sound are described at `LAYER` and `MASTER` in `synth.js`
 - `extend({ soundFolders })` adds folders. A folder that exists (`Interface`) is extended, a sound with the id of a default one replaces it
 - `pairing.js` pairs sounds with animations: `'Animation': [loop length, [[time, sound, volume]], { idle }]`. A sound is an id or a role: `'@attack'` is the sound `<model>-attack`, `'@swing'` depends on the held weapon
 - `lib/fx.js` fires `step` and `swing`, the mouth moves with the loudness of the voice
+
+### Adaptive sounds
+A recording always sounds the same, a hand never does. An adaptive sound has layers, every layer picks one of several recordings (never the same one twice in a row), differs a little in pitch and loudness and follows values such as the force of a hit. `adaptive.js` is the data and arithmetic and runs in Node, `sampler.js` plays, `adaptive-view.js` is the Adaptive tab of the Sounds view. The tab shows only when a game has such sounds.
+```js
+extend({
+  takes: { knock: { name: 'Knock', source: 'Author, CC0', files: [url1, url2, url3] } },   // recordings of the same thing
+  rooms: { hall: { name: 'Hall', time: 2.1, wet: 0.8, tone: 4200, first: [11, 19, 34], open: 0 } },   // computed echo of a place
+  adaptive: { 'Slide': [{ id: 'slide-front', name: 'Slide closes', test: { force: 0.5 }, layers: [
+    { take: 'knock', vol: 0.8, by: [{ value: 'force', to: 'vol', curve: [[0, 0.1], [1, 1]] }] },
+    { sound: 'ring', vol: 0.3, when: { fed: false } }                                      // a computed sound as a layer
+  ] }] }
+});
+const sfx = createSampler({ room: 'hall' });
+sfx.play('slide-front', { force: 0.8 });            // third argument { delay, pan, vol }
+const rub = sfx.loop('slide-move'); rub.set({ speed: 0.3 }); rub.stop();
+```
+- **Layer**: values and their defaults are at `CUE_LAYER`, what a curve can move is at `TARGETS`. `when` says for which values the layer sounds, `n` fixes one recording
+- **Sound**: `loop` for lasting ones, `gap` the shortest time in s between two starts, `duck: { to, hold, back }` holds all others down after it, a shot does that, `test` the values the Adaptive tab starts with
+- **Room**: loudness of the echo is `wet`, how much of a layer goes there is `room`. Its other numbers are values for layers too, so `open` can bring in a recorded echo outdoors
+- **Weapon**: `createWeaponSound(weapon, sfx)` plays the adaptive sound with the name of every event and passes the event as values. `slide-move`, `magazine-move`, `trigger-move` and `spring-move` follow `weapon.feel()`. Call `update(dt)` after `weapon.update(dt)`. There are no times in it, so a slow movement sounds slow
 
 ### Music
 A song (`SONGS`) is a loop of aligned stems that always play together, a situation (`SITUATIONS`) picks a song and mixes the stems. All stems of a song must have exactly the same length. `const music = createMusic(); await music.play(); music.set(situation)`, `music.prepare([ids])` loads ahead, `music.muffle(true)` takes the treble away smoothly and `false` gives it back, `music.linger(9)` before a `set` lets the song that plays now ring out for about 9 s under the next one. It can only start after a click.
@@ -201,7 +221,8 @@ weapon.update(dt); applyPose(nodes, poseOf(spec, weapon.state));
 - **Events** are listed in `events.js`, every one has `t`, `speed` in mm/s and `force` 0 to 1. `weapon.feel()` has what changes all the time: resistance of the trigger and slide, speed of the slide and magazine
 - **Journal**: time, precision and mistakes of every step of the player, for scores
 - **Pose**: `{ part: { pos, rot, scale, visible, off, kind } }`, a difference from the rest position in metres and radians. A part with `off` is placed by whoever holds it. Rounds: `round_chamber`, `round_feed` and those in the magazine, `kind` is `live` or `case`. What was ejected comes in the event, the game takes it from there
-- **Panel**: `createWeaponPanel(element, { spec, show(pose) })` plays `demos` slowly, by moments and by events
+- **Panel**: `createWeaponPanel(element, { spec, show(pose) })` plays `demos` slowly, by moments and by events. With `sound: sfx` it is heard too
+- **Sound**: `createWeaponSound(weapon, sfx)`, see Adaptive sounds
 
 ## Saved edits
-Collections of the artifact database: `anims` (custom animations and folders), `icons`, `sounds` (also `kind: 'music'`), `cues` (pairing, `ui` = UI sounds), `ui` (one record per screen, `theme`), `worlds`, `cutscenes`, `sprites` and `effects` (2D), `tables` (rows of the Database view), `scripts` (one record per file, one for the folders) and `dialogues` (one record per root of the tree). An edited default has the same id as the default and wins over it, so ids must not change.
+Collections of the artifact database: `anims` (custom animations and folders), `icons`, `sounds` (also `kind: 'music'`), `adaptive` (adaptive sounds), `cues` (pairing, `ui` = UI sounds), `ui` (one record per screen, `theme`), `worlds`, `cutscenes`, `sprites` and `effects` (2D), `tables` (rows of the Database view), `scripts` (one record per file, one for the folders) and `dialogues` (one record per root of the tree). An edited default has the same id as the default and wins over it, so ids must not change.

@@ -1,0 +1,201 @@
+// Playback of adaptive sounds (adaptive.js), with the echo of the place and other sounds held down after a loud one.
+//   const sfx = createSampler(); sfx.room('range');
+//   sfx.play('slide-front', { force: 0.8 });                       // values the layers follow; { delay, pan, vol } as the third argument
+//   const rub = sfx.loop('slide-move'); rub.set({ speed: 0.3 }); rub.stop();
+import { CUES, ROOMS, TAKES, createBag, heard, plan, settle } from './adaptive.js';
+import { RATE, render } from './synth.js';
+import { sounds } from './sounds.js';
+import { openStore } from '../lib/store.js';
+
+const files = new Map();   // address: a promise with the bytes, shared by all samplers
+const bytes = url => files.get(url) ?? files.set(url, fetch(url).then(r => { if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.arrayBuffer(); }).catch(e => { files.delete(url); throw e; })).get(url);
+export const isCue = c => c?.kind === 'cue' && typeof c.id === 'string' && Array.isArray(c.layers) && c.layers.every(l => typeof (l?.take ?? l?.sound) === 'string' && (l.by ?? []).every(b => Array.isArray(b.curve) && b.curve.length > 0 && b.curve.every(p => p.every(Number.isFinite))));
+
+// Echo of a room, computed: first reflections, then noise that dies out, treble sooner than bass. Always the same for the same room
+function echo(ctx, room) {
+  const rate = ctx.sampleRate, n = Math.max(1, Math.ceil(room.time * rate)), buffer = ctx.createBuffer(2, n, rate);
+  for (let side = 0; side < 2; side++) {
+    const d = buffer.getChannelData(side);
+    let a = 7 + side * 131, low = 0, sum = 0;
+    const rnd = () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 2147483648 - 1; };
+    const start = Math.min(n, Math.round((room.first[0] ?? 0) / 1000 * rate));
+    for (let i = start; i < n; i++) {
+      const t = i / n, cut = 1 - Math.exp(-2 * Math.PI * Math.min(rate * 0.45, room.tone * (1 - 0.8 * t)) / rate);
+      low += (rnd() - low) * cut;
+      d[i] = low / Math.sqrt(cut) * Math.exp(-6.9 * t) * Math.min(1, (i - start) / (0.02 * rate));   // 60 dB down at the end
+    }
+    room.first.forEach((ms, k) => { const i = Math.round(ms * (1 + side * 0.07) / 1000 * rate); for (let j = 0; j < 24 && i + j < n; j++) d[i + j] += rnd() * 2.4 * 0.75 ** k * (1 - j / 24); });
+    for (const v of d) sum += v * v;
+    const k = sum ? 1 / Math.sqrt(sum) : 0;
+    for (let i = 0; i < n; i++) d[i] *= k;
+  }
+  return buffer;
+}
+
+// ctx = another audio context than the usual one, such as an OfflineAudioContext
+export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random = Math.random, ctx: given = null } = {}) {
+  const pick = createBag(random), buffers = new Map(), buses = new Map(), loops = new Set(), last = new Map(), live = new Set(), watchers = new Set();
+  let ctx = given, out, master, send, wet, own = new Map(), ownSounds = new Map(), place = ROOMS[room] ? room : 'dry', loading = null;
+  const base = new Map(sounds.map(s => [s.id, s]));
+  const cueOf = id => own.get(id) ?? CUES.find(c => c.id === id), soundOf = id => ownSounds.get(id) ?? base.get(id);
+  if (!given) {
+    openStore(list => { own = new Map(list.map(c => [c.id, c])); }, () => {}, 'adaptive', isCue);
+    openStore(list => { ownSounds = new Map(list.map(s => [s.id, s])); }, () => {}, 'sounds', c => typeof c?.name === 'string' && Array.isArray(c.layers) && c.layers.length > 0);
+  }
+
+  function open() {
+    if (out) return;
+    ctx ??= new AudioContext({ latencyHint: 'interactive' });
+    master = new GainNode(ctx, { gain: volume });
+    // A limiter: only the loudest shots reach it
+    out = new DynamicsCompressorNode(ctx, { threshold: -3, knee: 2, ratio: 20, attack: 0.001, release: 0.09 });
+    out.connect(master).connect(ctx.destination);
+    wet = new GainNode(ctx, { gain: 0 });
+    send = new ConvolverNode(ctx, { disableNormalization: true });
+    send.connect(wet).connect(out);
+    putRoom();
+  }
+  function putRoom() {
+    const r = ROOMS[place];
+    wet.gain.value = r.wet;
+    send.buffer = r.time > 0 ? echo(ctx, r) : null;
+  }
+  // Sounds of one bus are held down together. The echo goes through the bus as well
+  function bus(name = 'weapon') {
+    if (!buses.has(name)) {
+      const dry = new GainNode(ctx), side = new GainNode(ctx);
+      dry.connect(out);
+      side.connect(send);
+      buses.set(name, { dry, side });
+    }
+    return buses.get(name);
+  }
+  // After a loud sound the ears need a moment: everything of the other buses is quiet and comes back slowly. { to, hold, back } = loudness, s, s
+  function duck({ to = 0.2, hold = 0.1, back = 0.8 }, mine, t) {
+    for (const [name, b] of buses) if (name !== mine) for (const g of [b.dry.gain, b.side.gain]) {
+      g.cancelScheduledValues(t);
+      g.setTargetAtTime(to, t, 0.004);
+      g.setTargetAtTime(1, t + hold, back / 3);
+    }
+  }
+
+  async function decode(key, make) {
+    if (!buffers.has(key)) buffers.set(key, null);
+    buffers.set(key, await make());
+  }
+  // Everything is ready before it is needed, a sound that has not arrived yet is left out
+  function prepare() {
+    return loading ??= (async () => {
+      open();
+      const jobs = Object.entries(TAKES).flatMap(([id, t]) => t.files.map((url, n) => decode(id + '/' + n, async () => ctx.decodeAudioData((await bytes(url)).slice(0)))));
+      const failed = (await Promise.allSettled(jobs)).filter(r => r.status === 'rejected');
+      for (const f of failed) console.error(f.reason);
+      loading = failed.length ? null : loading;   // the next prepare() tries again
+      return failed.length;
+    })();
+  }
+  function bufferOf({ take, sound, n = 0 }) {
+    if (take) return buffers.get(take + '/' + n);
+    const s = soundOf(sound), old = buffers.get('=' + sound);
+    if (!s || old?.from === s) return old?.buffer;
+    const data = render(s), buffer = ctx.createBuffer(1, data.length, RATE);
+    buffer.copyToChannel(data, 0);
+    buffers.set('=' + sound, { from: s, buffer });
+    return buffer;
+  }
+  // Recording, filters, loudness and side of one layer
+  function chain(buffer, p, to, pan, loop) {
+    const src = new AudioBufferSourceNode(ctx, { buffer, loop, playbackRate: p.rate }), gain = new GainNode(ctx, { gain: p.vol }), echoed = new GainNode(ctx, { gain: p.room });
+    let node = src, low = null;
+    if (loop || p.lp < 19000) node = node.connect(low = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: Math.min(p.lp, ctx.sampleRate / 2), Q: 0.5 }));
+    if (p.hp > 25) node = node.connect(new BiquadFilterNode(ctx, { type: 'highpass', frequency: p.hp, Q: 0.5 }));
+    node = node.connect(gain);
+    if (pan) node = node.connect(new StereoPannerNode(ctx, { pan }));
+    node.connect(to.dry);
+    node.connect(echoed).connect(to.side);
+    return { src, gain, low, echoed };
+  }
+  const withRoom = values => ({ ...ROOMS[place], ...values });
+
+  function play(id, values = {}, { delay = 0, pan = 0, vol = 1, cue = cueOf(id) } = {}) {
+    if (!cue || cue.loop || !awake()) return null;
+    const t = ctx.currentTime + Math.max(0, delay);
+    if (t - (last.get(id) ?? -1) < (cue.gap ?? 0.01)) return null;
+    last.set(id, t);
+    const b = bus(cue.bus), notes = plan(cue, withRoom(values), { pick, random });
+    for (const p of notes) {
+      const buffer = bufferOf(p);
+      if (!buffer) continue;
+      const c = chain(buffer, { ...p, vol: p.vol * vol }, b, pan, false);
+      live.add(c);
+      c.src.onended = () => { live.delete(c); c.gain.disconnect(); c.echoed.disconnect(); };
+      c.src.start(t + p.at);
+    }
+    if (cue.duck && notes.length) duck(cue.duck, cue.bus ?? 'weapon', t);
+    for (const fn of watchers) fn({ id, values, notes, delay });
+    return notes;
+  }
+  // A sound that lasts and follows its values all the time. Before the first click it waits silently
+  function loop(id) {
+    let nodes = null, ended = false;
+    const handle = {
+      set(values = {}, pan = 0) {
+        const cue = cueOf(id);
+        if (ended || !cue || !awake()) return;
+        if (nodes?.cue !== cue) {
+          drop();
+          const b = bus(cue.bus);
+          nodes = { cue, layers: cue.layers.map(layer => {
+            const buffer = bufferOf({ take: layer.take, sound: layer.sound });
+            if (!buffer) return null;
+            const c = chain(buffer, { rate: 1, vol: 0, room: 0, lp: 20000, hp: layer.hp ?? 20 }, b, pan, true);
+            c.src.start(0, random() * buffer.duration);
+            return { layer, ...c };
+          }) };
+          if (nodes.layers.includes(null)) { drop(); return; }   // recordings are still on their way
+        }
+        const v = withRoom(values), t = ctx.currentTime;
+        for (const { layer, src, gain, low, echoed } of nodes.layers) {
+          const s = settle(layer, v);
+          gain.gain.setTargetAtTime(heard(layer, v) ? s.vol : 0, t, 0.012);
+          src.playbackRate.setTargetAtTime(2 ** (s.pitch / 12), t, 0.02);
+          low.frequency.setTargetAtTime(Math.min(s.lp, ctx.sampleRate / 2), t, 0.02);
+          echoed.gain.setTargetAtTime(s.room, t, 0.02);
+        }
+      },
+      stop() { ended = true; loops.delete(handle); drop(); }
+    };
+    function drop() {
+      if (nodes) for (const n of nodes.layers) if (n) { n.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.01); n.src.stop(ctx.currentTime + 0.1); }
+      nodes = null;
+    }
+    loops.add(handle);
+    return handle;
+  }
+
+  // The browser allows audio only after the first click or key
+  const wake = () => { open(); if (ctx.state === 'suspended') ctx.resume().catch(() => {}); };
+  const awake = () => { if (given) { open(); return true; } if (!ctx || ctx.state !== 'running') { if (navigator.userActivation?.hasBeenActive) wake(); } return ctx?.state === 'running'; };
+  if (!given) for (const type of ['pointerdown', 'keydown']) addEventListener(type, wake, true);
+  return {
+    prepare, play, loop, cueOf,
+    // Id of the place. Echoes that are still ringing are cut
+    room(id) { if (id !== undefined && ROOMS[id] && id !== place) { place = id; if (out) putRoom(); } return place; },
+    volume(v) { volume = v; master?.gain.setTargetAtTime(v, ctx.currentTime, 0.03); },
+    on(fn) { watchers.add(fn); return () => watchers.delete(fn); },   // what has just been played: { id, values, notes, delay }
+    buffer: (take, n = 0) => buffers.get(take + '/' + n) ?? null,
+    get context() { open(); return ctx; },
+    stop() { for (const l of [...loops]) l.stop(); for (const c of live) try { c.src.stop(); } catch {} },
+    // For good, for a sampler of one view
+    async dispose() { this.stop(); if (!given) { for (const type of ['pointerdown', 'keydown']) removeEventListener(type, wake, true); await ctx?.close(); } }
+  };
+}
+
+// What a sequence sounds like, computed at once: list = [[time, id, values, options], ...]. Returns [left, right]
+export async function renderAdaptive(list, { room, seconds, cueOf = null, random } = {}) {
+  const ctx = new OfflineAudioContext(2, Math.ceil(seconds * RATE), RATE), sfx = createSampler({ ctx, room, random });
+  await sfx.prepare();
+  for (const [t, id, values, o] of list) sfx.play(id, values, { delay: t, cue: cueOf?.(id) ?? sfx.cueOf(id), ...o });
+  const done = await ctx.startRendering();
+  return [done.getChannelData(0), done.getChannelData(1)];
+}

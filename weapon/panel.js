@@ -1,8 +1,11 @@
 // Playback of one weapon's demos: play, slow down, step by moments or by events, drag along the timeline.
-// Knows nothing about 3D: show(pose, moment) gets the pose to put on the model. root = an empty element at the bottom of a view
+// Knows nothing about 3D: show(pose, moment) gets the pose to put on the model. root = an empty element at the bottom of a view.
+// sound = createSampler() to hear what is played, at any speed
 import { icon } from '../lib/library.js';
 import { EVENTS } from './events.js';
+import { feelOf } from './pistol.js';
 import { record } from './record.js';
+import { LASTING, lastingValues, soundValues } from './sound.js';
 
 const SPEEDS = [[1, 'Real speed'], [0.2, '5× slower'], [0.05, '20× slower'], [0.01, '100× slower']];
 // Lines on the timeline: name, colour, value 0 to 1 from the state
@@ -14,11 +17,11 @@ const LINES = [
 const TITLES = { 'trigger-touch': 'Finger on the trigger' };
 const title = e => TITLES[e.name] ?? (e.name[0].toUpperCase() + e.name.slice(1)).replaceAll('-', ' ');
 
-export function createWeaponPanel(root, { spec, show }) {
+export function createWeaponPanel(root, { spec, show, sound = null }) {
   if (!document.getElementById('weapon-panel-css')) document.head.append(Object.assign(document.createElement('link'), { id: 'weapon-panel-css', rel: 'stylesheet', href: new URL('./panel.css', import.meta.url).href }));
   const el = (tag, className, text = '') => Object.assign(document.createElement(tag), { className, textContent: text });
   const runs = new Map();
-  let demo = null, run = null, time = 0, speed = 0.05, playing = false, frame = 0, last = 0;
+  let demo = null, run = null, time = 0, speed = 0.05, playing = false, frame = 0, last = 0, loops = {};
 
   root.classList.add('weapon-panel');
   const bar = el('div', 'wp-bar'), line = el('div', 'wp-line'), canvas = el('canvas', ''), head = el('i', 'wp-head'), info = el('div', 'wp-info');
@@ -82,13 +85,22 @@ export function createWeaponPanel(root, { spec, show }) {
     playButton.title = on ? 'Pause' : 'Play';
     playButton.setAttribute('aria-label', playButton.title);
     cancelAnimationFrame(frame);
-    if (!on) return;
+    if (!on) return silence();
     if (time >= run.length) time = 0;
     last = 0;
     frame = requestAnimationFrame(tick);
   }
+  // Events between two moments, each at its own time inside the frame
+  function voice(from, to, dt) {
+    for (const e of run.events) if (e.t > from && e.t <= to || from === 0 && e.t === 0) sound.play(e.name, soundValues(e, spec), { delay: (e.t - from) / (to - from || 1) * dt });
+    const values = lastingValues(feelOf(spec, run.state(to)));
+    for (const id of LASTING) (loops[id] ??= sound.loop(id)).set(values[id]);
+  }
+  function silence() { for (const l of Object.values(loops)) l.stop(); loops = {}; }
   function tick(now) {
+    const from = time;
     if (last) go(time + (now - last) / 1000 * speed);
+    if (last && sound) voice(from, time, (now - last) / 1000);
     last = now;
     if (time >= run.length) play(false); else frame = requestAnimationFrame(tick);
   }
