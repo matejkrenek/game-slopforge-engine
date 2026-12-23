@@ -9,8 +9,8 @@ export function createLoop({ rate = 60, update, draw, before = () => {} }) {
     stop() { cancelAnimationFrame(id); id = 0; },
     // Holds the game still for a moment, for strong hits
     freeze(time) { frozen = Math.max(frozen, time); },
-    // Moves by hand, without the screen (tests, filming)
-    advance(time) { for (let n = Math.round(time * rate); n > 0; n--) update(step); draw(1, time); }
+    // Moves by hand, without the screen (tests, filming). seen = false: nothing is drawn, for getting to a later moment quickly
+    advance(time, seen = true) { for (let n = Math.round(time * rate); n > 0; n--) update(step); if (seen) draw(1, time); }
   };
   function frame(now) {
     id = requestAnimationFrame(frame);

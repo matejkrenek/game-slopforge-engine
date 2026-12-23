@@ -40,7 +40,7 @@ export async function renderMusic(mix, fade = 3) {
 }
 
 export function createMusic() {
-  let ctx, out, pixel, tone, ready = null, mix = SITUATIONS[0]?.mix ?? { tone: 18000, pixel: 0 }, volume = 0.8, playing = false, deck = null, turn = 0;
+  let ctx, out, pixel, tone, ready = null, mix = SITUATIONS[0]?.mix ?? { tone: 18000, pixel: 0 }, volume = 0.8, playing = false, deck = null, turn = 0, cue = null;   // cue: where the next song begins, once
   const loaded = new Map(), places = new Map();   // song: a promise with recordings; where it stopped playing
 
   const open = () => ready ??= (async () => {
@@ -81,7 +81,8 @@ export function createMusic() {
     if (mine !== turn) return;
     const s = songOf(mix), buffers = await load(s), into = await open();
     if (mine !== turn || !playing) return;
-    const old = deck, length = buffers[s.stems[0].id].duration, offset = s.fresh ? 0 : (places.get(s.id) ?? 0) % length;
+    const old = deck, length = buffers[s.stems[0].id].duration, offset = (cue ?? (s.fresh ? 0 : places.get(s.id) ?? 0)) % length;
+    cue = null;
     drop(old, 0.25);
     const bus = new GainNode(ctx, { gain: old ? 0 : 1 }), started = ctx.currentTime + 0.05, gains = {};
     bus.connect(into);
@@ -103,7 +104,9 @@ export function createMusic() {
     // Loads songs ahead so a transition does not wait for a download
     async prepare(ids) { for (const id of new Set(ids)) { const s = SITUATIONS.find(s => s.id === id); if (s) await load(songOf(s.mix)).catch(e => console.error(e)); } },
     async play() { if (playing && deck || !SONGS.length) return; playing = true; await start().catch(e => { playing = !!deck; throw e; }); },
-    stop() { turn++; playing = false; drop(deck, 0.01); deck = null; places.clear(); },
+    stop() { turn++; playing = false; cue = null; drop(deck, 0.01); deck = null; places.clear(); },
+    // Before play(): the song begins this many seconds from its start, whatever it does otherwise
+    from(seconds) { cue = Math.max(0, seconds); },
     // now = immediately (dragging a slider), otherwise on the next beat
     set(next, now = false) {
       mix = next.mix ?? next;
