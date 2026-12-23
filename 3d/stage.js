@@ -188,8 +188,26 @@ export function createStage3d(host, options = {}) {
 
   // --- Things in the hand: drawn by the second camera, and in the world only as a shadow
   const ghost = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
-  let shadows = [];
+  let shadows = [], worn = null, wornShadows = [];
   const spot = new THREE.Vector3();
+
+  function dress(object) {
+    const meshes = [], made = [];
+    object?.traverse(o => { if (o.isMesh && !o.userData.ghost) meshes.push(o); });
+    for (const o of meshes) {
+      o.layers.set(HELD);
+      o.receiveShadow = true;
+      if (!o.castShadow) continue;
+      const s = o.isSkinnedMesh ? new THREE.SkinnedMesh(o.geometry, ghost) : new THREE.Mesh(o.geometry, ghost);
+      if (o.isSkinnedMesh) { s.bind(o.skeleton, o.bindMatrix); s.frustumCulled = o.frustumCulled; }
+      s.castShadow = true;
+      s.userData.ghost = true;
+      s.raycast = () => {};
+      o.add(s);
+      made.push(s);
+    }
+    return made;
+  }
 
   const stage = {
     scene, person, camera: person.camera, picture, input, loop, ui, sfx, uiSounds, music, data, canvas, paper,
@@ -208,21 +226,17 @@ export function createStage3d(host, options = {}) {
     // Puts an object into the hand, null = nothing. pose is described at hold() in person.js. Call again after parts with a mesh were added to it
     hold(object, pose) {
       for (const s of shadows) s.removeFromParent();
-      shadows = [];
       person.hold(object, pose);
-      const meshes = [];
-      object?.traverse(o => { if (o.isMesh) meshes.push(o); });
-      for (const o of meshes) {
-        o.layers.set(HELD);
-        o.receiveShadow = true;
-        if (!o.castShadow) continue;
-        const s = o.isSkinnedMesh ? new THREE.SkinnedMesh(o.geometry, ghost) : new THREE.Mesh(o.geometry, ghost);
-        if (o.isSkinnedMesh) s.bind(o.skeleton, o.bindMatrix);
-        s.castShadow = true;
-        s.raycast = () => {};
-        o.add(s);
-        shadows.push(s);
-      }
+      shadows = dress(object);
+      return object;
+    },
+    // Arms of the player, or anything else that moves with the eyes beside the thing in the hand, null = nothing. Its space: the eyes are at zero and look to -Z
+    wear(object) {
+      for (const s of wornShadows) s.removeFromParent();
+      worn?.removeFromParent();
+      worn = object;
+      if (object) person.hand.add(object);
+      wornShadows = dress(object);
       return object;
     },
     // Takes a thing out of the hand back to the world, for example to put it on a table

@@ -2,6 +2,7 @@
 //   const gun = await createFirearm(stage, { model, round, mechanics, shooting });
 //   gun.target(paper, 'paper', { through: 0.98, onHit }); gun.solid(table, 'wood');
 //   gun.trigger(input.down('fire')); gun.update(dt);          in frame() of the stage, dt already slowed by loop.speed
+// hands: { model: arms, see arms.js, grips: [...] see grips.js, right, left: ids of the grips at the start, shoulder, elbow } adds gun.hands, null = the weapon hangs in the air
 // shooting: {
 //   pose: how it is held, see hold() in person.js     recoil: see recoil.js
 //   muzzle, port: names of empty nodes at the end of the barrel and at the opening for cases
@@ -12,7 +13,9 @@
 // }
 // Sends case-hit, case-rest and bullet-hit to weapon.bus, so sound hears everything in one place
 import * as THREE from 'three';
-import { applyPose, createPistol, poseOf } from '../weapon/index.js';
+import { applyPose, createPistol, magazinePose, poseOf, valuesOf } from '../weapon/index.js';
+import { createArms } from './arms.js';
+import { createHands } from './grips.js';
 import { HELD } from './picture.js';
 import { loadModel } from './models.js';
 import { aimed, createBallistics } from './ballistics.js';
@@ -24,13 +27,15 @@ import { createRecoil } from './recoil.js';
 const ROUND = /^(case|primer|bullet|case_fired)$/, MM = 0.001, HELD_TIME = 0.06, BLEND = 0.35;
 const rnd = k => 1 + (Math.random() * 2 - 1) * k;
 
-export async function createFirearm(stage, { model, round, mechanics, shooting }, { most = 200, fire = {} } = {}) {
+export async function createFirearm(stage, { model, round, mechanics, shooting, hands: worn = null }, { most = 200, fire = {} } = {}) {
   const { scene, person } = stage, C = shooting.case, weapon = createPistol(mechanics);
-  const [gun, one] = await Promise.all([loadModel(model), loadModel(round)]), nodes = Object.fromEntries(gun.parts), rounds = [];
+  const [gun, one, arms] = await Promise.all([loadModel(model), loadModel(round), worn && createArms(worn.model, worn)]), nodes = Object.fromEntries(gun.parts), rounds = [];
   const put = (name, into) => { const g = into ?? new THREE.Group(); if (!into) { g.name = name; gun.root.add(g); nodes[name] = g; } const copy = one.root.clone(true); copy.traverse(o => { o.castShadow = false; }); g.add(copy); rounds.push([name, copy]); };
   for (const name of gun.parts.keys()) if (/^mag_round_/.test(name)) put(name, nodes[name]);
   put('round_chamber'); put('round_feed');
   stage.hold(gun.root, shooting.pose);
+  const hands = arms && createHands(arms, worn.grips, name => nodes[name] ?? gun.root);
+  if (hands) { stage.wear(arms.root); for (const side of ['right', 'left']) hands.hold(side, worn[side] ?? null, { time: 0 }); }
 
   const recoil = createRecoil(shooting.recoil), gunfire = createGunfire(scene, fire), marks = new Map(), queue = [];
   person.kick = recoil;
@@ -95,8 +100,10 @@ export async function createFirearm(stage, { model, round, mechanics, shooting }
   for (const name of Object.keys(shooting.recoil.kicks)) HANDLED[name] ??= (e, late) => recoil.kick(name, e.force, late);
 
   function pose() {
-    const p = poseOf(mechanics, weapon.state);
+    const p = poseOf(mechanics, weapon.state), { carried } = firearm;
+    if (carried && !weapon.state.magazine) { Object.assign(p, magazinePose(mechanics, carried.magazine.state)); p[mechanics.magazine.part].visible = true; }
     applyPose(nodes, p);
+    if (carried) nodes[mechanics.magazine.part].position.add(v.set(...carried.at));
     for (const [name, copy] of rounds) if (p[name]?.visible) copy.traverse(o => { if (ROUND.test(o.name)) o.visible = (o.name === 'case_fired') === (p[name].kind === 'case'); });
   }
   function pile() {
@@ -116,7 +123,10 @@ export async function createFirearm(stage, { model, round, mechanics, shooting }
   const SHIFT = new THREE.Matrix4().makeTranslation(0, 0, C.length / 2);
 
   const firearm = {
-    weapon, nodes, root: gun.root, recoil, gunfire, bullets, bodies, marks,
+    weapon, nodes, hands, root: gun.root, recoil, gunfire, bullets, bodies, marks,
+    // A magazine on its way to the weapon: { magazine: from weapon.magazine(), at: [x, y, z] metres from the place where it goes in }, null = none.
+    // The hand that holds it goes with it. Once it is in the weapon `at` still moves it, so end at zero
+    carried: null,
     // What bullets hit: object = a mesh, surface = name from marks.js and gunfire.js, through = share of the speed left behind it, onHit(hit)
     target: bullets.target,
     // What cases fall on, see bodies.js
@@ -130,7 +140,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting }
       pulling = on;
     },
     // Before the first picture and after a jump to another state
-    place() { pose(); person.place(); },
+    place() { pose(); person.place(); hands?.update(0, valuesOf(mechanics, weapon.state)); },
     // dt = time of the world in s. Call it after the player moved
     update(dt) {
       end = weapon.state.t + dt;
@@ -143,11 +153,12 @@ export async function createFirearm(stage, { model, round, mechanics, shooting }
       for (const e of queue.splice(0)) HANDLED[e.name](e, Math.max(0, end - e.t));
       person.place();
       gun.root.updateWorldMatrix(true, true);
+      hands?.update(dt, valuesOf(mechanics, weapon.state));
       gunfire.smoke(dt, person.seen(at(shooting.muzzle)), weapon.state.stop.held ? at(shooting.port) : null);
       gunfire.draw();
       pile();
     }
   };
-  pose();
+  firearm.place();
   return firearm;
 }
