@@ -26,7 +26,7 @@ const clicks = el => !own(el).at && !!(el.action || el.cd || el.type === 'button
 const picks = el => !!own(el).step || el.type === 'choice' || el.type === 'button' && el.look !== 'hint';   // this can be reached with arrows
 
 export function createUI(host) {
-  let paper = null, screen = null, time = 0, since = 0, pointer = null, pressed = null, focus = null, held = null, inKey, W = 640, H = HEIGHT, memory = new Map();
+  let paper = null, screen = null, time = 0, since = 0, pointer = null, pressed = null, focus = null, held = null, inKey, last = null, W = 640, H = HEIGHT, memory = new Map();
   const mem = id => memory.get(id) ?? memory.set(id, {}).get(id);
   const visible = el => !el.hide && (CONDITIONS[el.show ?? '']?.[1](host.data) ?? true);
   const layers = () => {
@@ -58,7 +58,8 @@ export function createUI(host) {
   }
   const ui = {
     get screen() { return screen; }, get time() { return since; }, live: true,
-    show(id) { screen = id; since = 0; pressed = held = null; focus = (host.screens.find(s => s.id === id)?.els ?? []).find(el => (el.type === 'button' || own(el).step) && picks(el) && visible(el))?.id ?? null; dress.cancel(); for (const el of host.screens.find(s => s.id === id)?.els ?? []) memory.delete(el.id); if (ui.live) host.onSound?.('open', id); },
+    // fade = seconds in which elements of the screen before go away, those over the whole picture are left out
+    show(id, { fade = 0 } = {}) { last = fade > 0 && screen && screen !== id ? { els: host.screens.find(s => s.id === screen)?.els.filter(el => !own(el).full && visible(el)) ?? [], t: fade, long: fade } : null; screen = id; since = 0; pressed = held = null; focus = (host.screens.find(s => s.id === id)?.els ?? []).find(el => (el.type === 'button' || own(el).step) && picks(el) && visible(el))?.id ?? null; dress.cancel(); for (const el of host.screens.find(s => s.id === id)?.els ?? []) memory.delete(el.id); if (ui.live) host.onSound?.('open', id); },
     replay() { since = 0; },
     move(p) { if (held && p) { pointer = p; own(held.el).drag(held.el, held.b, host, p); return true; } const was = pointer && hit(pointer), now = p && hit(p); pointer = p; const deep = inner(p), key = deep?.to.key; if (key && key !== inKey && !dress.dragging) host.onSound?.('hover', deep.el); inKey = key; if (deep) focus = deep.el.id; if (now && picks(now)) focus = now.id; if (now && now !== was && !dress.dragging) host.onSound?.('hover', now); if (dress.dragging) { dress.move(spots(), p); return true; } return !!(p && (hit(p) || deep || dress.hover(spots(), p))); },
     down(p) { pointer = p; pressed = hit(p); const deep = inner(p); if (deep) { own(deep.el).press(deep.el, deep.b, host, deep.to); focus = deep.el.id; host.onSound?.('press', deep.el); if (own(deep.el).drag) held = deep; return true; } return !!pressed || dress.down(spots(), p); },
@@ -84,6 +85,10 @@ export function createUI(host) {
       g.clearRect(0, 0, W, H);
       g.imageSmoothingEnabled = smooth;
       const over = ui.live && pointer && hit(pointer), item = ui.live && !dress.dragging ? dress.peek(spots(), pointer) : null;
+      if (last && ui.live) {
+        if ((last.t -= dt) <= 0) last = null;
+        else for (const el of last.els) { g.save(); g.globalAlpha = last.t / last.long; ELEMENTS[el.type].draw(g, place(el, W, H), el, { data: host.data, skin: el.skin || host.theme.skin, dt, time, memory: mem(el.id), pointer: null, render: host.render, nameOf: host.nameOf, hero: host.hero, portrait: host.portrait, models: host.models, live: true, sound: host.sound, item: null, drop: null }); g.restore(); }
+      }
       for (const [s, top] of layers()) {
         s.els.forEach((el, i) => {
           if (el.hide || skip?.(el) || (ui.live || !top) && !visible(el)) return;
