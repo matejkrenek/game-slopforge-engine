@@ -137,7 +137,7 @@ export function createStage2d(host, options) {
   });
   on(paper, 'pointerleave', () => ui.move(null));
   on(paper, 'contextmenu', e => e.preventDefault());
-  on(paper, 'wheel', e => { e.preventDefault(); if (isLive()) input.wheel += Math.sign(e.deltaY); }, { passive: false });
+  on(paper, 'wheel', e => { e.preventDefault(); if (loop.running && ui.wheel(point(e), e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? HEIGHT : 1))) return; if (isLive()) input.wheel += Math.sign(e.deltaY); }, { passive: false });
   on(window, 'keydown', e => {
     if (!loop.running || e.ctrlKey || e.metaKey || e.altKey || e.key === 'Tab' || e.target.matches?.('input,textarea,select')) return;
     e.preventDefault();
