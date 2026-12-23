@@ -14,3 +14,9 @@ body{padding-left:calc(var(--rail) + 3px)}
   #rail button{flex:1 0 50px;min-height:48px;gap:3px}
   #sound,#ui,#world,#cutscenes,.view{left:0;bottom:59px}
 }
+/* Only the game, the developer mode is off */
+#rail .only{margin-top:auto}
+body.only-game{padding:0}
+body.only-game>*{visibility:hidden}
+body.only-game>.view:not([hidden]){visibility:visible;inset:0}
+@media(max-width:600px){#rail .only{margin:0}}

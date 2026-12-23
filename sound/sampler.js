@@ -2,6 +2,7 @@
 //   const sfx = createSampler(); sfx.room('range');
 //   sfx.play('slide-front', { force: 0.8 });                       // values the layers follow; { delay, pan, vol } as the third argument
 //   sfx.ears(0.5);                                                 // after loud shots, 0 to 1, every frame: they ring (ringing.js) and quieter sounds are dull. sfx.calm() ends it
+//   sfx.fade('id', 0.12);                                          // the rest of a sound goes silent
 //   const rub = sfx.loop('slide-move'); rub.set({ speed: 0.3 }); rub.stop();
 import { CUES, ROOMS, TAKES, createBag, heard, plan, settle } from './adaptive.js';
 import { createRinging } from './ringing.js';
@@ -209,6 +210,7 @@ export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random
       const buffer = bufferOf(p);
       if (!buffer) continue;
       const c = chain(buffer, { ...p, vol: p.vol * vol }, b, pan, false);
+      c.id = id;
       live.add(c);
       c.src.onended = () => { live.delete(c); c.gain.disconnect(); c.echoed.disconnect(); };
       c.src.start(t + p.at);
@@ -217,6 +219,8 @@ export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random
     for (const fn of watchers) fn({ id, values, notes, delay });
     return notes;
   }
+  // What is left of a sound goes silent in `time` s, for one that belongs to a move which was broken off
+  function fade(id, time = 0.12) { for (const c of live) if (c.id === id) { c.gain.gain.setTargetAtTime(0, ctx.currentTime, time / 4); c.echoed.gain.setTargetAtTime(0, ctx.currentTime, time / 4); c.src.stop(ctx.currentTime + time * 2); } }
   // A sound that lasts and follows its values all the time. Before the first click it waits silently
   function loop(id) {
     let nodes = null, ended = false;
@@ -260,7 +264,7 @@ export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random
   const awake = () => { if (given) { open(); return true; } if (!ctx || ctx.state !== 'running') { if (navigator.userActivation?.hasBeenActive) wake(); } return ctx?.state === 'running'; };
   if (!given) for (const type of ['pointerdown', 'keydown']) addEventListener(type, wake, true);
   return {
-    prepare, play, loop, cueOf, ears, calm,
+    prepare, play, fade, loop, cueOf, ears, calm,
     // Id of the place. Echoes that are still ringing are cut
     room(id) { if (id !== undefined && ROOMS[id] && id !== place) { place = id; if (out) putRoom(); } return place; },
     volume(v) { volume = v; master?.gain.setTargetAtTime(v, ctx.currentTime, 0.03); },

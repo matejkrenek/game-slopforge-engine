@@ -29,7 +29,7 @@ const KEY = 'quality3d', LOCK_REST = 1300;   // a browser refuses to take the mo
 //   look           values of the picture, see picture.js
 //   person         values of the player, see person.js
 //   quality        'auto' (from the highest down until it is smooth), 'high', 'medium' or 'low'. What the player chose by setQuality wins
-//   actions        controls, see 2d/input.js. `aim` is the right button of the mouse, `run` Shift, `leanLeft` and `leanRight` Q and E, `crouch` C, `jump` Space
+//   actions        controls, see 2d/input.js. `aim` is the right button of the mouse, `run` Shift, `leanLeft` and `leanRight` Q and E, `crouch` C (a slide out of a run), `jump` Space
 //   live           ids of screens during which the game runs and the mouse belongs to it (['hud'])
 //   away           id of the screen shown when the player lets the mouse go by Esc. A click on it outside its buttons goes back
 //   data, models, render, hearing, rate   as in createStage2d. Places of sounds are metres
@@ -105,13 +105,13 @@ export function createStage3d(host, options = {}) {
     person.look(e.movementX, e.movementY);
   });
 
-  // One press leans, the same key again straightens, the other one goes to the other side. Crouching is the same. Read every frame, fixed steps are rare in slow motion
+  // One press leans, the same key again straightens, the other one goes to the other side. Crouching is the same, out of a run it is a slide. Read every frame, fixed steps are rare in slow motion
   const keys = {}, pressed = action => { const now = input.down(action), was = keys[action]; keys[action] = now; return now && !was; };
   function posture() {
     for (const [action, side] of [['leanLeft', -1], ['leanRight', 1]]) {
       if (pressed(action)) person.leaning = person.leaning === side ? 0 : side;
     }
-    if (pressed('crouch')) person.crouching = !person.crouching;
+    if (pressed('crouch')) person.duck();
     if (pressed('jump')) person.jump();
   }
 

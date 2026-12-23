@@ -29,6 +29,7 @@ export class RoomError extends Error {
 // Address that brings another player to the room: this page with ?join=<code>, on the same view
 export function inviteLink(code, page = location.href) {
   const url = new URL(page);
+  url.searchParams.delete('dev');   // the developer mode is not for the friend
   url.searchParams.set('join', code);
   return url.href;
 }
