@@ -1,6 +1,6 @@
 // Sounds of a game in space: by id, louder when near, left or right by position. Includes the user's edits from the Sounds view.
 // const sfx = createEffects({ reach: 600, side: 320 }); sfx.ears(x, y) every step; sfx.play('laser', { x, y, vol, rate })
-import { sounds } from './sounds.js';
+import { FOLDERS, sounds } from './sounds.js';
 import { createMixer } from './mixer.js';
 import { openStore } from '../lib/store.js';
 
@@ -27,6 +27,9 @@ export function createEffects({ reach = 600, side = 400, gap = 0.035 } = {}) {
     },
     // A lasting sound: const l = sfx.loop('engine', { x, y, vol }); l.set({ x, y, vol, rate }) as it changes; l.stop()
     loop(id, o = {}) { let all = { vol: 1, ...o }; const l = mixer.loop(id, heard(all)); return { set(next) { all = { ...all, ...next }; l.set(heard(all)); }, stop: l.stop }; },
+    nameOf: id => (own.get(id) ?? base.get(id))?.name ?? id,
+    // All sounds to choose from: [[folder, [[id, name]]]], the user's own ones at the end
+    folders() { const mine = [...own.values()].filter(s => !base.has(s.id)); return [...Object.entries(FOLDERS), ...(mine.length ? [['Own', mine]] : [])].map(([name, list]) => [name, list.map(s => [s.id, own.get(s.id)?.name ?? s.name])]); },
     volume(v) { loud = v; if (!muted) mixer.volume(v); },
     mute(on) { muted = on; mixer.volume(on ? 0 : loud); },   // a pause: lasting sounds go on silently
     stop() { mixer.stopLoops(); mixer.stop(); }

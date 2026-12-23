@@ -5,6 +5,8 @@ import { drawSheet, enlarged } from '../lib/sheet.js';
 import { PROJECT } from '../project.js';
 import { canvasOf } from '../ui/pixels.js';
 import { artFolders, artStatus, openArt } from './art.js';
+import { createEffects } from '../sound/effects.js';
+import { createFx } from './fx.js';
 import { createCamera } from './camera.js';
 import { createGraphics } from './graphics.js';
 import { KINDS, MARKS, middleOf } from './modular.js';
@@ -30,14 +32,15 @@ function toEdit(s) {
   for (let step = 1; ; step *= 2) {   // too many colours: similar ones are joined
     const colors = [], known = new Map(), near = v => Math.min(255, Math.round(v / step) * step).toString(16).padStart(2, '0');
     const frames = data.map(d => { let t = ''; for (let i = 0; i < d.length; i += 4) { if (d[i + 3] < 100) { t += EMPTY; continue; } const c = '#' + near(d[i]) + near(d[i + 1]) + near(d[i + 2]); if (!known.has(c)) { known.set(c, colors.length); colors.push(c); } t += CODE[known.get(c)] ?? '?'; } return t; });
-    if (colors.length <= 48) { const { turns, outline, points, once, icon, soft, folder, main, drawn, part, joint, sockets, marks } = s; return JSON.parse(JSON.stringify({ kind: 'sprite', id: s.id, name: s.name ?? s.id, w, h, fps: s.fps ?? 8, frames, colors, turns, outline, points, once, icon, soft, folder, main, drawn, part, joint, sockets, marks })); }
+    if (colors.length <= 48) { const { turns, outline, points, once, icon, soft, folder, main, drawn, part, joint, sockets, marks, sound, vol } = s; return JSON.parse(JSON.stringify({ kind: 'sprite', id: s.id, name: s.name ?? s.id, w, h, fps: s.fps ?? 8, frames, colors, turns, outline, points, once, icon, soft, folder, main, drawn, part, joint, sockets, marks, sound, vol })); }
   }
 }
 
 export function createSpritesView(root, onHash) {
   root.innerHTML = HTML;
   const $ = id => root.querySelector('#p-' + id), board = $('board').firstChild, g = board.getContext('2d');
-  let tab = 'sprites', cur = null, frame = 0, tool = 'pen', color = '#ffffff', undo = [], timer = null, active = false, drag = null, hover = null, mirror = false, clock = 0, last = 0, part = 0, live = null, wait = 0, steady = false, raf = 0, spot = 'joint';
+  let tab = 'sprites', cur = null, frame = 0, tool = 'pen', color = '#ffffff', undo = [], timer = null, active = false, drag = null, hover = null, mirror = false, clock = 0, last = 0, part = 0, live = null, wait = 0, steady = false, raf = 0, spot = 'joint', ear = null, loud = true;
+  const hear = () => { if (!ear) { ear = createEffects({ gap: 0 }); ear.mute(!loud); } return ear; };
   const store = openArt(() => { if (!active) return; if (cur && !timer && !drag) { const now = source(cur.id); if (!now) return open(first()); if (tab === 'effects' && JSON.stringify(now) !== JSON.stringify(cur)) { cur = structuredClone(now); part = Math.min(part, cur.parts.length - 1); panel(); } else if (now.kind === 'sprite' && JSON.stringify(now) !== JSON.stringify(cur)) { cur = toEdit(now); frame = Math.min(frame, cur.frames.length - 1); panel(); paint(); } } list(); state(); });
   const source = id => tab === 'sprites' ? spriteOf(id) : effectOf(id), base = id => tab === 'sprites' ? defaultSprite(id) : defaultEffect(id);
   const all = () => tab === 'sprites' ? allSprites().filter(s => !s.hidden) : allEffects(), first = () => all()[0]?.id;
@@ -55,7 +58,7 @@ export function createSpritesView(root, onHash) {
     if (tool === 'spot') tool = 'pen';
     cur = !s ? null : tab === 'sprites' ? toEdit(s) : structuredClone(s);
     if (cur && tab === 'sprites') color = cur.colors[0] ?? color;
-    live?.particles.clear(); wait = 0;
+    live?.particles.clear(); live?.fx.clear(); wait = 0; steady = tab === 'effects' && !!cur?.lasting;
     list(); tools(); panel(); paint();
     if (cur && active) onHash(tab + '-' + cur.id);
   }
@@ -109,7 +112,7 @@ export function createSpritesView(root, onHash) {
     $('board').hidden = $('colors').hidden = $('strip').hidden = $('show').hidden = !sprites;
     $('stage').hidden = sprites || !cur;
     $('tools').replaceChildren(...(sprites ? [...[...TOOLS, ...(cur?.part ? [SPOT] : [])].map(([id, name, key]) => mk(name, id === tool, () => { tool = id; tools(); }, `${name} (${key})`)), mk('Mirror', mirror, () => { mirror = !mirror; tools(); }, 'Draws on both halves')]
-      : [mk('Burst', !steady, () => { steady = false; wait = 0; tools(); }), mk('Lasting', steady, () => { steady = true; tools(); })]), button('Undo', back, { title: 'Undo (Ctrl+Z)' }));
+      : [mk('Burst', !steady, () => { steady = false; wait = 0; tools(); }), mk('Lasting', steady, () => { steady = true; tools(); }), mk('Sound', loud, () => { loud = !loud; hear().mute(!loud); tools(); }, 'Plays the sound with the effect')]), button('Undo', back, { title: 'Undo (Ctrl+Z)' }));
   }
 
   // --- Drawing board
@@ -234,6 +237,15 @@ export function createSpritesView(root, onHash) {
     if (cur.part) for (const key of places()) { const at = placeOf(key); at[0] = Math.max(0, Math.min(w - 1, at[0] + dx)); at[1] = Math.max(0, Math.min(h - 1, at[1] + dy)); }
     cur.w = w; cur.h = h;
   }
+  // The sound that belongs to an effect or an animation
+  function soundPart() {
+    const all = hear().folders(), pick = el('select', { className: 'on' }, new Option('None', ''), ...all.map(([name, list]) => el('optgroup', { label: name }, ...list.map(([id, n]) => new Option(n, id)))));
+    if (cur.sound && !all.some(([, list]) => list.some(([id]) => id === cur.sound))) pick.append(new Option(cur.sound, cur.sound));
+    pick.value = cur.sound ?? '';
+    pick.addEventListener('change', () => { change(() => { cur.sound = pick.value; }); if (tab === 'sprites') listen(); });
+    const listen = () => { if (cur.sound) hear().play(cur.sound, { vol: cur.vol ?? 1 }); };
+    return [el('h2', { textContent: 'Sound' }), el('label', { className: 'slot' }, 'Plays', pick), ...(cur.sound ? [slider('Volume', cur.vol ?? 1, 0, 1.5, 0.05, v => { cur.vol = v; }), el('div', { className: 'presets' }, ...(tab === 'sprites' ? [button('Play', listen)] : []), button('Edit sound', () => { location.hash = '#sounds-' + cur.sound; }))] : [])];
+  }
   // The whole drawing follows its main colour
   function mainColor() {
     const text = cur.frames.join(''), weights = cur.colors.map((_, i) => text.split(CODE[i]).length), main = mainOf(cur.colors, weights, cur.main);
@@ -261,7 +273,7 @@ export function createSpritesView(root, onHash) {
       $('props').replaceChildren(size('Width', 'w'), size('Height', 'h'),
         ...(cur.part ? [] : [select('Turning', [[0, 'By the graphics card'], [8, '8 pictures'], [16, '16 pictures'], [24, '24 pictures'], [32, '32 pictures'], [64, '64 pictures']], cur.turns ?? 0, v => { cur.turns = +v; })]),
         select('Outline', [['', 'None'], ['1', 'Dark']], cur.outline ? '1' : '', v => { cur.outline = v ? (cur.outline || true) : false; }),
-        ...(cur.frames.length > 1 ? [slider('Frames per second', cur.fps, 1, 30, 1, v => { cur.fps = v; }), select('Animation', [['', 'Repeats'], ['1', 'Stops at the end']], cur.once ? '1' : '', v => { cur.once = !!v; })] : []), ...mainColor(), ...(Object.keys(KINDS).length ? asPart() : []));
+        ...(cur.frames.length > 1 ? [slider('Frames per second', cur.fps, 1, 30, 1, v => { cur.fps = v; }), select('Animation', [['', 'Repeats'], ['1', 'Stops at the end']], cur.once ? '1' : '', v => { cur.once = !!v; }), ...soundPart()] : []), ...mainColor(), ...(Object.keys(KINDS).length ? asPart() : []));
       return;
     }
     const p = { ...PART, ...cur.parts[part] }, set = (k, v) => { cur.parts[part] = { ...cur.parts[part], [k]: v }; }, pair = (name, k, max, step) => ['from', 'to'].map((w, i) => slider(`${name} ${k === 'size' || k === 'alpha' ? ['at start', 'at end'][i] : w}`, p[k][i], 0, max, step, v => { const a = [...({ ...PART, ...cur.parts[part] })[k]]; a[i] = v; set(k, a); }));
@@ -270,11 +282,11 @@ export function createSpritesView(root, onHash) {
     const tints = el('div', { className: 'presets' }, ...p.colors.map((c, i) => { const x = el('input', { type: 'color', value: c }); x.setAttribute('aria-label', 'Colour ' + (i + 1)); x.addEventListener('change', () => change(() => set('colors', p.colors.map((o, j) => j === i ? x.value : o)))); return x; }),
       button('+', () => change(() => set('colors', [...p.colors, p.colors.at(-1)])), { disabled: p.colors.length > 7, title: 'Add a colour' }), button('−', () => change(() => set('colors', p.colors.slice(0, -1))), { disabled: p.colors.length < 2, title: 'Remove the last colour' }));
     const one = (name, k, min, max, step) => slider(name, p[k], min, max, step, v => set(k, v)), sprites = allSprites().filter(s => !s.hidden);
-    $('props').replaceChildren(el('h2', { textContent: 'Parts' }), parts,
+    $('props').replaceChildren(...soundPart(), el('h2', { textContent: 'Parts' }), parts,
       select('Shape', Object.entries(SHAPES), p.shape, v => { set('shape', v); if (v === 'sprite' && !p.sprite) set('sprite', sprites[0]?.id ?? ''); }),
       ...(p.shape === 'sprite' ? [select('Sprite', sprites.map(s => [s.id, s.name ?? s.id]), p.sprite, v => set('sprite', v))] : []),
       el('h2', { textContent: 'Colours over its life' }), tints, one('Light', 'add', 0, 1, 0.05), ...pair('Opacity', 'alpha', 1, 0.05),
-      el('h2', { textContent: 'Amount' }), one('In a burst', 'n', 0, 100, 1), one('Per second', 'rate', 0, 200, 1), one('Delay', 'at', 0, 2, 0.01), ...pair('Life', 'life', 3, 0.01), ...pair('Size', 'size', 100, 0.5),
+      el('h2', { textContent: 'Amount' }), one('In a burst', 'n', 0, 100, 1), one('Per second', 'rate', 0, 200, 1), one('Delay', 'at', 0, 2, 0.01), ...pair('Life', 'life', 3, 0.01), ...pair('Size', 'size', 200, 0.5), ...(p.shape === 'ring' || p.shape === 'line' ? [one('Thickness', 'width', 1, 12, 0.5)] : []),
       el('h2', { textContent: 'Movement' }), ...pair('Speed', 'speed', 500, 5), one('Direction', 'dir', -180, 180, 1), one('Spread', 'spread', 0, 360, 1), one('Slowing down', 'drag', 0, 10, 0.1), one('Gravity', 'gravity', -400, 400, 5), one('Area', 'area', 0, 100, 1), one('Speed of the source', 'inherit', 0, 1, 0.05), one('Turns per second', 'spin', -5, 5, 0.1));
   }
 
@@ -292,7 +304,7 @@ export function createSpritesView(root, onHash) {
       el('h2', { textContent: 'Sockets' }), el('div', { className: 'p-spots' }, ...(cur.sockets ?? []).map((x, i) => line('s' + i, x.name ?? x.id)), more('sockets', () => ({ id: newId('k'), name: 'Socket', kinds: [Object.keys(KINDS)[0]], at: middleOf(cur), under: false, both: false }), 's')),
       ...(s ? [el('div', { className: 'p-spot' }, el('label', { className: 'slot' }, 'Name', title), ...Object.entries(KINDS).map(([k, name]) => check(name, s.kinds.includes(k), on => { s.kinds = Object.keys(KINDS).filter(x => x === k ? on : s.kinds.includes(x)); })), el('hr'), check('On both sides', s.both, on => { s.both = on; }), check('Below this part', s.under, on => { s.under = on; }), remove(cur.sockets, +spot.slice(1)))] : []),
       ...(Object.keys(MARKS).length ? [el('h2', { textContent: 'Marks' }), el('div', { className: 'p-spots' }, ...(cur.marks ?? []).map((x, i) => line('m' + i, MARKS[x.name] ?? x.name)), more('marks', () => ({ name: Object.keys(MARKS)[0], at: middleOf(cur) }), 'm'))] : []),
-      ...(m ? [el('div', { className: 'p-spot' }, select('Mark', Object.entries(MARKS), m.name, v => { m.name = v; }), remove(cur.marks, +spot.slice(1)))] : [])];
+      ...(m ? [el('div', { className: 'p-spot' }, select('Mark', Object.entries(MARKS), m.name, v => { m.name = v; }), select('Effect', [['', 'Default'], ...allEffects().map(e => [e.id, e.name ?? e.id])], m.effect ?? '', v => { if (v) m.effect = v; else delete m.effect; }), remove(cur.marks, +spot.slice(1)))] : [])];
   }
 
   // --- Live pictures: the sprite turning and moving, the effect playing
@@ -314,14 +326,16 @@ export function createSpritesView(root, onHash) {
     if (!live) {
       const canvas = el('canvas'), camera = createCamera();
       $('stage').append(canvas);
-      live = { gfx: createGraphics(canvas, camera, { background: '#15131c', bloom: 0.5 }), particles: createParticles() };
+      const particles = createParticles();
+      live = { gfx: createGraphics(canvas, camera, { background: '#15131c', bloom: 0.5 }), particles, fx: createFx(particles, hear()) };
       const size = () => { const w = $('stage').clientWidth, h = $('stage').clientHeight, k = Math.max(2, Math.round(h * (devicePixelRatio || 1) / 270)) / (devicePixelRatio || 1); if (w && h) { live.gfx.resize(Math.ceil(w / k), Math.ceil(h / k)); canvas.style.width = Math.ceil(w / k) * k + 'px'; } };
       new ResizeObserver(size).observe($('stage'));
       size();
     }
-    const { gfx, particles } = live, r = steady ? 60 : 0, x = Math.cos(clock * 1.5) * r, y = Math.sin(clock * 1.5) * r, o = { angle: steady ? clock * 1.5 + Math.PI / 2 : 0, vx: -Math.sin(clock * 1.5) * r * 1.5, vy: Math.cos(clock * 1.5) * r * 1.5 };
-    if (steady) particles.stream(cur, x, y, dt, o);
-    else if ((wait -= dt) <= 0) { wait = 0.7 + Math.max(...cur.parts.map(p => (p.at ?? 0) + (p.life ?? PART.life)[1])); particles.play(cur, 0, 0); }
+    const { gfx, particles, fx } = live, r = steady ? 60 : 0, x = Math.cos(clock * 1.5) * r, y = Math.sin(clock * 1.5) * r, o = { angle: steady ? clock * 1.5 + Math.PI / 2 : 0, vx: -Math.sin(clock * 1.5) * r * 1.5, vy: Math.cos(clock * 1.5) * r * 1.5 };
+    if (steady) fx.stream(cur, x, y, dt, o);
+    else if ((wait -= dt) <= 0) { wait = 0.7 + Math.max(...cur.parts.map(p => (p.at ?? 0) + (p.life ?? PART.life)[1])); fx.play(cur, 0, 0); }
+    fx.step(dt);
     particles.update(dt);
     gfx.begin(); gfx.layer('effect'); particles.draw(gfx); gfx.end();
   }
@@ -348,6 +362,6 @@ export function createSpritesView(root, onHash) {
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(tick);
     },
-    hide() { active = false; flush(); cancelAnimationFrame(raf); }
+    hide() { active = false; flush(); cancelAnimationFrame(raf); live?.fx.clear(); ear?.stop(); }
   };
 }

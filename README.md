@@ -102,6 +102,8 @@ Common: `folder` in the editor's list, `turns: 32` prepares turned pictures, so 
 ### Particle effects
 `extend({ effects: [{ id, name, parts: [...] }] })`, values of a part are described at `PART` in `2d/particles.js`, where the default effects are too (`explosion`, `sparks`, `smoke`, `trail`, `shockwave`, `debris`). `particles.play(id, x, y, { angle, vx, vy, scale, tint })` once, `particles.stream(id, x, y, dt, ...)` every step while it lasts, `particles.say(text, x, y, { color })` flying numbers, drawn by `particles.drawText(g)`.
 
+**With sound**: an effect may have `sound` (id) and `vol`, an animated sprite too, both are chosen in the Sprites view. In a stage use `stage.fx` instead of `particles`: `fx.play(id, x, y, ...)` plays both once, `fx.stream(id, x, y, dt, { level })` every step while it lasts and the sound loops along, `fx.animate(spriteId, x, y)` and `fx.start(spriteId, x, y)` play the sound of an animation (`2d/fx.js`). A mark of a part may name its `effect`, `compose` and `wholeSprite` pass it on.
+
 The Sprites view edits both (it shows up as soon as the project has a sprite). An edited sprite becomes a drawing by hand and wins over the default.
 
 ## Downloads

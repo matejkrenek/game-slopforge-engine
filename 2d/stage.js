@@ -14,6 +14,7 @@ import { createLoop } from './loop.js';
 import { createCamera } from './camera.js';
 import { createGraphics } from './graphics.js';
 import { createParticles } from './particles.js';
+import { createFx } from './fx.js';
 import { createInput } from './input.js';
 import { loadSprites, spriteIcon, spriteOf } from './sprites.js';
 import { openArt } from './art.js';
@@ -44,6 +45,7 @@ export function createStage2d(host, options) {
 
   const camera = createCamera(), gfx = createGraphics(canvas, camera, options), particles = createParticles({ seed: options.seed }), pools = new Set();
   const input = createInput(paper, camera, options), sfx = createEffects(options.hearing), uiSounds = createUiSounds(), music = createMusic();
+  const fx = createFx(particles, sfx);
   let saved = [], moods = {}, screens = [], W = 640, H = HEIGHT, cursor = options.cursor ?? 'crosshair', mood = null, song = false, used = null;
   const uiHost = {
     get screens() { return screens; }, theme: { skin: SKIN }, data, models,
@@ -78,6 +80,7 @@ export function createStage2d(host, options) {
       stage.time += dt;
       for (const p of pools) p.keep();
       options.update?.(dt, stage);
+      fx.step(dt);
       particles.update(dt);
       for (const p of pools) p.sweep();
       input.step();
@@ -165,7 +168,7 @@ export function createStage2d(host, options) {
   for (const type of ['pointerup', 'keydown']) paper.addEventListener(type, () => { if (mood && !song) stage.tune(mood); }, { signal: off.signal });
 
   const stage = {
-    gfx, camera, input, loop, ui, particles, sfx, uiSounds, music, data, canvas, paper,
+    gfx, camera, input, loop, ui, particles, fx, sfx, uiSounds, music, data, canvas, paper,
     time: 0,   // seconds of the game, it stands while paused
     // Pools given here remember their last step (smooth drawing) and are swept after every step
     track(...list) { for (const p of list) pools.add(p); return stage; },
@@ -204,7 +207,7 @@ export function createStage2d(host, options) {
       return stage;
     },
     // Leaves the picture as it is, start() goes on
-    stop() { loop.stop(); input.clear(); sfx.stop(); uiSounds.stop(); music.stop(); song = false; },
+    stop() { loop.stop(); input.clear(); fx.clear(); sfx.stop(); uiSounds.stop(); music.stop(); song = false; },
     resize,
     dispose() { stage.stop(); off.abort(); watcher.disconnect(); gfx.dispose(); canvas.remove(); paper.remove(); }
   };
