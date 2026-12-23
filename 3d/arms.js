@@ -107,7 +107,7 @@ function createArm(root, side, { shoulder, elbow, wrist }) {
 }
 
 // shoulder = where the right one is, elbow = the way the right elbow points, wrist = degrees it bends at most: to the palm or back, and to the sides
-export async function createArms(url, { shoulder = [0.19, -0.2, 0.18], elbow = [0.45, -1, 0.1], wrist = [14, 50] } = {}) {
+export async function createArms(url, { shoulder = [0.19, -0.2, 0.18], elbow = [0.45, -1, 0.1], wrist = [10, 24] } = {}) {
   const files = await Promise.all([loadModel(url), loadModel(url)]), root = new THREE.Group();
   root.name = 'arms';
   mirrored(files[1].root);
