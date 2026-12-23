@@ -64,6 +64,7 @@ export { openArt } from './2d/art.js';
 export { createCamera } from './2d/camera.js';
 export { createLoop } from './2d/loop.js';
 export { createChores } from './lib/chores.js';
+export { fullscreen } from './lib/fullscreen.js';
 export { createFx } from './2d/fx.js';
 export { createParticles, effectOf } from './2d/particles.js';
 export { createInput } from './2d/input.js';

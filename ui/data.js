@@ -1,5 +1,7 @@
 // Data a game sends to the UI. The editor only simulates it, a real game sends the same object.
 // Only what every game has is here. A game adds its own values, conditions and commands through extend()
+import { fullscreen } from '../lib/fullscreen.js';
+
 export const VALUES = {
   hp: { name: 'Health', max: 100, value: 72 }, mana: { name: 'Mana', max: 60, value: 41 }, energy: { name: 'Energy', max: 100, value: 80 },
   xp: { name: 'Experience', max: 100, value: 35 }, boss: { name: 'Boss health', max: 500, value: 340 },
@@ -45,7 +47,8 @@ export const fill = (text, d, nameOf) => String(text ?? '').replace(/\{(\w+)\}/g
 export const COMMANDS = {
   play: { name: 'New game', go: 'hud', run: (d, reset) => { Object.assign(d, reset()); } },
   potion: { name: 'Drink potion', run: d => { if (d.potions > 0) { d.potions--; d.hp = Math.min(d.max_hp, d.hp + 40); } } },
-  end: { name: 'Quit game', go: 'menu' }
+  end: { name: 'Quit game', go: 'menu' },
+  fullscreen: { name: 'Fullscreen on or off', run: () => fullscreen.toggle() }
 };
 
 // A pretended fight, so one can see the UI move
