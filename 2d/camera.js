@@ -3,6 +3,9 @@ export function createCamera() {
   let target = null, smooth = 8, lead = 0, trauma = 0, clock = 0, lx = 0, ly = 0;
   const cam = {
     x: 0, y: 0, w: 640, h: 360, zoom: 1, wantZoom: null, bounds: null, ox: 0, oy: 0,   // bounds: { x, y, w, h } the view stays inside; ox, oy = shake
+    globe: null,   // { r, rim, sky }: the world is seen as a ball around the middle of the picture. r = its radius in pixels of the view (the larger the flatter), rim = colour of its air, null = none, sky = colour behind it
+    // How many times more of the world is seen than on a flat picture
+    get wide() { const t = cam.globe ? Math.min(1, Math.hypot(cam.w, cam.h) / 2 / cam.globe.r) : 0; return t > 0.01 ? Math.asin(t) / t : 1; },
     // lead = how many seconds ahead of a moving target to look, smooth = speed of catching up (0 = stuck to the target)
     follow(o, options = {}) { target = o; ({ smooth = 8, lead = 0 } = options); if (options.now !== false && o) cam.jump(o.x, o.y); },
     jump(x, y) { cam.x = x; cam.y = y; lx = ly = 0; },
@@ -29,7 +32,7 @@ export function createCamera() {
     toWorld: (x, y) => ({ x: (x - cam.w / 2) / cam.zoom + cam.x, y: (y - cam.h / 2) / cam.zoom + cam.y }),
     toScreen: (x, y) => ({ x: (x - cam.x) * cam.zoom + cam.w / 2, y: (y - cam.y) * cam.zoom + cam.h / 2 }),
     // Is a circle in the picture? Nothing outside needs to be drawn
-    sees: (x, y, r = 0) => Math.abs(x - cam.x) < cam.w / cam.zoom / 2 + r + 12 && Math.abs(y - cam.y) < cam.h / cam.zoom / 2 + r + 12
+    sees: (x, y, r = 0) => Math.abs(x - cam.x) < cam.w * cam.wide / cam.zoom / 2 + r + 12 && Math.abs(y - cam.y) < cam.h * cam.wide / cam.zoom / 2 + r + 12
   };
   return cam;
 }
