@@ -127,12 +127,14 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   }
   const SHIFT = new THREE.Matrix4().makeTranslation(0, 0, C.length / 2);
 
+  const values = () => ({ ...valuesOf(mechanics, weapon.state), ...firearm.extra });
   const firearm = {
     weapon, nodes, hands, skin, root: gun.root, recoil, gunfire, bullets, bodies, marks,
     // A magazine on its way to the weapon: { magazine: from weapon.magazine(), at: [x, y, z] metres from the place where it goes in }, null = none.
     // The hand that holds it goes with it. Once it is in the weapon `at` still moves it, so end at zero
     carried: null,
     instead: {},   // { part: node }: hands hold this node by the grips of that part, for example another magazine that lies on the table
+    extra: {},     // more numbers that fingers can follow, see `by` in grips.js
     // What bullets hit: object = a mesh, surface = name from marks.js and gunfire.js, through = share of the speed left behind it, onHit(hit)
     target: bullets.target,
     // What cases fall on, see bodies.js
@@ -159,7 +161,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
       firearm.place();
     },
     // Before the first picture and after a jump to another state
-    place() { pose(); person.place(); hands?.update(0, valuesOf(mechanics, weapon.state)); },
+    place() { pose(); person.place(); hands?.update(0, values()); },
     // dt = time of the world in s. Call it after the player moved
     update(dt) {
       end = weapon.state.t + dt;
@@ -173,7 +175,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
       for (const e of queue.splice(0)) HANDLED[e.name](e, Math.max(0, end - e.t));
       person.place();
       gun.root.updateWorldMatrix(true, true);
-      hands?.update(dt, valuesOf(mechanics, weapon.state));
+      hands?.update(dt, values());
       gunfire.smoke(dt, person.seen(at(shooting.muzzle)), weapon.state.stop.held ? at(shooting.port) : null);
       gunfire.draw();
       pile();
