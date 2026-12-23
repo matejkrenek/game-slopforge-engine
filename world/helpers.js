@@ -24,7 +24,7 @@ export function noise(...key) {
   const seed = hash(key.join('/')), at = (x, y) => { let h = seed ^ Math.imul(x, 374761393) ^ Math.imul(y, 668265263); h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
   const smooth = t => t * t * (3 - 2 * t);
   const one = (x, y) => { const i = Math.floor(x), j = Math.floor(y), u = smooth(x - i), v = smooth(y - j), a = at(i, j), b = at(i + 1, j), c = at(i, j + 1), d = at(i + 1, j + 1); return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v; };
-  return (x, y, rough = 0) => { let s = 0, w = 1, all = 0; for (let o = 0; o < 4; o++) { s += one(x * 2 ** o + o * 17.3, y * 2 ** o) * w; all += w; w *= rough; if (w < 0.02) break; } return s / all; };
+  return (x, y, rough = 0) => { let s = 0, w = 1, all = 0, k = 1; for (let o = 0; o < 4; o++) { s += one(x * k + o * 17.3, y * k) * w; all += w; w *= rough; k *= 2; if (w < 0.02) break; } return s / all; };
 }
 // Heap: the lowest cost first
 export function heap() {

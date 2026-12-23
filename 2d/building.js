@@ -7,7 +7,7 @@
 // Neighbours whose ports meet are joined by the sprite `link`, drawn under the blocks along the axis of the joint
 import { canvasOf } from '../ui/pixels.js';
 import { mainOf, recolor } from './recolor.js';
-import { edgeOf, picture, spriteOf } from './sprites.js';
+import { MEMORY, edgeOf, picture, spriteOf } from './sprites.js';
 
 export const BUILDING = { cell: 16, kinds: {}, link: '', looks: {} };   // set by extend({ building }). looks: { <plan.color>: { <colour>: <its exact replacement> } }, for a faction with its own body colours
 export const isBlock = s => !!s && s.part in BUILDING.kinds;
@@ -79,7 +79,7 @@ function dyed(s, color) {
 }
 function turned(img, turn) {
   const { width: w, height: h } = img, c = canvasOf(...(turn % 2 ? [h, w] : [w, h]));
-  const g = c.getContext('2d');
+  const g = c.getContext('2d', MEMORY);
   g.setTransform(...[, [0, 1, -1, 0, h, 0], [-1, 0, 0, -1, w, h], [0, -1, 1, 0, 0, w]][turn]);
   g.drawImage(img, 0, 0);
   return c;
@@ -88,7 +88,7 @@ function turned(img, turn) {
 const solid = new WeakMap();
 function gapTo(b, link, way, color) {
   const { cell } = BUILDING, img = blockPicture(b.sprite, b.turn, color), { width: w, height: h } = img;
-  if (!solid.has(img)) solid.set(img, img.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data);
+  if (!solid.has(img)) solid.set(img, img.getContext('2d', MEMORY).getImageData(0, 0, w, h).data);
   const data = solid.get(img), x = link.x * cell - Math.floor((b.x + b.w / 2) * cell - w / 2), y = link.y * cell - Math.floor((b.y + b.h / 2) * cell - h / 2), far = (link.turn ? b.w : b.h) * cell / 2;
   for (let d = 0; d < far; d++) { const n = way < 0 ? -1 - d : d, u = Math.floor(link.turn ? x + n : x), v = Math.floor(link.turn ? y : y + n); if (u >= 0 && v >= 0 && u < w && v < h && data[(v * w + u) * 4 + 3]) return d; }
   return 0;
@@ -118,7 +118,7 @@ export function composeBuilding(plan) {
   let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
   for (const { img, x, y } of all.pieces) { l = Math.min(l, x); t = Math.min(t, y); r = Math.max(r, x + img.width); b = Math.max(b, y + img.height); }
   if (!all.pieces.length) l = t = 0, r = b = 1;
-  const canvas = canvasOf(r - l, b - t), g = canvas.getContext('2d');
+  const canvas = canvasOf(r - l, b - t), g = canvas.getContext('2d', MEMORY);
   for (const { img, x, y } of all.pieces) g.drawImage(img, x - l, y - t);
   return { ...all, canvas, x: -l, y: -t };
 }

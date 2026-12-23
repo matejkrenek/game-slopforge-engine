@@ -10,6 +10,7 @@ import { ELEMENTS } from '../ui/elements.js';
 import { SCREENS, VERSION } from '../ui/screens.js';
 import { SKIN, SKINS, loadFonts } from '../ui/pixels.js';
 import { PROJECT } from '../project.js';
+import { createChores } from '../lib/chores.js';
 import { createLoop } from './loop.js';
 import { createCamera } from './camera.js';
 import { createGraphics } from './graphics.js';
@@ -19,6 +20,7 @@ import { createInput } from './input.js';
 import { loadSprites, spriteIcon, spriteOf } from './sprites.js';
 import { openArt } from './art.js';
 
+const SPARE = 2, FRAME = 7;   // ms of a picture that chores may take, and only when the picture and they are done within so many ms
 const isScreen = d => d?.id === 'theme' ? !!SKINS[d.skin] : typeof d?.name === 'string' && Array.isArray(d.els) && d.els.every(e => ELEMENTS[e?.type] && /^[lcr][tcb]$/.test(e.a) && [e.x, e.y, e.w, e.h].every(Number.isFinite));
 
 // options:
@@ -76,9 +78,9 @@ export function createStage2d(host, options) {
   }
   const isLive = () => !ui.screen || live.includes(ui.screen), moves = () => isLive() || [...behind, ...over].includes(ui.screen);
 
-  const loop = createLoop({
+  const chores = createChores(), loop = createLoop({
     rate: options.rate,
-    before() { input.poll(); },
+    before() { began = performance.now(); input.poll(); },
     update(dt) {
       stage.time += dt;
       for (const p of pools) p.keep();
@@ -100,8 +102,10 @@ export function createStage2d(host, options) {
       if (isLive()) for (const f of input.fingers) stick(f);
       uiSounds.watch(data);
       ui.draw(ctx, W, H, real);
+      if (loop.running) chores.run(Math.min(SPARE, FRAME - (performance.now() - began)));
     }
   });
+  let began = 0;   // when this picture began
   function stick({ x0, y0, x, y }) {
     const k = W / camera.w, l = Math.max(1, Math.hypot(x - x0, y - y0) / 26);
     ctx.fillStyle = '#ffffff22'; ctx.beginPath(); ctx.arc(x0 * k, y0 * k, 30, 0, 7); ctx.fill();
@@ -174,6 +178,9 @@ export function createStage2d(host, options) {
 
   const stage = {
     gfx, camera, input, loop, ui, particles, fx, sfx, uiSounds, music, data, canvas, paper,
+    chores,   // work that can wait (lib/chores.js), done in pieces after pictures that took little time
+    // Draws sprites ahead in such pieces
+    warm(ids, n) { chores.add(() => gfx.warm(ids, n), { key: 'warm ' + ids.join() }); },
     time: 0,   // seconds of the game, it stands while paused
     // Pools given here remember their last step (smooth drawing) and are swept after every step
     track(...list) { for (const p of list) pools.add(p); return stage; },
