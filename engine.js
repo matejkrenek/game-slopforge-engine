@@ -104,3 +104,6 @@ export { lightFromScene } from './3d/surroundings.js';
 export { loadModel } from './3d/models.js';
 export { makeSurface, rough, tiled } from './3d/surfaces.js';
 export { box, turned } from './3d/shapes.js';
+// Multiplayer straight between browsers (net/)
+export { RoomError, createRoom, invitation, inviteLink, joinRoom } from './net/room.js';
+export { createTrail } from './net/trail.js';

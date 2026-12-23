@@ -174,7 +174,7 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
       const lift = turning ? min(1, abs(off) * 2.4) * 0.07 : 0, swing = cos(phase) * moving, up = 1 - slide;
       // The trunk, first without what blows do to it, to know where the body hangs
       const chain = (bow, twist, nod, turned) => {
-        const low = mix(-0.04 - 0.12 * crouch - 0.08 * haste, 0.32, slide), high = mix(-0.1 - 0.34 * crouch - 0.16 * haste + pitch * 0.3, 0.16, slide);
+        const low = mix(-0.04 - 0.12 * crouch - 0.08 * haste, 0.5, slide), high = mix(-0.1 - 0.34 * crouch - 0.16 * haste + pitch * 0.3, 0.16, slide);
         Q.pelvis.setFromEuler(e.set(low, off * 0.5 - swing * 0.1, cos(phase) * 0.03 * moving - lean * 0.1, 'YXZ'));
         const turn = (name, x, y, z) => { const p = parentOf(name); P[name].copy(at[name]).applyQuaternion(Q[p]).add(P[p]); Q[name].copy(Q[p]).multiply(q.setFromEuler(e.set(x, y, z, 'YXZ'))); };
         turn('chest', high + bow, -off * 0.5 + swing * 0.12 + twist, -lean * 0.3);
@@ -195,19 +195,19 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
         // Standing: the right foot a little behind and turned out, wider and further apart in a crouch
         const x = o * (0.13 + 0.05 * crouch - 0.05 * haste * moving), z = (rear ? 0.13 : -0.12) * (1 + 0.9 * crouch) * still, s = sin(off), c = cos(off);
         foot.set(x * c + z * s + gx * far, ANKLE + high + lift * (rear ? max(0, sin(off * 9)) : max(0, -sin(off * 9))) + 0.075 * kneel + air * (rear ? 0.2 : 0.1) + (on && k > 0.7 ? (k - 0.7) * 0.2 * moving : 0), z * c - x * s + gz * far + back);
-        if (slide) foot.lerp(v.set(o * 0.11, ANKLE + (rear ? 0.02 : 0.07), P.pelvis.z - (rear ? 0.48 : 0.82)), slide);
+        if (slide) foot.lerp(v.set(o * 0.13, ANKLE + 0.02, P.pelvis.z + (rear ? 0.09 : 0.05)), slide);   // on the knees, the feet behind
         v.subVectors(foot, P[thigh]);
         let d = v.length();
         const full = (UPPER + LOWER) * 0.998;
         if (d > full) { foot.copy(P[thigh]).addScaledVector(v, full / d); d = full; }
         v.normalize();
         const a = (UPPER * UPPER - LOWER * LOWER + d * d) / (2 * d), out = o * (0.16 + 0.16 * crouch) + sin(-off) * 0.7;
-        bend.set(out, slide * 0.8, -1); bend.addScaledVector(v, -bend.dot(v)).normalize();
+        bend.set(out, 0, -1); bend.addScaledVector(v, -bend.dot(v)).normalize();
         knee.copy(P[thigh]).addScaledVector(v, a).addScaledVector(bend, sqrt(max(0, UPPER * UPPER - a * a)));
         w.copy(bend);
         along(Q[thigh], P[thigh], knee, w); P[shin].copy(knee);
         along(Q[shin], knee, foot, w); P[sole].copy(foot);
-        Q[sole].setFromEuler(e.set((on ? (k < 0.2 ? 0.25 * (1 - k * 5) : k > 0.6 ? -(k - 0.6) * 1.5 : 0) : mix(-0.6, 0.25, f) - high) * moving * up - 0.65 * kneel - 0.5 * air + 0.8 * slide, off - o * (0.12 + 0.2 * rear * still), 0, 'YXZ'));
+        Q[sole].setFromEuler(e.set((on ? (k < 0.2 ? 0.25 * (1 - k * 5) : k > 0.6 ? -(k - 0.6) * 1.5 : 0) : mix(-0.6, 0.25, f) - high) * moving * up - 0.65 * kneel - 0.5 * air - 1.35 * slide, off - o * (0.12 + 0.2 * rear * still), 0, 'YXZ'));
       }
       toWorld();
       if (!arms) return;
