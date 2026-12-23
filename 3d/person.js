@@ -1,0 +1,139 @@
+// The player seen from the inside: walking, looking around, breathing, and the thing in the hand with its weight.
+// Metres, seconds, radians. yaw 0 looks to -Z and grows to the left, pitch grows up. Runs once per frame with real time, so looking is as quick as the screen.
+import * as THREE from 'three';
+
+const { sin, cos, abs, min, max, exp, PI } = Math, ORIGIN = [0, 0, 0];
+const mix = (a, b, k) => a + (b - a) * k, soft = k => k * k * (3 - 2 * k);
+const matrix = new THREE.Matrix4(), box = new THREE.Box3(), ray = new THREE.Ray(), hit = new THREE.Vector3(), way = new THREE.Vector3();
+
+// Damped spring around 0, exact for any step length
+function spring(hard, damp) {
+  const s = { x: 0, v: 0, step(dt) { const w = Math.sqrt(hard - damp * damp / 4), e = exp(-damp / 2 * dt), a = s.x, b = (s.v + damp / 2 * a) / w, c = cos(w * dt), q = sin(w * dt); s.x = e * (a * c + b * q); s.v = e * ((b * w - damp / 2 * a) * c - (a * w + damp / 2 * b) * q); } };
+  return s;
+}
+
+// eye = height of the eyes, radius of the body, speed of walking and while aiming (m/s), fov of the view and of the thing in the hand (degrees, vertical),
+// zoom = how many times closer the view is while aiming, sense = radians per pixel of the mouse, stride = length of a step, sway = breathing and unsteady hands, 0 to turn off
+export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28, speed = 1.7, aimSpeed = 0.8, fov = 62, heldFov = 46, zoom = 1.35, sense = 0.0021, stride = 0.74, sway = 1 } = {}) {
+  const walls = [], lagX = spring(190, 19), lagY = spring(190, 19), camera = new THREE.PerspectiveCamera(fov, 1, 0.04, 200), heldCamera = new THREE.PerspectiveCamera(heldFov, 1, 0.01, 6);
+  heldCamera.layers.set(1);
+  const hand = new THREE.Group();   // moves with the eyes, the thing in the hand is in it
+  let item = null, pose = null, vx = 0, vz = 0, aim = 0, aimSeen = 0, tuck = 0, phase = 0, moving = 0, time = 0, foot = 0;
+  camera.rotation.order = 'YXZ';
+
+  const person = {
+    camera, heldCamera, hand, walls,
+    position: new THREE.Vector3(x, 0, z),   // of the feet
+    yaw, pitch: 0, eye, sense, sway, zoom, fov, heldFov,
+    onStep: null,                       // (foot 0 or 1, speed) a foot touches the ground
+    get aim() { return aimSeen; },      // 0 at the hip, 1 looking over the sights
+    get speed() { return Math.hypot(vx, vz); },
+    get tuck() { return tuck; },        // 1 = a wall is right in front, the hand is pulled back
+    // Turns the head by pixels of the mouse. While aiming it is slower by as much as the view is closer
+    look(dx, dy) {
+      const k = turning();
+      person.yaw -= dx * k;
+      person.pitch = max(-1.45, min(1.45, person.pitch - dy * k));
+      lagX.v += dx * k * 1.5; lagY.v += dy * k * 1.5;
+    },
+    // Something the body cannot pass through: an object of the scene or { min: [x, y, z], max: [x, y, z] }
+    solid(o) {
+      const b = o.isObject3D ? new THREE.Box3().setFromObject(o) : new THREE.Box3(new THREE.Vector3(...o.min), new THREE.Vector3(...o.max));
+      walls.push(b);
+      return b;
+    },
+    // Puts a thing to the hand, null = empty. The thing points to -Z, up is +Y.
+    // hip = where it is from the eyes, turn = its angles there, sight = the point of its rear sight, relief = distance of the sight from the eye while aiming, length = how far it reaches in front of its origin
+    hold(object, { hip = [0.13, -0.15, -0.38], turn = [0.02, 0.06, 0], sight = ORIGIN, relief = 0.42, length = 0.2 } = {}) {
+      if (item) hand.remove(item);
+      item = object;
+      pose = { hip, turn, sight, relief, length };
+      if (item) hand.add(item);
+    },
+    // Where the thing in the hand points: { from, way } in the world. While aiming it is exactly what is seen over the sights
+    sightLine() {
+      const o = item ?? hand;
+      o.updateWorldMatrix(true, false);
+      return { from: new THREE.Vector3(...(pose?.sight ?? ORIGIN)).applyMatrix4(o.matrixWorld), way: new THREE.Vector3(0, 0, -1).transformDirection(o.matrixWorld) };
+    },
+    // move = { x, y } from the controls, y down is back
+    update(dt, move = { x: 0, y: 0 }, aiming = false) {
+      for (let left = min(dt, 0.25); left > 1e-6; left -= 1 / 120) step(min(left, 1 / 120), move, aiming);
+      place();
+    },
+    resize(aspect) { camera.aspect = heldCamera.aspect = aspect; place(); },
+    place
+  };
+  const turning = () => person.sense * mix(1, 1 / person.zoom, aimSeen);
+
+  function step(dt, move, aiming) {
+    time += dt;
+    // Walking: quick to start, quicker to stop
+    const s = sin(person.yaw), c = cos(person.yaw), top = mix(speed, aimSpeed, aimSeen), tx = (move.x * c + move.y * s) * top, tz = (-move.x * s + move.y * c) * top;
+    const k = 1 - exp(-dt * (move.x || move.y ? 9 : 13));
+    vx += (tx - vx) * k; vz += (tz - vz) * k;
+    const p = person.position, ox = p.x, oz = p.z;
+    p.x += vx * dt; p.z += vz * dt;
+    for (let round = 0; round < 2; round++) for (const b of walls) {
+      if (b.min.y > p.y + person.eye + 0.1 || b.max.y < p.y + 0.12) continue;
+      const nx = max(b.min.x, min(p.x, b.max.x)), nz = max(b.min.z, min(p.z, b.max.z)), dx = p.x - nx, dz = p.z - nz, d = Math.hypot(dx, dz);
+      if (d >= radius) continue;
+      if (d > 1e-6) { p.x = nx + dx / d * radius; p.z = nz + dz / d * radius; continue; }
+      const out = [[p.x - b.min.x, -1, 0], [b.max.x - p.x, 1, 0], [p.z - b.min.z, 0, -1], [b.max.z - p.z, 0, 1]].sort((a, b) => a[0] - b[0])[0];   // inside: out by the shortest way
+      p.x += out[1] * (out[0] + radius); p.z += out[2] * (out[0] + radius);
+    }
+    vx = (p.x - ox) / dt; vz = (p.z - oz) / dt;
+    const v = person.speed;
+    if (v > top * 1.5) { vx *= top / v; vz *= top / v; }   // pushed out of a wall, not walking
+    moving += (min(1, v / speed) - moving) * (1 - exp(-dt * 8));
+    phase += min(v, speed) * dt / stride * PI;
+    if (Math.floor(phase / PI) !== foot) { foot = Math.floor(phase / PI); if (v > 0.25) person.onStep?.(foot & 1, v); }
+    // Aiming, and a wall in front that pushes the hand back
+    const near = reach();
+    tuck += (near - tuck) * (1 - exp(-dt * 10));
+    aim = max(0, min(1, aim + (aiming && item && near < 0.3 ? dt : -dt) / 0.24));
+    aimSeen = soft(aim);
+    lagX.step(dt); lagY.step(dt);
+  }
+  // 0 = room enough, 1 = something is right in front of the eyes
+  function reach() {
+    if (!item) return 0;
+    const need = pose.relief + pose.length + 0.06;
+    ray.origin.set(person.position.x, person.position.y + person.eye, person.position.z);
+    ray.direction.copy(way.set(-sin(person.yaw) * cos(person.pitch), sin(person.pitch), -cos(person.yaw) * cos(person.pitch)));
+    let d = Infinity;
+    for (const b of walls) if (ray.intersectBox(box.copy(b), hit)) d = min(d, hit.distanceTo(ray.origin));
+    return max(0, min(1, (need - d) / 0.3));
+  }
+  function place() {
+    const p = person.position, free = 1 - aimSeen, w = person.sway, walk = moving * mix(1, 0.3, aimSeen), up = abs(sin(phase)), side = cos(phase);
+    const breath = sin(time * 1.5) * w, slow = (sin(time * 0.83 + 1) + sin(time * 1.37) * 0.6 + sin(time * 2.9) * 0.18) * w, other = (sin(time * 0.71) + sin(time * 1.13 + 2) * 0.7 + sin(time * 3.3) * 0.15) * w;
+    camera.position.set(p.x + side * 0.009 * walk * cos(person.yaw), p.y + person.eye - (1 - up) * 0.022 * walk + breath * 0.0015, p.z - side * 0.009 * walk * sin(person.yaw));
+    camera.rotation.set(person.pitch + breath * 0.0008, person.yaw, side * 0.0022 * walk);
+    const seen = f => Math.atan(Math.tan(f * PI / 360) / mix(1, person.zoom, aimSeen)) * 360 / PI;
+    camera.fov = seen(person.fov);
+    // With the same angle for both while aiming, a thing seen over the sights lies exactly where they point
+    heldCamera.fov = mix(person.heldFov, camera.fov, aimSeen);
+    for (const c of [camera, heldCamera]) c.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    heldCamera.position.copy(camera.position);
+    heldCamera.quaternion.copy(camera.quaternion);
+    heldCamera.updateMatrixWorld();
+    hand.position.copy(camera.position);
+    hand.quaternion.copy(camera.quaternion);
+    if (!item) return;
+    const { hip, turn, sight, relief } = pose, lx = max(-0.12, min(0.12, lagX.x)), ly = max(-0.12, min(0.12, lagY.x)), loose = mix(0.25, 1, free), t = soft(tuck);
+    // Angles: resting at the hip, late behind the eyes, unsteady, up when there is no room
+    const rx = turn[0] * free + ly * 0.9 * loose + breath * 0.004 * free + slow * 0.0011 + (up - 0.5) * 0.008 * walk + t * 0.95;
+    const ry = turn[1] * free + lx * 0.9 * loose + other * mix(0.0011, 0.003, free) + side * 0.006 * walk + t * 0.12;
+    const rz = turn[2] * free - lx * 0.8 * free + side * 0.008 * walk;
+    item.rotation.set(rx, ry, rz, 'YXZ');
+    // Aiming turns the thing around its rear sight, so the eye stays behind it
+    way.set(...sight).applyMatrix4(matrix.makeRotationFromEuler(item.rotation));
+    item.position.set(
+      mix(hip[0] + sight[0], 0, aimSeen) - way.x + lx * 0.12 * free + side * 0.007 * walk - t * 0.03,
+      mix(hip[1] + sight[1], 0, aimSeen) - way.y - ly * 0.1 * free + breath * 0.0022 * free - up * 0.009 * walk - t * 0.05,
+      mix(hip[2] + sight[2], -relief, aimSeen) - way.z + t * 0.14);
+  }
+  return person;
+}

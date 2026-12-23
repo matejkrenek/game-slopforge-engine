@@ -1,0 +1,50 @@
+// Finished models with textures (glTF), for example from Blender. Units are metres, forward is -Z, up is +Y.
+// const pistol = await loadModel(new URL('./pistol.gltf.json', import.meta.url)); scene.add(pistol.root); pistol.part('slide').position.z = 0.03
+import * as THREE from 'three';
+
+const files = new Map();
+// A published page gives .glb and .bin only to its owner and may not fetch data: addresses. So a model is best kept as <name>.gltf.json: ordinary glTF
+// with the geometry inside in base64 and pictures as PNG beside it. Here it is put together into a GLB in memory
+function pack(gltf) {
+  const pad = n => (n + 3) & ~3, bin = Uint8Array.from(atob(gltf.buffers[0].uri.split(',')[1]), c => c.charCodeAt(0));
+  const text = new TextEncoder().encode(JSON.stringify({ ...gltf, buffers: [{ ...gltf.buffers[0], uri: undefined }] })), start = 20 + pad(text.length);
+  const glb = new Uint8Array(start + 8 + pad(bin.length)), view = new DataView(glb.buffer);
+  glb.fill(32, 20, start);   // JSON is padded by spaces
+  glb.set(text, 20);
+  glb.set(bin, start + 8);
+  [0x46546c67, 2, glb.length, pad(text.length), 0x4e4f534a].forEach((v, i) => view.setUint32(i * 4, v, true));   // glTF, version, length, JSON chunk
+  view.setUint32(start, pad(bin.length), true);
+  view.setUint32(start + 4, 0x004e4942, true);   // BIN chunk
+  return glb.buffer;
+}
+async function open(from) {
+  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');   // only for games that need it
+  const loader = new GLTFLoader();
+  // Textures inside a model are read as pictures, not fetched: a published page may not fetch blob: addresses either
+  loader.register(parser => { parser.textureLoader = new THREE.TextureLoader(parser.options.manager); return { name: 'pictures' }; });
+  if (from instanceof ArrayBuffer) return loader.parseAsync(from, '');
+  const url = new URL(from, document.baseURI), r = await fetch(url);
+  if (!r.ok) throw new Error(`${url} HTTP ${r.status}`);
+  const base = new URL('.', url).href;
+  if (!/\.json$/.test(url.pathname)) return loader.parseAsync(await r.arrayBuffer(), base);
+  const gltf = await r.json();
+  return loader.parseAsync(gltf.buffers?.length === 1 && gltf.buffers[0].uri?.startsWith('data:') ? pack(gltf) : JSON.stringify(gltf), base);
+}
+// from = address or the data of a file (ArrayBuffer). Every call gives a copy of its own, geometry and textures are shared.
+// Returns { root, part(name), parts: Map, clips }; an unknown part is an error, so a renamed one is found at once
+export async function loadModel(from, { shadows = true, sharp = 8 } = {}) {
+  const key = from instanceof ArrayBuffer ? from : String(from);
+  let file = files.get(key);
+  if (!file) { file = open(from); files.set(key, file); file.catch(() => files.delete(key)); }
+  const gltf = await file;
+  let skinned = false;
+  gltf.scene.traverse(o => { skinned ||= !!o.isSkinnedMesh; });
+  const root = skinned ? (await import('three/addons/utils/SkeletonUtils.js')).clone(gltf.scene) : gltf.scene.clone(true), parts = new Map();
+  root.traverse(o => {
+    if (o.name) parts.set(o.name, o);
+    if (!o.isMesh) return;
+    o.castShadow = o.receiveShadow = shadows;
+    for (const m of [o.material].flat()) for (const t of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.aoMap]) if (t && t.anisotropy !== sharp) { t.anisotropy = sharp; t.needsUpdate = true; }
+  });
+  return { root, parts, clips: gltf.animations, part(name) { const o = parts.get(name); if (!o) throw new Error(`The model has no part "${name}", it has: ${[...parts.keys()].join(', ')}`); return o; } };
+}
