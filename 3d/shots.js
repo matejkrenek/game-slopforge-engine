@@ -32,6 +32,7 @@ export function createShots({ scene, root, nodes, round, mechanics, shooting, on
     if (known.has(run)) return known.get(run);
     seed = SEED;
     const recoil = createRecoil(shooting.recoil, { random }), plan = { place: run.place, kicks: [], flying: [], fires: [] };
+    recoil.pace = can?.pace ?? 1;
     for (let i = 0, k = 0; !run.place && i <= (run.length + AFTER) / STEP; i++) {
       while (k < run.events.length && run.events[k].t <= i * STEP) { const e = run.events[k++]; recoil.kick(e.name, e.name === 'fire' ? 1 : e.force, 0, e.name === 'fire' ? can : null); }
       plan.kicks.push([recoil.turn, recoil.push]);

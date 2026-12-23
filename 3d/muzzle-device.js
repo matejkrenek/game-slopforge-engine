@@ -8,6 +8,8 @@
 //   spread: share of the scatter of bullets that is left, steady: share of the unsteadiness of the hands that is left,
 //   quiet: how much quieter it is, dB, less than 0 = louder. Only quiet ones have a crack, a louder first shot and are not heard from afar,
 //   flash, smoke: shares of the fire and of the gas in front that are left, back: how many times more gas comes out of the chamber,
+//   jet: how much stronger than usual the fire through its holes is, only seen,
+//   felt: { rise, shove, pace } what the hands feel on top of the physics, so that a player knows at the first shot what is on the muzzle. rise and shove multiply what is worked out, pace = how fast the weapon goes up and comes back, 0.7 = slow and heavy,
 //   gain: share of speed the bullet gains, sag: rad the barrel bends down under it, warm: s until the air inside is fresh again }
 // body = the weapon: { mass: kg loaded, bullet: kg, powder: kg, wrist: m from the wrist to its middle, high: m from the wrist up to the barrel,
 //   hands: how hard the hands and arms are to turn, kg m2, arms: kg of them that go back with the weapon }
@@ -20,18 +22,18 @@ const COOL = 75, SHOTS = 45; // s until a third of the heat is left, shots in a 
 export const soundSpeed = (celsius = 20) => 331.3 * sqrt(1 + celsius / 273.15);
 
 export function createMuzzleDevice(spec, { body, speed, air = 20 }) {
-  const { mass, reach, keeps = 0, up = 0, side = 0, spread = 1, steady = 1, quiet = 0, gain = 0, sag = 0, back = 1, warm = 40 } = spec, soft = quiet > 0, { flash = soft ? 0.05 : 1, smoke = soft ? 0.5 : 1 } = spec;
+  const { mass, reach, keeps = 0, up = 0, side = 0, spread = 1, steady = 1, quiet = 0, gain = 0, sag = 0, jet = 1, felt = {}, back = 1, warm = 40 } = spec, soft = quiet > 0, { flash = soft ? 0.05 : 1, smoke = soft ? 0.5 : 1 } = spec;
   // The push of a shot: the bullet, the powder that goes half as fast with it, and the gas that rushes out behind them
   const fast = speed * (1 + gain), push = (v, jet) => body.bullet * v + body.powder * (v / 2 + jet), open = push(speed, JET), impulse = push(fast, JET * (1 - keeps)) / open;
   // Gas that goes up pushes the muzzle down. It has a long arm, the shot itself only the height of the barrel over the wrist
   const held = up * body.powder * JET / open * reach / (body.high ?? 0.045);
   // The same push turns and moves more mass. What sits far in front of the wrist is the hardest to turn
   const turned = body.hands + body.mass * body.wrist ** 2, moved = body.mass + body.arms;
-  const rise = max(0, impulse - held) * turned / (turned + mass * reach ** 2), shove = impulse * moved / (moved + mass);
+  const rise = max(0, impulse - held) * turned / (turned + mass * reach ** 2) * (felt.rise ?? 1), shove = impulse * moved / (moved + mass) * (felt.shove ?? 1);
   const crack = soft && fast > soundSpeed(air);
   let heat = 0, since = Infinity;
   return {
-    spec, speed: fast / speed, impulse, rise, shove, sag, spread, steady, crack, quiet: soft, air: soundSpeed(air),
+    spec, speed: fast / speed, impulse, rise, shove, pace: felt.pace ?? 1, sag, spread, steady, crack, quiet: soft, air: soundSpeed(air),
     heavy: 1 + mass / body.mass,     // how much more weight the hands have to turn, for hold() in person.js
     get heat() { return heat; },
     get fresh() { return since > warm; },
@@ -42,7 +44,7 @@ export function createMuzzleDevice(spec, { body, speed, air = 20 }) {
       return {
         first, crack, quiet: soft, decibels: LOUD - louder,
         ears: 10 ** (-louder / 30),  // how much of a shot the ears feel, over 1 = more than without it
-        flash: first ? max(flash, 0.3) : flash, smoke: smoke * (1 + heat), port: back, up, side
+        flash: first ? max(flash, 0.3) : flash, smoke: smoke * (1 + heat), port: back, up, side, jet
       };
     },
     update(dt) { since += dt; heat *= exp(-dt / COOL); },
