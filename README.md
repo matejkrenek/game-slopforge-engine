@@ -226,7 +226,7 @@ weapon.update(dt); applyPose(nodes, poseOf(spec, weapon.state));
 - **Magazine** (`magazine.js`): `weapon.magazine(rounds)` makes one on the same bus, filled by hand by `offer`, `press(0 to 1)`, `tuck(0 to 1)`, `let`, emptied by `take`
 - **Events** are listed in `events.js`, every one has `t`, `speed` in mm/s and `force` 0 to 1. `weapon.feel()` has what changes all the time: resistance of the trigger and slide, speed of the slide and magazine
 - **Journal**: time, precision and mistakes of every step of the player, for scores
-- **Pose**: `{ part: { pos, rot, scale, visible, off, kind } }`, a difference from the rest position in metres and radians. A part with `off` is placed by whoever holds it. Rounds: `round_chamber`, `round_feed` and those in the magazine, `kind` is `live` or `case`. What was ejected comes in the event, the game takes it from there
+- **Pose**: `{ part: { pos, rot, scale, visible, off, kind } }`, a difference from the rest position in metres and radians. A part with `off` is placed by whoever holds it, one with `with` still lies in that other part. Rounds: `round_chamber`, `round_feed` and those in the magazine, `kind` is `live` or `case`. What was ejected comes in the event, the game takes it from there
 - **Panel**: `createWeaponPanel(element, { spec, show(pose) })` plays `demos` slowly, by moments and by events. With `sound: sfx` it is heard too
 - **Sound**: `createWeaponSound(weapon, sfx)`, see Adaptive sounds
 
