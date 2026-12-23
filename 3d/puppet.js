@@ -174,7 +174,7 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
       const lift = turning ? min(1, abs(off) * 2.4) * 0.07 : 0, swing = cos(phase) * moving, up = 1 - slide;
       // The trunk, first without what blows do to it, to know where the body hangs
       const chain = (bow, twist, nod, turned) => {
-        const low = mix(-0.04 - 0.12 * crouch - 0.08 * haste, 0.75, slide), high = mix(-0.1 - 0.34 * crouch - 0.16 * haste + pitch * 0.3, 0.1, slide);
+        const low = mix(-0.04 - 0.12 * crouch - 0.08 * haste, 0.32, slide), high = mix(-0.1 - 0.34 * crouch - 0.16 * haste + pitch * 0.3, 0.16, slide);
         Q.pelvis.setFromEuler(e.set(low, off * 0.5 - swing * 0.1, cos(phase) * 0.03 * moving - lean * 0.1, 'YXZ'));
         const turn = (name, x, y, z) => { const p = parentOf(name); P[name].copy(at[name]).applyQuaternion(Q[p]).add(P[p]); Q[name].copy(Q[p]).multiply(q.setFromEuler(e.set(x, y, z, 'YXZ'))); };
         turn('chest', high + bow, -off * 0.5 + swing * 0.12 + twist, -lean * 0.3);
