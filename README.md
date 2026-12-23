@@ -104,6 +104,7 @@ The Sprites view edits both (it shows up as soon as the project has a sprite). A
 ## Sounds
 Everything is computed in code. `synth.js` is the synthesizer (layers, effects, WAV; also runs in Node), `sounds.js` default sounds by folder, `player.js` and `mixer.js` playback, `parts.js` building parts.
 - Values of a layer and of the whole sound are described at `LAYER` and `MASTER` in `synth.js`
+- `extend({ soundFolders })` adds folders. A folder that exists (`Interface`) is extended, a sound with the id of a default one replaces it
 - `pairing.js` pairs sounds with animations: `'Animation': [loop length, [[time, sound, volume]], { idle }]`. A sound is an id or a role: `'@attack'` is the sound `<model>-attack`, `'@swing'` depends on the held weapon
 - `lib/fx.js` fires `step` and `swing`, the mouth moves with the loudness of the voice
 
