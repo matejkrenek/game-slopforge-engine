@@ -126,6 +126,8 @@ export function createStage2d(host, options) {
   on(paper, 'pointermove', e => {
     const p = point(e), q = world(p);
     if (input.drag(e.pointerId, ...q)) return;
+    // While one button of the mouse is held, others come as moves
+    if (e.pointerType === 'mouse' && e.button >= 0 && used !== e.pointerId) { if (!(e.buttons & [1, 4, 2][e.button])) input.release('Mouse' + e.button); else if (isLive()) input.press('Mouse' + e.button); }
     if (e.pointerType !== 'touch') { input.way = 'mouse'; input.place(...q); }
     ui.move(p);
   });
