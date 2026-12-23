@@ -46,6 +46,8 @@ export { createPool, place } from './2d/pool.js';
 export { createGrid, collide, rayCircle } from './2d/grid.js';
 export { createChunks } from './2d/chunks.js';
 export { createTilemap } from './2d/tilemap.js';
+export { TUMBLE, tumbled, tumbleFrame } from './2d/tumble.js';
+export { createRibbon } from './2d/ribbon.js';
 export { createBackdrop2d } from './2d/backdrop.js';
 export { createGraphics } from './2d/graphics.js';
 export { MARKS, assemble, compose, fits, partsOf, twin, wholeSprite } from './2d/modular.js';
