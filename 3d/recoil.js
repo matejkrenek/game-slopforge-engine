@@ -17,6 +17,7 @@ export function createRecoil({ kicks = {}, vary = 0.15, ...spec }, { random = Ma
   const read = j => joints[j].map(s => s.x), chance = () => random() * 2 - 1;
   return {
     kicks,
+    pace: 1,   // how fast the springs go: less = something heavy that rises as high but slowly, and comes back slowly
     get turn() { return read('wrist'); }, get push() { return read('arms'); }, get head() { return read('head'); },
     // late = how long ago it happened, s
     // less = { rise, shove } shares of the kick that are left for turning the weapon and for moving it and the head, see muzzle-device.js
@@ -27,11 +28,11 @@ export function createRecoil({ kicks = {}, vary = 0.15, ...spec }, { random = Ma
       for (const j of JOINTS) joints[j].forEach((s, i) => {
         const v = ((k[j]?.[i] ?? 0) * power + (k.loose?.[j]?.[i] ?? 0) * force * chance()) * (less ? j === 'wrist' ? less.rise : less.shove : 1);
         const own = spring(spec[j].hard, spec[j].damp);   // springs add up, so what this kick did since then is computed alone
-        own.v = v; own.step(late);
+        own.v = v; own.step(late * this.pace);
         s.x += own.x; s.v += own.v;
       });
     },
-    update(dt) { for (const j of JOINTS) for (const s of joints[j]) s.step(dt); },
+    update(dt) { for (const j of JOINTS) for (const s of joints[j]) s.step(dt * this.pace); },
     get still() { return JOINTS.every(j => joints[j].every(s => Math.abs(s.x) < 1e-4 && Math.abs(s.v) < 1e-3)); },
     reset() { for (const j of JOINTS) for (const s of joints[j]) s.x = s.v = 0; }
   };
