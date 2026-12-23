@@ -9,11 +9,12 @@ export const SONGS = [], SITUATIONS = [];
 export const songOf = mix => SONGS.find(s => s.id === mix.song) ?? SONGS[0];
 
 const KEEP = 5;   // how many songs stay in memory
-// From tracks to the output: pixelation, treble, volume, a limiter
+const MUFFLED = 1200 * Math.log2(600 / (RATE / 2));   // muffled music has treble only up to 600 Hz. In cents, so that the way there and back sounds even
+// From tracks to the output: pixelation, treble, muffling (open at half of the sample rate, where it changes nothing), volume, a limiter
 async function chain(ctx, mix, volume) {
-  const out = new GainNode(ctx, { gain: volume * 2.4 }), tone = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: mix.tone, Q: 0.5 });
+  const out = new GainNode(ctx, { gain: volume * 2.4 }), tone = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: mix.tone, Q: 0.5 }), muffle = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: RATE / 2, Q: 0.5 });
   const limit = new DynamicsCompressorNode(ctx, { threshold: -6, ratio: 12, knee: 6, attack: 0.004, release: 0.2 });
-  tone.connect(out).connect(limit).connect(ctx.destination);
+  tone.connect(muffle).connect(out).connect(limit).connect(ctx.destination);
   let into = tone, pixel;
   try {
     await ctx.audioWorklet.addModule(new URL('./pixels.js', import.meta.url));
@@ -22,7 +23,7 @@ async function chain(ctx, mix, volume) {
     pixel.value = mix.pixel;
     into.connect(tone);
   } catch (e) { console.error(e); }   // without pixelation it plays on
-  return { into, out, tone, pixel };
+  return { into, out, tone, muffle, pixel };
 }
 const fetchStems = (ctx, s) => Promise.all(s.stems.map(async x => {
   const r = await fetch(new URL(`${s.file}${x.id}.ogg`, s.dir));
@@ -40,13 +41,14 @@ export async function renderMusic(mix, fade = 3) {
 }
 
 export function createMusic() {
-  let ctx, out, pixel, tone, ready = null, mix = SITUATIONS[0]?.mix ?? { tone: 18000, pixel: 0 }, volume = 0.8, playing = false, deck = null, turn = 0, cue = null;   // cue: where the next song begins, once
+  let ctx, out, pixel, tone, muffle, muffled = false, ready = null, mix = SITUATIONS[0]?.mix ?? { tone: 18000, pixel: 0 }, volume = 0.8, playing = false, deck = null, turn = 0, cue = null;   // cue: where the next song begins, once
   const loaded = new Map(), places = new Map();   // song: a promise with recordings; where it stopped playing
 
   const open = () => ready ??= (async () => {
     ctx = new AudioContext({ sampleRate: RATE });
     let into;
-    ({ into, out, tone, pixel } = await chain(ctx, mix, volume));
+    ({ into, out, tone, muffle, pixel } = await chain(ctx, mix, volume));
+    if (muffled) muffle.detune.value = MUFFLED;
     return into;
   })();
   // Recordings of a song { track: AudioBuffer }
@@ -115,6 +117,12 @@ export function createMusic() {
       turn++;   // the song that was being loaded is no longer needed
       const beat = 60 / deck.song.bpm;
       level(deck, ctx.currentTime + (now ? 0 : beat - at() % beat), now ? 0.03 : Math.min(0.4, beat / 2));   // a change settles in about a bar
+    },
+    // Without treble, as if from behind a wall, while the game is interrupted. Works over any situation, comes and goes smoothly
+    muffle(yes) {
+      if (yes === muffled) return;
+      muffled = yes;
+      to(muffle?.detune, yes ? MUFFLED : 0, ctx?.currentTime, yes ? 0.15 : 0.3);
     },
     volume(v) { volume = v; if (out) out.gain.setTargetAtTime(v * 2.4, ctx.currentTime, 0.02); }
   };
