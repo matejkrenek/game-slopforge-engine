@@ -1,0 +1,84 @@
+// Fire, gas, sparks and smoke of a shot, and what a bullet knocks out of the things it hits.
+//   const gunfire = createGunfire(scene); gunfire.shot(muzzle, way, power); gunfire.hit(hit); gunfire.update(dt); ... gunfire.draw();
+import * as THREE from 'three';
+import { createParticles3d } from './particles.js';
+
+const rnd = (a, b) => a + Math.random() * (b - a), ball = k => new THREE.Vector3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(k);
+const SMOKE = [0.62, 0.62, 0.64], FLASH = 0.014;   // s, how long the fire lasts
+
+// What flies out of a surface: dust [amount, colour], crumbs [amount, colour, size in m], sparks
+const HITS = {
+  paper: { dust: [2, [0.8, 0.78, 0.72]], bits: [7, [0.82, 0.79, 0.7], 0.004], slow: true },
+  rubber: { dust: [4, [0.16, 0.16, 0.17]], bits: [16, [0.05, 0.05, 0.055], 0.004] },
+  concrete: { dust: [9, [0.6, 0.59, 0.57]], bits: [16, [0.5, 0.49, 0.47], 0.004], sparks: 3 },
+  wood: { dust: [4, [0.5, 0.4, 0.28]], bits: [14, [0.55, 0.4, 0.25], 0.005] },
+  metal: { dust: [2, [0.5, 0.5, 0.5]], bits: [0, [0, 0, 0], 0.002], sparks: 22 },
+  foam: { dust: [3, [0.25, 0.25, 0.26]], bits: [8, [0.16, 0.16, 0.17], 0.005] }
+};
+
+export function createGunfire(scene, { brightness = 26, color = '#ffb066', floor = 0, ...options } = {}) {
+  const particles = createParticles3d(scene, options), emit = particles.emit;
+  // Always in the scene: a new light would mean new shaders and a hitch at the first shot
+  const lamp = new THREE.PointLight(color, 0, 0, 2), fire = { age: 1, power: 0 }, tint = new THREE.Color(color);
+  scene.add(lamp);
+  let heat = 0, quiet = 1, wisps = 0;
+
+  return {
+    particles, lamp,
+    get heat() { return heat; },
+    // at = the muzzle as it is seen in the world, way = direction of the barrel, power about 0.5 to 1.3
+    shot(at, way, power = 1) {
+      const fierce = power * rnd(0.55, 1.25), front = d => at.clone().addScaledVector(way, d);
+      fire.age = 0; fire.power = fierce;
+      lamp.position.copy(front(0.07));
+      heat = Math.min(6, heat + 1); quiet = 0;
+      // Fire: a white heart at the muzzle, tongues to the sides and a torn ball in front
+      emit({ at: front(0.012), life: FLASH, size: [0.035, 0.05], color: [46, 33, 17], shape: 'dot', fade: 0.6 });
+      emit({ at: front(0.02), life: FLASH, size: [0.11 * fierce, 0.17 * fierce], color: [20, 10.5, 3.6], shape: 'star', fade: 0.8 });
+      for (let i = 0; i < 3; i++) emit({ at: front(0.05 + i * 0.045).add(ball(0.006)), speed: way.clone().multiplyScalar(3), life: FLASH * rnd(0.8, 1.2), size: [0.05 * fierce, (0.13 - i * 0.02) * fierce], color: [15 - i * 3, 7 - i * 1.7, 2.1 - i * 0.5], shape: 'flame', fade: 0.8, spin: rnd(-20, 20) });
+      emit({ at: front(0.075 * fierce), life: FLASH * 0.8, size: [0.05, 0.07], along: Object.assign(way.clone(), { long: 0.2 * fierce }), color: [13, 6.4, 2], shape: 'flame', fade: 0.8 });
+      // Powder that did not burn in the barrel
+      for (let i = Math.round(rnd(7, 16) * power); i > 0; i--) emit({ at: front(rnd(0.01, 0.05)), speed: way.clone().add(ball(rnd(0.05, 0.3))).multiplyScalar(rnd(9, 38)), life: rnd(0.03, 0.13), size: [0.0022, 0.001], color: [22, 10, 2.6], shape: 'spark', stretch: 0.004, drag: 9, fall: 5 });
+      // Gas: pushed forward, stopped by the air, then it only hangs
+      for (let i = 0; i < 16; i++) emit({ at: front(0.02 + i * 0.01).add(ball(0.006)), speed: way.clone().multiplyScalar(rnd(1, 9)).add(ball(0.9)), life: rnd(0.8, 2.2), size: [0.03, rnd(0.2, 0.46)], color: SMOKE, opacity: rnd(0.07, 0.16) * power, rise: 0.03, fade: 1.7, drag: 7.5, fall: -0.12, stir: 0.5, spin: rnd(-0.8, 0.8), lit: true });
+    },
+    // Gas from the opened chamber, in front of the weapon. side = the way it goes
+    chamber(at, side, power = 1) {
+      for (let i = 0; i < 6; i++) emit({ at: at.clone().add(ball(0.003)), speed: side.clone().multiplyScalar(rnd(0.4, 1.7)).add(ball(0.15)), life: rnd(0.35, 0.8), size: [0.01, rnd(0.07, 0.14)], color: SMOKE, opacity: rnd(0.08, 0.16) * power, rise: 0.05, fade: 1.6, drag: 7, fall: -0.2, stir: 0.6, spin: rnd(-1, 1), lit: true, held: true });
+      for (let i = 0; i < 2; i++) if (Math.random() < 0.6) emit({ at, speed: side.clone().multiplyScalar(rnd(1, 4)).add(ball(1)), life: rnd(0.03, 0.08), size: [0.0012, 0.0008], color: [14, 6, 1.6], shape: 'spark', stretch: 0.005, drag: 10, fall: 5, held: true });
+    },
+    // Smoke curling out of a warm barrel and an open chamber. Every frame: where they are now, open = null when the chamber is closed
+    smoke(dt, muzzle, open = null) {
+      quiet += dt; heat *= Math.exp(-dt / 2.2);
+      if (heat < 0.12 || quiet < 0.1) return;
+      wisps += dt * Math.min(22, 9 * heat);
+      for (; wisps > 1; wisps--) {
+        const thin = Math.min(1, heat / 3), inside = open && Math.random() < 0.45;
+        emit({ at: (inside ? open : muzzle).clone().add(ball(0.0015)), speed: ball(0.02).setY(rnd(0.1, 0.2)), life: rnd(0.7, 1.5), size: [0.004, rnd(0.03, 0.065)], color: SMOKE, opacity: 0.05 + 0.11 * thin, rise: 0.12, fade: 1.4, drag: 0.6, fall: -0.12, stir: 1.1, spin: rnd(-1, 1), lit: true, held: !!inside });
+      }
+    },
+    // hit = what createBallistics gives to onHit
+    hit({ point, normal, way, surface, speed, late = 0 }) {
+      const h = HITS[surface] ?? HITS.concrete, power = Math.min(1.3, speed / 330), [dust, color] = h.dust, [bits, shade, size] = h.bits, off = point.clone().addScaledVector(normal, 0.004);
+      for (let i = 0; i < dust; i++) emit({ at: off, speed: normal.clone().multiplyScalar(rnd(0.3, h.slow ? 1.2 : 3.5) * power).add(ball(0.35)), life: rnd(0.4, h.slow ? 0.8 : 1.5), size: [0.012, rnd(0.06, h.slow ? 0.1 : 0.24)], color, opacity: rnd(0.12, 0.3), rise: 0.02, fade: 1.5, drag: 6, fall: 0.15, stir: 0.4, spin: rnd(-1, 1), lit: true, late });
+      for (let i = 0; i < bits; i++) {
+        const back = h.slow && i % 3 ? way : normal;   // paper is torn out on the far side too
+        emit({ at: off.clone().addScaledVector(back === way ? way : normal, back === way ? 0.012 : 0), speed: back.clone().multiplyScalar(rnd(0.6, 4) * power).add(ball(h.slow ? 0.7 : 1.4)), life: rnd(1.2, 3), size: [size * rnd(0.4, 1.2), size * rnd(0.4, 1)], color: shade, opacity: 1, shape: 'scrap', fade: 0.15, drag: h.slow ? 4.5 : 0.8, fall: h.slow ? 4.5 : 9.8, tumble: rnd(8, 30), spin: rnd(-9, 9), lit: true, floor: floor + 0.002, stir: h.slow ? 3 : 0, late });
+      }
+      for (let i = h.sparks ?? 0; i > 0; i--) emit({ at: off, speed: normal.clone().add(ball(0.9)).multiplyScalar(rnd(2, 11)), life: rnd(0.06, 0.3), size: [0.002, 0.001], color: [18, 9, 2.6], shape: 'spark', stretch: 0.006, drag: 3, fall: 9.8, late });
+    },
+    // Before the new effects of this frame. A flash is always seen in at least one picture
+    update(dt) {
+      particles.update(dt);
+      fire.age += dt;
+    },
+    // After them
+    draw() {
+      const k = fire.age < FLASH * 1.3 ? (1 - fire.age / (FLASH * 1.3)) ** 1.5 * fire.power : 0;
+      lamp.intensity = brightness * k;
+      particles.flash(lamp.position, [tint.r * k * 0.5, tint.g * k * 0.5, tint.b * k * 0.5]);
+      particles.draw();
+    },
+    clear() { particles.clear(); fire.age = 1; heat = 0; }
+  };
+}

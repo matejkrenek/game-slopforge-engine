@@ -12,6 +12,10 @@ export const EVENTS = {
   'fire': 'The primer was hit and the round went off. shot = number of the shot, last = the magazine is empty now',
   'dry-fire': 'The striker fell and nothing went off. on = empty, case',
   'bullet-exit': 'The bullet left the barrel. speed = its speed',
+  // around the weapon, sent by 3d/firearm.js. at = [x, y, z] in m, distance from the eyes in m, pan = side from -1 to 1
+  'case-hit': 'An ejected case or round hit something. surface, n = which hit of the same case it is',
+  'case-rest': 'It rolled to a stop and lies. surface',
+  'bullet-hit': 'The bullet hit something, paper lets it go on. surface',
   // slide
   'slide-grab': 'A hand took the slide. x',
   'slide-let': 'The hand let the slide go. x',
