@@ -2,6 +2,7 @@
 //   const sfx = createSampler(); sfx.room('range');
 //   sfx.play('slide-front', { force: 0.8 });                       // values the layers follow; { delay, pan, vol } as the third argument
 //   sfx.ears(0.5);                                                 // after loud shots, 0 to 1, every frame: they ring (ringing.js) and quieter sounds are dull. sfx.calm() ends it
+//   createSampler({ from: () => ({ vol: 0.3, pan: -0.5 }) })      // everything it plays comes from a place: how loud it is there and from which side, asked again for every sound
 //   const rub = sfx.loop('slide-move'); rub.set({ speed: 0.3 }); rub.stop();
 import { CUES, ROOMS, TAKES, createBag, heard, plan, settle } from './adaptive.js';
 import { createRinging } from './ringing.js';
@@ -65,7 +66,7 @@ const RING = 0.016, BREATH = 140;   // loudness of ringing ears, how narrow the 
 const SQUEEZE = Float32Array.from({ length: 4097 }, (_, i) => { const x = i / 2048 - 1; return Math.tanh(x * 4.4) / 2.2; });
 
 // ctx = another audio context than the usual one, such as an OfflineAudioContext
-export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random = Math.random, ctx: given = null } = {}) {
+export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random = Math.random, ctx: given = null, from = null } = {}) {
   const pick = createBag(random), buffers = new Map(), buses = new Map(), loops = new Set(), last = new Map(), live = new Set(), watchers = new Set();
   let ctx = given, out, master, send, wet, own = new Map(), ownSounds = new Map(), place = ROOMS[room] ? room : 'dry', loading = null;
   let hurt = 0, ringing = null;
@@ -201,6 +202,8 @@ export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random
 
   function play(id, values = {}, { delay = 0, pan = 0, vol = 1, cue = cueOf(id) } = {}) {
     if (!cue || cue.loop || !awake()) return null;
+    const place = from?.();
+    if (place) { vol *= place.vol; pan = place.pan; if (vol < 0.002) return null; }
     const t = ctx.currentTime + Math.max(0, delay);
     if (t - (last.get(id) ?? -1) < (cue.gap ?? 0.01)) return null;
     last.set(id, t);
@@ -208,7 +211,7 @@ export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random
     for (const p of notes) {
       const buffer = bufferOf(p);
       if (!buffer) continue;
-      const c = chain(buffer, { ...p, vol: p.vol * vol }, b, pan, false);
+      const c = chain(buffer, { ...p, vol: p.vol * vol, room: place ? p.room * Math.min(4, Math.max(0.05, place.vol) ** -0.45) : p.room }, b, pan, false);
       live.add(c);
       c.src.onended = () => { live.delete(c); c.gain.disconnect(); c.echoed.disconnect(); };
       c.src.start(t + p.at);
@@ -236,10 +239,10 @@ export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random
           }) };
           if (nodes.layers.includes(null)) { drop(); return; }   // recordings are still on their way
         }
-        const v = withRoom(values), t = ctx.currentTime;
+        const v = withRoom(values), t = ctx.currentTime, far = from?.().vol ?? 1;
         for (const { layer, src, gain, low, echoed } of nodes.layers) {
           const s = settle(layer, v);
-          gain.gain.setTargetAtTime(heard(layer, v) ? s.vol : 0, t, 0.012);
+          gain.gain.setTargetAtTime(heard(layer, v) ? s.vol * far : 0, t, 0.012);
           src.playbackRate.setTargetAtTime(2 ** (s.pitch / 12), t, 0.02);
           low.frequency.setTargetAtTime(Math.min(s.lp, ctx.sampleRate / 2), t, 0.02);
           echoed.gain.setTargetAtTime(s.room, t, 0.02);
