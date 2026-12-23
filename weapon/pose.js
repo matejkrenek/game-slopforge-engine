@@ -12,12 +12,16 @@ export function along(curve, v) {
   return curve.at(-1)[1];
 }
 
+// How far back the face is that pushes and pulls rounds. In a rifle the bolt starts later than its carrier
+export const faceOf = (spec, x) => spec.feed.face ? along(spec.feed.face, x) : x;
+
 // Numbers that parts can follow (`by` in spec.moves)
 export function valuesOf(spec, s) {
   const m = s.magazine?.mag.state, hand = m?.hand, { cover, pitch } = spec.magazine;
   // The slide presses the rounds in the grip down a little until it is behind them
   const pressed = m && cover && !s.off[spec.strip[0]] ? along(cover, s.slide.x) * Math.max(0, 1 - s.magazine.depth / 5) / pitch : 0;
   return {
+    auto: s.auto ? 1 : 0,
     slide: s.slide.x, trigger: s.trigger.x, touch: s.trigger.touch, disconnect: s.trigger.connected ? 0 : 1,
     striker: s.striker.x, stop: s.stop.up, lock: s.takedown.down, catch: s.latch.catch,
     magazine: s.magazine?.depth ?? spec.magazine.length,
@@ -42,7 +46,7 @@ export function poseOf(spec, s) {
   round(feed, s.bolt?.round);
   const barrel = pose[spec.barrel.part];
   chamber.pos[2] = barrel?.pos[2] ?? 0;   // it sits in the barrel until the barrel drops
-  feed.pos[2] = s.slide.x * MM;           // it stands on the face of the slide
+  feed.pos[2] = faceOf(spec, s.slide.x) * MM;   // it stands on the face of the slide
   if (s.bolt?.fresh) { feed.pos[1] = along(spec.feed.height, s.slide.x) * MM; feed.rot[0] = along(spec.feed.nose, s.slide.x) * RAD; }
   return pose;
 }
@@ -75,19 +79,26 @@ function column(spec, m, of, pressed = 0) {
     const p = of(spec.magazine.round(i));
     p.visible = i <= n;
     p.kind = p.visible ? m.rounds[n - i].kind : '';
-    p.pos[1] = -down * spec.magazine.pitch * MM;
+    // In a curved magazine a round goes to the place of the next one instead of straight down
+    if (spec.magazine.curved) { p.to = i < spec.magazine.rounds ? spec.magazine.round(i + 1) : ''; p.way = Math.min(1, down); }
+    else p.pos[1] = -down * spec.magazine.pitch * MM;
   }
 }
 
 // Puts a pose on 3D objects, nodes = { part: Object3D }. The rest position of an object is remembered the first time.
 // Parts taken off are left alone, whoever holds them places them
 const RESTS = new WeakMap();
+const restOf = o => {
+  let rest = RESTS.get(o);
+  if (!rest) RESTS.set(o, rest = { position: o.position.clone(), quaternion: o.quaternion.clone(), scale: o.scale.clone(), turned: o.position.clone(), turn: o.quaternion.clone(), euler: o.rotation.clone() });
+  return rest;
+};
 export function applyPose(nodes, pose) {
+  for (const p of Object.values(pose)) if (p.to && nodes[p.to]) restOf(nodes[p.to]);   // before anything moves
   for (const [part, p] of Object.entries(pose)) {
     const o = nodes[part];
     if (!o) continue;
-    let rest = RESTS.get(o);
-    if (!rest) RESTS.set(o, rest = { position: o.position.clone(), quaternion: o.quaternion.clone(), scale: o.scale.clone(), turned: o.position.clone(), turn: o.quaternion.clone(), euler: o.rotation.clone() });
+    const rest = restOf(o);
     o.visible = p.visible;
     if (p.off) continue;
     // `local: true` in the pose moves along the part's own axes
@@ -98,5 +109,7 @@ export function applyPose(nodes, pose) {
     o.quaternion.copy(rest.quaternion).multiply(rest.turn.setFromEuler(rest.euler));
     o.scale.copy(rest.scale);
     o.scale.x *= p.scale[0]; o.scale.y *= p.scale[1]; o.scale.z *= p.scale[2];
+    const next = p.to && p.way && nodes[p.to] && restOf(nodes[p.to]);
+    if (next) { o.position.lerp(next.position, p.way); o.quaternion.slerp(next.quaternion, p.way); o.scale.lerp(next.scale, p.way); }
   }
 }

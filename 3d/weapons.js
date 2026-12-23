@@ -9,7 +9,8 @@
 //   groups: { id: name } in the order of the list
 //   width: half of the width in metres, how far the cut can go
 //   mechanics: how it moves (see weapon/), adds the playback at the bottom
-//   fill: { name, max, start, pose(n) } a slider that puts it into a pose, such as the number of rounds in a magazine
+//   shooting: how it shoots, the same data as for firearm.js: adds recoil, fire, smoke, flying cases and sound to the playback. Needs mechanics and round
+//   fill: { name, max, start, pose(n) } a slider that puts it into a pose, such as the number of rounds in a magazine, only without mechanics
 //   hands: { model: arms, grips: [...] see grips.js, skins: [...] other gloves, see skins.js, eyes: [x, y, z] where the eyes are, in metres from the weapon } shows how it is held and lets the grips be changed
 //   attachments: [{ id, name, options: [{ id, name,
 //     build: () => the thing (may be a promise), its zero is where it is fixed; parent: name of the part it is fixed to, at: [x, y, z] metres from the zero of that part,

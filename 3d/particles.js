@@ -68,7 +68,7 @@ void main() {
   gl_FragColor = vTint * m;   // light is added, opacity takes away what is behind
 }`;
 
-export function createParticles3d(scene, { most = 1500, light = [0.8, 0.76, 0.7] } = {}) {
+export function createParticles3d(scene, { most = 1500, light = [0.8, 0.76, 0.7], random = Math.random } = {}) {
   const uniforms = { map: { value: shapes() }, light: { value: new THREE.Vector3(...light) }, flashAt: { value: new THREE.Vector3() }, flash: { value: new THREE.Vector3() } };
   const material = new THREE.ShaderMaterial({ vertexShader: VERTEX, fragmentShader: FRAGMENT, uniforms, transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
   const quad = new THREE.PlaneGeometry(1, 1);
@@ -82,7 +82,7 @@ export function createParticles3d(scene, { most = 1500, light = [0.8, 0.76, 0.7]
     mesh.frustumCulled = false; mesh.renderOrder = 10; mesh.raycast = () => {};
     mesh.layers.set(layer);
     scene.add(mesh);
-    return { geo, list };
+    return { geo, list, mesh };
   });
   const live = [], spare = [];
   let time = 0;
@@ -110,7 +110,7 @@ export function createParticles3d(scene, { most = 1500, light = [0.8, 0.76, 0.7]
     emit({ at, speed = null, life = 1, size = [0.05, 0.05], color = [1, 1, 1], opacity = 0, shape = 'smoke', rise = 0, fade = 1, stretch = 0, drag = 0, fall = 0, stir = 0, spin = 0, lit = false, tumble = 0, floor = -Infinity, held = false, late = 0, along = null }) {
       if (live.length >= most) return;
       const p = spare.pop() ?? {}, cells = PARTICLE_SHAPES[shape];
-      Object.assign(p, { x: at.x, y: at.y, z: at.z, vx: speed?.x ?? 0, vy: speed?.y ?? 0, vz: speed?.z ?? 0, age: 0, life, from: size[0], to: size[1], r: color[0], g: color[1], b: color[2], opacity, cell: cells[Math.floor(Math.random() * cells.length)], rise, fade, stretch, drag, fall, stir, spin, lit: lit ? 1 : 0, tumble, floor, held, along, seed: Math.random() * 6.28, turn: stretch || along ? 0 : Math.random() * 6.28 });
+      Object.assign(p, { x: at.x, y: at.y, z: at.z, vx: speed?.x ?? 0, vy: speed?.y ?? 0, vz: speed?.z ?? 0, age: 0, life, from: size[0], to: size[1], r: color[0], g: color[1], b: color[2], opacity, cell: cells[Math.floor(random() * cells.length)], rise, fade, stretch, drag, fall, stir, spin, lit: lit ? 1 : 0, tumble, floor, held, along, seed: random() * 6.28, turn: stretch || along ? 0 : random() * 6.28 });
       if (late > 0) move(p, late);
       live.push(p);
     },
@@ -134,6 +134,7 @@ export function createParticles3d(scene, { most = 1500, light = [0.8, 0.76, 0.7]
       }
       sheets.forEach(({ geo, list }, s) => { geo.instanceCount = n[s]; if (n[s]) for (const a of Object.values(list)) { a.clearUpdateRanges(); a.addUpdateRange(0, n[s] * a.itemSize); a.needsUpdate = true; } });
     },
-    clear() { spare.push(...live); live.length = 0; }
+    clear() { spare.push(...live); live.length = 0; time = 0; },
+    dispose() { for (const { geo, mesh } of sheets) { mesh.removeFromParent(); geo.dispose(); } material.dispose(); }
   };
 }

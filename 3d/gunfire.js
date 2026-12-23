@@ -3,7 +3,6 @@
 import * as THREE from 'three';
 import { createParticles3d } from './particles.js';
 
-const rnd = (a, b) => a + Math.random() * (b - a), ball = k => new THREE.Vector3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(k);
 const SMOKE = [0.62, 0.62, 0.64], FLASH = 0.014, REAL = 0.003;   // s, how long the fire lasts: long enough to be seen at 60 frames a second, and in slow motion as short as it really is
 
 // What flies out of a surface: dust [amount, colour], crumbs [amount, colour, size in m], sparks
@@ -16,8 +15,10 @@ const HITS = {
   foam: { dust: [3, [0.25, 0.25, 0.26]], bits: [8, [0.16, 0.16, 0.17], 0.005] }
 };
 
-export function createGunfire(scene, { brightness = 26, color = '#ffb066', floor = 0, ...options } = {}) {
-  const particles = createParticles3d(scene, options), emit = particles.emit;
+// held: false = the weapon is not in a hand but in the world, brightness of the lamp in candelas
+export function createGunfire(scene, { brightness = 26, color = '#ffb066', floor = 0, random = Math.random, held = true, ...options } = {}) {
+  const rnd = (a, b) => a + random() * (b - a), ball = k => new THREE.Vector3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(k);
+  const particles = createParticles3d(scene, { random, ...options }), emit = particles.emit;
   // Always in the scene: a new light would mean new shaders and a hitch at the first shot
   const lamp = new THREE.PointLight(color, 0, 0, 2), fire = { age: 1, power: 0, life: FLASH }, tint = new THREE.Color(color);
   lamp.userData.held = 0.025;   // the weapon and the hands shade the arms behind them
@@ -46,8 +47,8 @@ export function createGunfire(scene, { brightness = 26, color = '#ffb066', floor
     },
     // Gas from the opened chamber, in front of the weapon. side = the way it goes
     chamber(at, side, power = 1) {
-      for (let i = 0; i < 6; i++) emit({ at: at.clone().add(ball(0.003)), speed: side.clone().multiplyScalar(rnd(0.4, 1.7)).add(ball(0.15)), life: rnd(0.35, 0.8), size: [0.01, rnd(0.07, 0.14)], color: SMOKE, opacity: rnd(0.08, 0.16) * power, rise: 0.05, fade: 1.6, drag: 7, fall: -0.2, stir: 0.6, spin: rnd(-1, 1), lit: true, held: true });
-      for (let i = 0; i < 2; i++) if (Math.random() < 0.6) emit({ at, speed: side.clone().multiplyScalar(rnd(1, 4)).add(ball(1)), life: rnd(0.03, 0.08), size: [0.0012, 0.0008], color: [14, 6, 1.6], shape: 'spark', stretch: 0.005, drag: 10, fall: 5, held: true });
+      for (let i = 0; i < 6; i++) emit({ at: at.clone().add(ball(0.003)), speed: side.clone().multiplyScalar(rnd(0.4, 1.7)).add(ball(0.15)), life: rnd(0.35, 0.8), size: [0.01, rnd(0.07, 0.14)], color: SMOKE, opacity: rnd(0.08, 0.16) * power, rise: 0.05, fade: 1.6, drag: 7, fall: -0.2, stir: 0.6, spin: rnd(-1, 1), lit: true, held });
+      for (let i = 0; i < 2; i++) if (random() < 0.6) emit({ at, speed: side.clone().multiplyScalar(rnd(1, 4)).add(ball(1)), life: rnd(0.03, 0.08), size: [0.0012, 0.0008], color: [14, 6, 1.6], shape: 'spark', stretch: 0.005, drag: 10, fall: 5, held });
     },
     // Smoke curling out of a warm barrel and an open chamber. Every frame: where they are now, open = null when the chamber is closed
     smoke(dt, muzzle, open = null) {
@@ -55,8 +56,8 @@ export function createGunfire(scene, { brightness = 26, color = '#ffb066', floor
       if (heat < 0.12 || quiet < 0.1) return;
       wisps += dt * Math.min(22, 9 * heat);
       for (; wisps > 1; wisps--) {
-        const thin = Math.min(1, heat / 3), inside = open && Math.random() < 0.45;
-        emit({ at: (inside ? open : muzzle).clone().add(ball(0.0015)), speed: ball(0.02).setY(rnd(0.1, 0.2)), life: rnd(0.7, 1.5), size: [0.004, rnd(0.03, 0.065)], color: SMOKE, opacity: 0.05 + 0.11 * thin, rise: 0.12, fade: 1.4, drag: 0.6, fall: -0.12, stir: 1.1, spin: rnd(-1, 1), lit: true, held: !!inside });
+        const thin = Math.min(1, heat / 3), inside = open && random() < 0.45;
+        emit({ at: (inside ? open : muzzle).clone().add(ball(0.0015)), speed: ball(0.02).setY(rnd(0.1, 0.2)), life: rnd(0.7, 1.5), size: [0.004, rnd(0.03, 0.065)], color: SMOKE, opacity: 0.05 + 0.11 * thin, rise: 0.12, fade: 1.4, drag: 0.6, fall: -0.12, stir: 1.1, spin: rnd(-1, 1), lit: true, held: held && !!inside });
       }
     },
     // hit = what createBallistics gives to onHit
@@ -81,6 +82,7 @@ export function createGunfire(scene, { brightness = 26, color = '#ffb066', floor
       particles.flash(lamp.position, [tint.r * k * 0.5, tint.g * k * 0.5, tint.b * k * 0.5]);
       particles.draw();
     },
-    clear() { particles.clear(); fire.age = 1; heat = 0; }
+    clear() { particles.clear(); fire.age = 1; heat = 0; quiet = 1; wisps = 0; },
+    dispose() { particles.dispose(); lamp.removeFromParent(); }
   };
 }
