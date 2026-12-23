@@ -30,12 +30,13 @@ const isScreen = d => d?.id === 'theme' ? !!SKINS[d.skin] : typeof d?.name === '
 //   live         ids of screens during which the game runs, on the others it pauses (['hud'])
 //   behind       ids of screens with a scene that moves behind them, such as a menu: update() runs, but the controls belong to the UI and effects are silent ([])
 //   over         ids of screens that lie over the running game, such as a shop: it runs and is heard, but the controls belong to the UI ([])
+//   muffled      ids of screens that interrupt the game, such as a talk or a shop: music loses its treble on them and gets it back after them ([])
 //   models, render   only if the UI should show 3D models too
 //   update(dt, stage), draw(g, alpha, stage), paint(ctx, w, h, stage)  paint = 2D canvas under the UI, for a radar or a custom HUD
 //   onUse(el, kind, id, stage)   a pressed UI element; kind 'go' or 'do'. Return false = the default is not done
 //   onScreen(id, stage)
 export function createStage2d(host, options) {
-  const { look = 'pixel', height = HEIGHT, live = ['hud'], behind = [], over = [], models = [], data = sampleData(models) } = options;
+  const { look = 'pixel', height = HEIGHT, live = ['hud'], behind = [], over = [], muffled = [], models = [], data = sampleData(models) } = options;
   const canvas = document.createElement('canvas'), paper = document.createElement('canvas'), ctx = paper.getContext('2d');
   for (const c of [canvas, paper]) Object.assign(c.style, { position: 'absolute', left: 0, top: 0, imageRendering: 'pixelated', touchAction: 'none', outline: 'none' });
   if (look !== 'pixel') canvas.style.imageRendering = 'auto';
@@ -182,6 +183,7 @@ export function createStage2d(host, options) {
       input.clear();
       loop.paused = !moves();
       sfx.mute(!isLive() && !over.includes(id));
+      music.muffle(muffled.includes(id));
       paper.style.cursor = isLive() ? cursor : 'default';
       const own = screens.find(s => s.id === id)?.music ?? SCREENS.find(s => s.id === id)?.music;   // older stored screens have no music
       if (own) stage.tune(own);
