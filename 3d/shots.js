@@ -1,6 +1,7 @@
 // Shooting of a weapon that is only looked at: recoil, fire, smoke, flying cases and bullets for a recorded demo, at any moment of it.
 // Time may go slowly, jump or go back, the same moment always looks the same. In the hand of a player firearm.js does this.
 //   const shots = createShots({ scene, root, nodes, round, mechanics, shooting, onLand });
+// A run from take.js says itself where the weapon is, the kicks are already in it
 //   shots.move(run, time);                       before the picture: root is kicked, cases and bullets are where they belong
 //   shots.burn(run, time, { speed, playing });   after the parts are placed: fire and smoke
 // round = the loaded model of a cartridge, onLand(force) = a case fell on the floor while playing
@@ -20,6 +21,7 @@ export function createShots({ scene, root, nodes, round, mechanics, shooting, on
 
   // Where the weapon is kicked to at time t
   function kicked(plan, t) {
+    if (plan.place) return plan.place(t);
     const i = Math.max(0, Math.min(plan.kicks.length - 1, Math.round(t / STEP))), [turned, push] = plan.kicks[i];
     turn.setFromEuler(angles.set(...turned, 'YXZ'));
     return { position: v.copy(pivot).negate().applyQuaternion(turn).add(pivot).add(w.set(...push)), quaternion: turn };
@@ -28,8 +30,8 @@ export function createShots({ scene, root, nodes, round, mechanics, shooting, on
   function planOf(run) {
     if (known.has(run)) return known.get(run);
     seed = SEED;
-    const recoil = createRecoil(shooting.recoil, { random }), plan = { kicks: [], flying: [], fires: [] };
-    for (let i = 0, k = 0; i <= (run.length + AFTER) / STEP; i++) {
+    const recoil = createRecoil(shooting.recoil, { random }), plan = { place: run.place, kicks: [], flying: [], fires: [] };
+    for (let i = 0, k = 0; !run.place && i <= (run.length + AFTER) / STEP; i++) {
       while (k < run.events.length && run.events[k].t <= i * STEP) { const e = run.events[k++]; recoil.kick(e.name, e.name === 'fire' ? 1 : e.force); }
       plan.kicks.push([recoil.turn, recoil.push]);
       recoil.update(STEP);
