@@ -119,18 +119,19 @@ const p = new THREE.Vector3();
 const nearest = (points, m, solid) => { let d = Infinity; for (const a of points ?? []) d = min(d, solid.distance(p.copy(a).applyMatrix4(m))); return d; };
 const fingerDepth = (arm, name, hand, angles, solid, from = 0) => { const skin = skinOf(arm), ms = bonesOf(arm, name, hand, angles); let d = Infinity; for (let k = from; k < 3; k++) d = min(d, nearest(skin[name + (k + 1)], ms[k], solid)); return d; };
 
-// Closes fingers from open until they touch, joint by joint from the knuckle. pose = { at, turn, fingers } in the space of the solid; its spread and roll stay, its curls say how far a joint may go
+// Closes fingers from open until they touch. pose = { at, turn, fingers } in the space of the solid; its spread and roll stay, its curls say how far a joint may go
 // press = how deep a glove gives way, open = curls it starts from. Returns new angles of the fingers in `only`
 export function closeFingers(arm, solid, pose, { only = FINGERS, press = 0.0008, open = [-25, -10, -10], limit = [75, 85, 60], step = 1 } = {}) {
   const hand = handMatrix(pose), out = {};
   for (const f of only) {
     const [,, , spreadBy = 0, roll = 0] = pose.fingers[f] ?? [], a = [...open, spreadBy, roll], top = f === 'thumb' ? [40, 50, 60] : limit;
-    for (let k = 0; k < 3; k++) for (;;) {
-      if (a[k] >= top[k]) break;
-      a[k] += step;
-      // The tip bends with the middle joint, as it does on a real finger
-      if (k === 1 && f !== 'thumb') a[2] = min(top[2], open[2] + (a[1] - open[1]) * 0.45);
-      if (fingerDepth(arm, f, hand, a, solid, k) < -press) { a[k] -= step; if (k === 1 && f !== 'thumb') a[2] = max(open[2], open[2] + (a[1] - open[1]) * 0.45); break; }
+    // All joints together until the first one touches, then those behind it go on alone. The tip bends with the middle joint, as it does on a real finger
+    const bend = ks => { for (const k of ks) a[k] = min(top[k], a[k] + step * (k === 2 && ks.length > 1 ? 0.45 : 1)); };
+    for (const ks of f === 'thumb' ? [[0], [1, 2], [2]] : [[0, 1, 2], [1, 2], [2], [0]]) for (;;) {
+      const before = [...a];
+      bend(ks);
+      if (a.every((v, i) => v === before[i])) break;
+      if (fingerDepth(arm, f, hand, a, solid) < -press) { a.splice(0, 5, ...before); break; }
     }
     out[f] = a;
   }

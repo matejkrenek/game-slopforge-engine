@@ -43,7 +43,7 @@ function mirrored(root) {
 
 function createArm(root, side, { shoulder, elbow }) {
   const bones = {}, rest = {}, mirror = side === 'left' ? -1 : 1, meshes = [];
-  root.traverse(o => { if (o.isBone) { bones[o.name] = o; rest[o.name] = { q: o.quaternion.clone(), p: o.position.clone() }; } if (o.isSkinnedMesh) { o.frustumCulled = false; meshes.push(o); } });
+  root.traverse(o => { if (o.isBone) { bones[o.name] = o; rest[o.name] = { q: o.quaternion.clone(), p: o.position.clone() }; } if (o.isSkinnedMesh) { o.frustumCulled = false; o.material.side = THREE.DoubleSide; meshes.push(o); } });
   const lengthOf = names => names.reduce((n, b) => n + bones[b].position.length(), 0), upperLength = lengthOf(['fore']), foreLength = lengthOf(['twist', 'hand']);
   const from = V(), pole = V(), way = V(), bend = V(), end = V(), back = V(), side3 = V(), basis = new THREE.Matrix4(), q = Q(), parent = Q(), turned = Q(), angles = new THREE.Euler();
   const holder = bones.upper.parent;
