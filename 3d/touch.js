@@ -11,7 +11,7 @@ const { floor, ceil, min, max, sqrt } = Math;
 export function createSolid(objects, { space, cell = 0.001, margin = 0.02 } = {}) {
   const inverse = new THREE.Matrix4(), lists = [], box = new THREE.Box3(), v = new THREE.Vector3(), m = new THREE.Matrix4();
   if (space) { space.updateWorldMatrix(true, false); inverse.copy(space.matrixWorld).invert(); }
-  for (const object of objects) { object.updateWorldMatrix(true, true); object.traverseVisible(o => { if (o.isMesh && !o.userData.fill && !o.userData.ghost && o.geometry.attributes.position) collect(o); }); }
+  for (const object of objects) { object.updateWorldMatrix(true, true); object.traverseVisible(o => { if (o.isMesh && !o.userData.fill && o.geometry.attributes.position) collect(o); }); }
   function collect(o) {
     const { position, skinIndex, skinWeight } = o.geometry.attributes, index = o.geometry.index, n = position.count, points = new Float32Array(n * 3);
     m.multiplyMatrices(inverse, o.matrixWorld);

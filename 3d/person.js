@@ -3,18 +3,19 @@
 import * as THREE from 'three';
 import { glide, spring } from './spring.js';
 
+const G = 9.81, STEP = 0.12;   // STEP = how high an edge is only stepped over
 const { sin, cos, abs, min, max, exp, PI } = Math, ORIGIN = [0, 0, 0], STILL = { x: 0, y: 0 };
 const mix = (a, b, k) => a + (b - a) * k, soft = k => k * k * (3 - 2 * k);
 const matrix = new THREE.Matrix4(), box = new THREE.Box3(), ray = new THREE.Ray(), hit = new THREE.Vector3(), way = new THREE.Vector3(), pivot = new THREE.Vector3(), kicked = new THREE.Quaternion(), angles = new THREE.Euler();
 
-// eye = height of the eyes, radius of the body, speed of walking, in a hurry and while aiming (m/s), fov of the view and of the thing in the hand (degrees, vertical),
+// eye = height of the eyes, low = the same in a crouch, radius of the body, speed of walking, in a hurry, while aiming and in a crouch (m/s), leap = speed of the feet off the ground in a jump (m/s, 2.9 is 43 cm high), fov of the view and of the thing in the hand (degrees, vertical),
 // zoom = how many times closer the view is while aiming, sense = radians per pixel of the mouse, stride = length of a step, tilt = how far the head goes to the side and down (m) and how much it rolls while leaning, sway = breathing and unsteady hands, 0 to turn off
-export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28, speed = 1.7, runSpeed = 3, aimSpeed = 0.8, fov = 62, heldFov = 46, zoom = 1.35, sense = 0.0021, stride = 0.74, tilt = [0.34, 0.06, 0.24], sway = 1 } = {}) {
-  const walls = [], lagX = spring(190, 19), lagY = spring(190, 19), dip = spring(150, 13), camera = new THREE.PerspectiveCamera(fov, 1, 0.04, 200), heldCamera = new THREE.PerspectiveCamera(heldFov, 1, 0.01, 6);
+export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, radius = 0.28, speed = 1.7, runSpeed = 3, aimSpeed = 0.8, lowSpeed = 1, leap = 2.9, fov = 62, heldFov = 46, zoom = 1.35, sense = 0.0021, stride = 0.74, tilt = [0.34, 0.06, 0.24], sway = 1 } = {}) {
+  const walls = [], lagX = spring(190, 19), lagY = spring(190, 19), dip = spring(150, 13), knees = spring(130, 15), squat = spring(110, 18), camera = new THREE.PerspectiveCamera(fov, 1, 0.04, 200), heldCamera = new THREE.PerspectiveCamera(heldFov, 1, 0.01, 6);
   heldCamera.layers.set(1);
   const hand = new THREE.Group();   // moves with the eyes, the thing in the hand is in it
   const tilted = [0, 0, 0].map(() => spring(130, 15)), shifted = { at: [0, 0, 0].map(() => glide(0.3)), turn: [0, 0, 0].map(() => glide(0.3)) }, shift = { at: ORIGIN, turn: ORIGIN };
-  let item = null, pose = null, vx = 0, vz = 0, aim = 0, aimSeen = 0, tuck = 0, phase = 0, moving = 0, haste = 0, lean = 0, leanSpeed = 0, room = 1, time = 0, foot = 0, carry = 0, work = 0, bent = 0, focus = null, side3 = 0, ahead = 0;
+  let item = null, pose = null, vx = 0, vz = 0, aim = 0, aimSeen = 0, tuck = 0, phase = 0, moving = 0, haste = 0, lean = 0, leanSpeed = 0, room = 1, time = 0, foot = 0, carry = 0, work = 0, bent = 0, focus = null, side3 = 0, ahead = 0, vy = 0, leaping = 0, air = 0, hurried = false, rise = 0;
   camera.rotation.order = 'YXZ';
 
   const person = {
@@ -41,6 +42,14 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
     lay: null,                          // the thing in the hand is on its way to a place in the world: { at: Vector3, turn: Quaternion, k: 0 in the hand, 1 lies there }
     get gait() { return { phase, moving, vx, vz }; },   // steps: a foot touches the ground whenever phase / PI is whole, moving 0 to 1, speed in the world
     onStep: null,                       // (foot 0 or 1, speed) a foot touches the ground
+    onJump: null,                       // () feet leave the ground in a jump
+    onLand: null,                       // (speed of the fall in m/s) feet are on the ground again
+    crouching: false,                   // what the player wants. Hurrying, a jump and work at a table stand up, a low ceiling does not let them
+    get crouch() { return squat.x; },   // how far it is, 0 standing, 1 crouched
+    get height() { return mix(person.eye, low, squat.x); },   // of the eyes over the feet now
+    get airborne() { return air > 0; },
+    // Jumps as soon as the feet are on the ground, from a crouch it stands up instead
+    jump() { if (person.crouching) person.crouching = false; else if (!person.focus) leaping = 0.12; },
     get aim() { return aimSeen; },      // 0 at the hip, 1 looking over the sights
     get speed() { return Math.hypot(vx, vz); },
     leaning: 0,                         // where the player wants to lean: -1 left, 0 straight, 1 right. Hurrying straightens the body
@@ -86,7 +95,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
     get larger() { return Math.tan(camera.fov * PI / 360) / Math.tan(heldCamera.fov * PI / 360); },
     // move = { x, y } from the controls, y down is back. run = in a hurry, aiming is stronger
     update(dt, move = { x: 0, y: 0 }, aiming = false, run = false) {
-      if (person.focus) { move = STILL; aiming = run = false; person.leaning = 0; }
+      if (person.focus) { move = STILL; aiming = run = false; person.leaning = 0; person.crouching = false; }
       for (let left = min(dt, 0.25); left > 1e-6; left -= 1 / 120) step(min(left, 1 / 120), move, aiming, run && !aiming && !!(move.x || move.y));
       place();
     },
@@ -97,14 +106,20 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
 
   function step(dt, move, aiming, run) {
     time += dt;
-    // Walking: quick to start, quicker to stop
-    const s = sin(person.yaw), c = cos(person.yaw), top = mix(run ? runSpeed : speed, aimSpeed, aimSeen), tx = (move.x * c + move.y * s) * top, tz = (-move.x * s + move.y * c) * top;
-    const k = 1 - exp(-dt * (move.x || move.y ? 9 : 13));
+    // Crouching. Starting to hurry stands up, there must be room for the head
+    if (run && !hurried) person.crouching = false;
+    hurried = run;
+    if (person.crouching || squat.x > 0.4) run = false;
+    const down = person.crouching || squat.x > 0.02 && roof() < person.position.y + person.eye + 0.1 ? 1 : 0;
+    squat.x -= down; squat.step(dt); squat.x += down;
+    // Walking: quick to start, quicker to stop, in the air the body only flies on
+    const s = sin(person.yaw), c = cos(person.yaw), squatted = max(0, min(1, squat.x)), top = mix(run ? runSpeed : speed, aimSpeed, aimSeen) * mix(1, lowSpeed / speed, squatted), tx = (move.x * c + move.y * s) * top, tz = (-move.x * s + move.y * c) * top;
+    const k = 1 - exp(-dt * (air ? 1.2 : move.x || move.y ? 9 : 13));
     vx += (tx - vx) * k; vz += (tz - vz) * k;
     const p = person.position, ox = p.x, oz = p.z, meant = person.speed;
     p.x += vx * dt; p.z += vz * dt;
     for (let round = 0; round < 2; round++) for (const b of walls) {
-      if (b.min.y > p.y + person.eye + 0.1 || b.max.y < p.y + 0.12) continue;
+      if (b.min.y > p.y + person.height + 0.1 || b.max.y < p.y + STEP) continue;
       const nx = max(b.min.x, min(p.x, b.max.x)), nz = max(b.min.z, min(p.z, b.max.z)), dx = p.x - nx, dz = p.z - nz, d = Math.hypot(dx, dz);
       if (d >= radius) continue;
       if (d > 1e-6) { p.x = nx + dx / d * radius; p.z = nz + dz / d * radius; continue; }
@@ -114,14 +129,16 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
     vx = (p.x - ox) / dt; vz = (p.z - oz) / dt;
     const v = person.speed;
     if (v > meant * 1.01) { vx *= meant / v; vz *= meant / v; }   // pushed out of a wall, not walking
-    moving += (min(1, v / speed) - moving) * (1 - exp(-dt * 8));
+    fly(dt);
+    moving += ((air ? 0 : min(1, v / speed)) - moving) * (1 - exp(-dt * 8));
     haste += (max(0, min(1, (v - speed) / (runSpeed - speed))) - haste) * (1 - exp(-dt * 8));
-    phase += min(v, meant) * dt / (stride * Math.sqrt(max(1, v / speed))) * PI;   // quicker steps are longer too
+    if (!air) phase += min(v, meant) * dt / (stride * mix(1, 0.8, squatted) * Math.sqrt(max(1, v / speed))) * PI;   // quicker steps are longer too
     if (Math.floor(phase / PI) !== foot) { foot = Math.floor(phase / PI); if (v > 0.25) { dip.v -= 0.16 + 0.12 * v; person.onStep?.(foot & 1, v); } }
-    dip.step(dt);
+    dip.step(dt); knees.step(dt);
+    rise += (vy + squat.v * (low - person.eye) - rise) * (1 - exp(-dt * 14));
     // Hurrying lowers the thing in the hand, it comes up quicker than it goes down
-    const low = run && !person.ready ? haste : 0;
-    carry += (low - carry) * (1 - exp(-dt * (low > carry ? 7 : 13)));
+    const lowered = run && !person.ready ? haste : 0;
+    carry += (lowered - carry) * (1 - exp(-dt * (lowered > carry ? 7 : 13)));
     // The hands are late behind the body when it starts, stops or goes aside
     const q = 1 - exp(-dt * 6);
     side3 += ((vx * c - vz * s) / speed - side3) * q; ahead += ((-vx * s - vz * c) / speed - ahead) * q;
@@ -142,10 +159,32 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
     bent = max(0, min(1, bent + (person.focus ? dt : -dt) / 0.55));
     lagX.step(dt); lagY.step(dt);
   }
+  // Feet: on the ground, on top of a solid thing, or in the air
+  function fly(dt) {
+    const p = person.position, ground = floor();
+    leaping -= dt;
+    if (!air && leaping > 0) { leaping = 0; vy = leap; air = dt; person.onJump?.(); }
+    else if (!air && p.y > ground + STEP) air = dt;   // walked over an edge
+    if (!air) { p.y += (ground - p.y) * (1 - exp(-dt * 18)); return; }
+    air += dt;
+    vy -= G * dt;
+    const top = roof() - person.height - 0.1;
+    p.y += vy * dt;
+    if (p.y > top && vy > 0) { p.y = max(ground, top); vy = 0; }
+    if (p.y > ground || vy > 0) return;
+    p.y = ground; air = 0;
+    knees.v += vy * 0.55; dip.v += vy * 0.28;   // the body gives way, the hands more
+    person.onLand?.(-vy);
+    vy = 0;
+  }
+  const over = b => { const p = person.position; return Math.hypot(p.x - max(b.min.x, min(p.x, b.max.x)), p.z - max(b.min.z, min(p.z, b.max.z))) < radius - 0.01; };
+  // The highest thing under the feet and the lowest over the head
+  function floor() { let y = 0; for (const b of walls) if (b.max.y > y && b.max.y <= person.position.y + STEP && over(b)) y = b.max.y; return y; }
+  function roof() { const head = person.position.y + low; let y = Infinity; for (const b of walls) if (b.min.y < y && b.min.y >= head && over(b)) y = b.min.y; return y; }
   // The middle of the head without steps and breath, `far` = how much it leans
   function headAt(to, far = lean) {
     const p = person.position, side = far * tilt[0];
-    return to.set(p.x + side * cos(person.yaw), p.y + person.eye - far * far * tilt[1], p.z - side * sin(person.yaw));
+    return to.set(p.x + side * cos(person.yaw), p.y + person.height - far * far * tilt[1], p.z - side * sin(person.yaw));
   }
   // How much of the whole lean to a side fits between the walls, 0 to 1
   function sideRoom(side) {
@@ -170,7 +209,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
   function place() {
     const free = 1 - aimSeen, w = person.sway, walk = moving * (1 + haste * 0.7) * mix(1, 0.3, aimSeen), up = abs(sin(phase)), side = cos(phase);
     const breath = sin(time * 1.5) * w, slow = (sin(time * 0.83 + 1) + sin(time * 1.37) * 0.6 + sin(time * 2.9) * 0.18) * w, other = (sin(time * 0.71) + sin(time * 1.13 + 2) * 0.7 + sin(time * 3.3) * 0.15) * w;
-    headAt(camera.position).add(way.set(side * 0.009 * walk * cos(person.yaw), breath * 0.0015 - (1 - up) * 0.022 * walk, -side * 0.009 * walk * sin(person.yaw)));
+    headAt(camera.position).add(way.set(side * 0.009 * walk * cos(person.yaw), breath * 0.0015 - (1 - up) * 0.022 * walk + max(-0.2, knees.x), -side * 0.009 * walk * sin(person.yaw)));
     const kick = person.kick, head = kick?.head ?? ORIGIN;
     camera.rotation.set(person.pitch + breath * 0.0008 + head[0], person.yaw + head[1], side * 0.0022 * walk - lean * tilt[2] + head[2]);
     const b = focus ? soft(bent) : 0;
@@ -197,7 +236,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
     const swing = mix(slowly.swing, quickly.swing, r) * moving * mix(1, 0.12, aimSeen), wave = cos(phase - 0.55), eight = sin(2 * phase - 0.9), drop = dip.x * mix(1, 0.12, aimSeen) * mix(slowly.swing, quickly.swing, r);
     const by = (of, i) => slowly[of][i] * on + quickly[of][i] * r + raised[of][i] * h;
     // Angles: resting at the hip, late behind the eyes, unsteady, up when there is no room
-    const rx = turn[0] * free + by('turn', 0) + ly * 0.9 * loose + breath * 0.004 * free + slow * 0.0011 + drop * 1.1 + eight * 0.006 * swing + t * 0.95 + tilted[0].x * free + shifted.turn[0].x * free;
+    const rx = turn[0] * free + by('turn', 0) + ly * 0.9 * loose + breath * 0.004 * free + slow * 0.0011 + drop * 1.1 + eight * 0.006 * swing - rise * 0.016 * loose + t * 0.95 + tilted[0].x * free + shifted.turn[0].x * free;
     const ry = turn[1] * free + by('turn', 1) + lx * 0.9 * loose + other * mix(0.0011, 0.003, free) - wave * 0.014 * swing + t * 0.12 + tilted[1].x * free + shifted.turn[1].x * free;
     const rz = turn[2] * free + by('turn', 2) - lx * 0.8 * free - wave * 0.017 * swing - side3 * 0.035 * free + leanSpeed * 0.012 + tilted[2].x * free + shifted.turn[2].x * free;   // the thing comes to the side a little later than the eyes
     item.rotation.set(rx, ry, rz, 'YXZ');
@@ -205,7 +244,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
     way.set(...sight).applyMatrix4(matrix.makeRotationFromEuler(item.rotation));
     item.position.set(
       mix(hip[0] + sight[0], 0, aimSeen) - way.x + by('at', 0) + shifted.at[0].x * free + lx * 0.12 * free + wave * 0.0085 * swing - side3 * 0.006 * free - t * 0.03,
-      mix(hip[1] + sight[1], 0, aimSeen) - way.y + by('at', 1) + shifted.at[1].x * free - ly * 0.1 * free + breath * 0.0022 * free + drop * 0.55 + eight * 0.0028 * swing - t * 0.05,
+      mix(hip[1] + sight[1], 0, aimSeen) - way.y + by('at', 1) + shifted.at[1].x * free - ly * 0.1 * free + breath * 0.0022 * free + drop * 0.55 + eight * 0.0028 * swing - rise * 0.006 * free - t * 0.05,
       mix(hip[2] + sight[2], -relief, aimSeen) - way.z + by('at', 2) + shifted.at[2].x * free + ahead * 0.008 * free - eight * 0.004 * swing + t * 0.14);
     if (kick) {
       kicked.setFromEuler(angles.set(...kick.turn, 'YXZ'));
