@@ -34,21 +34,24 @@ export function createGunfire(scene, { brightness = 26, color = '#ffb066', floor
     particles, lamp,
     get heat() { return heat; },
     pace: 1,   // how fast the time runs, 0.1 = ten times slower
-    // at = the muzzle as it is seen in the world, way = direction of the barrel, power about 0.5 to 1.3
-    shot(at, way, power = 1) {
-      const fierce = power * rnd(0.55, 1.25), life = Math.max(REAL, Math.min(1, this.pace) * FLASH), front = d => at.clone().addScaledVector(way, d);
+    // at = the muzzle as it is seen in the world, way = direction of the barrel, power about 0.5 to 1.3. flash and smoke = shares of the fire and of the gas that are left, for a suppressor
+    shot(at, way, power = 1, { flash = 1, smoke = 1 } = {}) {
+      const fierce = power * flash * rnd(0.55, 1.25), life = Math.max(REAL, Math.min(1, this.pace) * FLASH), front = d => at.clone().addScaledVector(way, d);
       fire.age = 0; fire.power = fierce; fire.life = life;
       lamp.position.copy(front(0.07));
       heat = Math.min(6, heat + 1); quiet = 0;
       // Fire: a white heart at the muzzle, tongues to the sides and a torn ball in front
-      emit({ at: front(0.012), life, size: [0.035, 0.05], color: [46, 33, 17], shape: 'dot', fade: 0.6 });
-      emit({ at: front(0.02), life, size: [0.11 * fierce, 0.17 * fierce], color: [20, 10.5, 3.6], shape: 'star', fade: 0.8 });
-      for (let i = 0; i < 3; i++) emit({ at: front(0.05 + i * 0.045).add(ball(0.006)), speed: way.clone().multiplyScalar(3), life: life * rnd(0.8, 1.2), size: [0.05 * fierce, (0.13 - i * 0.02) * fierce], color: [15 - i * 3, 7 - i * 1.7, 2.1 - i * 0.5], shape: 'flame', fade: 0.8, spin: rnd(-20, 20) });
-      emit({ at: front(0.075 * fierce), life: life * 0.8, size: [0.05, 0.07], along: Object.assign(way.clone(), { long: 0.2 * fierce }), color: [13, 6.4, 2], shape: 'flame', fade: 0.8 });
+      const lit = flash > 0.1;   // under that it all stays inside
+      if (lit) emit({ at: front(0.012), life, size: [0.035 * Math.sqrt(flash), 0.05 * Math.sqrt(flash)], color: [46, 33, 17], shape: 'dot', fade: 0.6 });
+      if (lit) emit({ at: front(0.02), life, size: [0.11 * fierce, 0.17 * fierce], color: [20, 10.5, 3.6], shape: 'star', fade: 0.8 });
+      for (let i = 0; i < 3 && lit; i++) emit({ at: front(0.05 + i * 0.045).add(ball(0.006)), speed: way.clone().multiplyScalar(3), life: life * rnd(0.8, 1.2), size: [0.05 * fierce, (0.13 - i * 0.02) * fierce], color: [15 - i * 3, 7 - i * 1.7, 2.1 - i * 0.5], shape: 'flame', fade: 0.8, spin: rnd(-20, 20) });
+      if (lit) emit({ at: front(0.075 * fierce), life: life * 0.8, size: [0.05 * Math.min(1, fierce), 0.07 * Math.min(1, fierce)], along: Object.assign(way.clone(), { long: 0.2 * fierce }), color: [13, 6.4, 2], shape: 'flame', fade: 0.8 });
       // Powder that did not burn in the barrel
-      for (let i = Math.round(rnd(7, 16) * power); i > 0; i--) emit({ at: front(rnd(0.01, 0.05)), speed: way.clone().add(ball(rnd(0.05, 0.3))).multiplyScalar(rnd(9, 38)), life: rnd(0.03, 0.13), size: [0.0022, 0.001], color: [22, 10, 2.6], shape: 'spark', stretch: 0.004, drag: 9, fall: 5 });
+      for (let i = Math.round(rnd(7, 16) * power * flash); i > 0; i--) emit({ at: front(rnd(0.01, 0.05)), speed: way.clone().add(ball(rnd(0.05, 0.3))).multiplyScalar(rnd(9, 38)), life: rnd(0.03, 0.13), size: [0.0022, 0.001], color: [22, 10, 2.6], shape: 'spark', stretch: 0.004, drag: 9, fall: 5 });
       // Gas: pushed forward, stopped by the air, then it only hangs
-      for (let i = 0; i < 16; i++) emit({ at: front(0.02 + i * 0.01).add(ball(0.006)), speed: way.clone().multiplyScalar(rnd(1, 9)).add(ball(0.9)), life: rnd(0.8, 2.2), size: [0.03, rnd(0.2, 0.46)], color: SMOKE, opacity: rnd(0.07, 0.16) * power, rise: 0.03, fade: 1.7, drag: 7.5, fall: -0.12, stir: 0.5, spin: rnd(-0.8, 0.8), lit: true });
+      // and out of a suppressor it comes slowly
+      const puff = flash < 1 ? 0.35 : 1;
+      for (let i = 0; i < 16 * smoke; i++) emit({ at: front(0.02 + i * 0.01 * puff).add(ball(0.006)), speed: way.clone().multiplyScalar(rnd(1, 9) * puff).add(ball(0.9 * puff)), life: rnd(0.8, 2.2), size: [0.03 * (0.4 + 0.6 * puff), rnd(0.2, 0.46) * (0.3 + 0.7 * puff)], color: SMOKE, opacity: rnd(0.07, 0.16) * power, rise: 0.03, fade: 1.7, drag: 7.5, fall: -0.12, stir: 0.5, spin: rnd(-0.8, 0.8), lit: true });
     },
     // Gas from the opened chamber, in front of the weapon. side = the way it goes
     chamber(at, side, power = 1) {

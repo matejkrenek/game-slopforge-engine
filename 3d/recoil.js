@@ -19,12 +19,13 @@ export function createRecoil({ kicks = {}, vary = 0.15, ...spec }, { random = Ma
     kicks,
     get turn() { return read('wrist'); }, get push() { return read('arms'); }, get head() { return read('head'); },
     // late = how long ago it happened, s
-    kick(name, force = 1, late = 0) {
+    // less = { rise, shove } shares of the kick that are left for turning the weapon and for moving it and the head, see suppressor.js
+    kick(name, force = 1, late = 0, less = null) {
       const k = kicks[name];
       if (!k) return;
       const power = force * (1 + vary * chance());
       for (const j of JOINTS) joints[j].forEach((s, i) => {
-        const v = (k[j]?.[i] ?? 0) * power + (k.loose?.[j]?.[i] ?? 0) * force * chance();
+        const v = ((k[j]?.[i] ?? 0) * power + (k.loose?.[j]?.[i] ?? 0) * force * chance()) * (less ? j === 'wrist' ? less.rise : less.shove : 1);
         const own = spring(spec[j].hard, spec[j].damp);   // springs add up, so what this kick did since then is computed alone
         own.v = v; own.step(late);
         s.x += own.x; s.v += own.v;

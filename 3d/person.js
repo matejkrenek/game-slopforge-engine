@@ -78,7 +78,8 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
       const k = turning();
       person.yaw -= dx * k;
       person.pitch = max(-1.45, min(1.45, person.pitch - dy * k));
-      lagX.v += dx * k * 1.5; lagY.v += dy * k * 1.5;
+      const heavy = pose?.heavy ?? 1;
+      lagX.v += dx * k * 1.5 * heavy; lagY.v += dy * k * 1.5 * heavy;
     },
     // Something the body cannot pass through: an object of the scene or { min: [x, y, z], max: [x, y, z] }
     solid(o) {
@@ -88,11 +89,12 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     },
     // Puts a thing to the hand, null = empty. The thing points to -Z, up is +Y.
     // hip = where it is from the eyes, turn = its angles there, sight = the point of its rear sight, relief = distance of the sight from the eye while aiming, length = how far it reaches in front of its origin, wrist = the point around which a kick turns it,
+    // heavy = 1 as usual, more = it stays behind the eyes more and comes up to them later
     // walk, run, slide, work = how it is carried on the way, in a slide and while hands work on it: { at: [right, up, back] added to hip, turn: [up, left, roll] added to turn, swing: how much steps move it }
-    hold(object, { hip = [0.13, -0.15, -0.38], turn = [0.02, 0.06, 0], sight = ORIGIN, relief = 0.42, length = 0.2, wrist = ORIGIN, walk = {}, run = {}, slide = {}, work = {} } = {}) {
+    hold(object, { hip = [0.13, -0.15, -0.38], turn = [0.02, 0.06, 0], sight = ORIGIN, relief = 0.42, length = 0.2, wrist = ORIGIN, heavy = 1, walk = {}, run = {}, slide = {}, work = {} } = {}) {
       if (item) hand.remove(item);
       item = object;
-      pose = { hip, turn, sight, relief, length, wrist, walk: { at: ORIGIN, turn: ORIGIN, swing: 1, ...walk }, run: { at: [-0.045, 0.012, 0.03], turn: [-0.34, 0.5, 0.2], swing: 2.2, ...run }, slide: { at: [-0.02, 0.03, 0.03], turn: [0.05, 0.05, 0.42], ...slide }, work: { at: [-0.06, 0.1, -0.03], turn: [0.32, 0.16, -0.6], swing: 1, ...work } };
+      pose = { hip, turn, sight, relief, length, wrist, heavy, walk: { at: ORIGIN, turn: ORIGIN, swing: 1, ...walk }, run: { at: [-0.045, 0.012, 0.03], turn: [-0.34, 0.5, 0.2], swing: 2.2, ...run }, slide: { at: [-0.02, 0.03, 0.03], turn: [0.05, 0.05, 0.42], ...slide }, work: { at: [-0.06, 0.1, -0.03], turn: [0.32, 0.16, -0.6], swing: 1, ...work } };
       if (item) hand.add(item);
     },
     // Where the thing in the hand points: { from, way } in the world. While aiming it is exactly what is seen over the sights
@@ -169,7 +171,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     // Aiming, and a wall in front that pushes the hand back
     const near = reach();
     tuck += (near - tuck) * (1 - exp(-dt * 10));
-    aim = max(0, min(1, aim + (aiming && item && near < 0.3 && !person.working ? dt : -dt) / 0.24));
+    aim = max(0, min(1, aim + (aiming && item && near < 0.3 && !person.working ? dt : -dt) / (0.24 * (pose?.heavy ?? 1))));
     aimSeen = soft(aim);
     tilted.forEach((s, i) => { s.x -= person.tilt[i]; s.step(dt); s.x += person.tilt[i]; });
     for (const of in shifted) shifted[of].forEach((g, i) => g.step(shift[of][i], dt));
