@@ -255,6 +255,8 @@ export function createStage3d(host, options = {}) {
       wornShadows = dress(object);
       return object;
     },
+    // A thing with a place in the world that hands touch, for example on a table while `person.focus` is on: it is drawn with the hands. To be called once
+    reach(object) { scene.add(object); dress(object); return object; },
     // Takes a thing out of the hand back to the world, for example to put it on a table
     release(object, parent = scene) {
       stage.hold(null);
