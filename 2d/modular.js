@@ -3,6 +3,7 @@
 //   joint: where it is attached
 //   sockets: [{ id, name, kinds: [kind], at, both: one on each side (ids get -r and -l), under: drawn below its owner }]
 //   marks: [{ name, at, effect }] places the game asks for, such as muzzles. effect = id of the effect chosen for it, if any
+// as: a root may change the drawing of whatever is fitted on it, as(part) returns a part with the same id, such as a larger one (enlarge.js)
 // Fitted: { path: id of a part }, path = ids of sockets from the root, 'wing-l/tip'
 import { canvasOf } from '../ui/pixels.js';
 import { allSprites, edgeOf, picture, spriteOf } from './sprites.js';
@@ -16,11 +17,11 @@ export const twin = path => /-[lr](?=\/|$)/.test(path) ? path.replace(/-([lr])(?
 
 // root = sprite. Result in pixels of the root's drawing: pieces [{ part, x, y (left top corner), flip, path }] from the lowest, sockets [{ path, name, kinds, x, y, part }], marks [{ name, effect, x, y, flip, path, part (its id) }]
 export function assemble(root, fitted) {
-  const pieces = [], sockets = [], marks = [];
+  const pieces = [], sockets = [], marks = [], as = root.as ?? (s => s);
   (function add(part, left, top, flip, path, depth) {
     const at = ([x, y]) => [left + (flip ? part.w - 1 - x : x), top + y];
     const own = (part.sockets ?? []).flatMap(s => s.both ? [[s, '-r', s.at, flip], [s, '-l', [part.w - 1 - s.at[0], s.at[1]], !flip]] : [[s, '', s.at, flip]]).map(([s, side, place, turned]) => {
-      const [x, y] = at(place), where = (path && path + '/') + s.id + side, it = fitted[where] && spriteOf(fitted[where]), fit = it && fits(it, s) && depth < 6 ? it : null;
+      const [x, y] = at(place), where = (path && path + '/') + s.id + side, it = fitted[where] && spriteOf(fitted[where]) && as(spriteOf(fitted[where])), fit = it && fits(it, s) && depth < 6 ? it : null;
       sockets.push({ path: where, name: s.name ?? s.id, kinds: s.kinds, x, y, part: fit?.id ?? null });
       return { s, x, y, where, fit, turned };
     });
