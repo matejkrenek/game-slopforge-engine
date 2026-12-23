@@ -206,6 +206,7 @@ export function createWeaponsView(root, setSub) {
     hidden = Object.values(fitted).flatMap(f => f.option.hide ?? []);
     muffle();
     place(); drawSide();
+    if (camera.fov === FOV) { fit(); look(); }   // what sticks out is in the picture too, not when looking out of the eyes
   }
   // A suppressor changes the shots of every demo and what they sound like
   let muffled = null;
