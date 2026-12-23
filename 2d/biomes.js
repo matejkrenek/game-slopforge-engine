@@ -12,13 +12,14 @@ const REST = 0.01;   // so that squares are never all full because of rounding
 
 // rows() = biomes there are. only = a row: the whole world is one patch of it at 0, 0, for an editor. Call clear() after the rows have changed
 // choose(random, x, y) => { row, r } or null: the game itself decides what is in the square around x, y, and may put the row together from more parts. Without it rows are taken by `common` and `from`
-// A patch: { row, x, y, r, far: the farthest its edge reaches from the middle }
-export function createBiomes({ seed = 1, rows, square = 3600, only = null, choose = null }) {
+// places(x, y, r) = the game says itself where patches lie, such as on orbits around suns: [{ key: its own for ever, row, x, y, r }] of all that may reach into a circle, instead of the squares. They must not lie over each other, and one that would meet a `first` patch is left out
+// A patch: { key, row, x, y, r, far: the farthest its edge reaches from the middle }
+export function createBiomes({ seed = 1, rows, square = 3600, only = null, choose = null, places = null }) {
   const squares = new Map();
   let firsts = null;
   function patch(row, x, y, r, key) {
     const rnd = random('biome-edge', seed, key), waves = [2, 3, 5, 8].map((n, i) => ({ n, at: rnd() * Math.PI * 2, k: (0.6 + rnd() * 0.4) / (i + 1.5) })), sum = waves.reduce((s, w) => s + w.k, 0);
-    return { row, x, y, r, far: r * (1 + UNEVEN), edge: a => r * (1 + UNEVEN * waves.reduce((s, w) => s + Math.sin(a * w.n + w.at) * w.k, 0) / sum) };
+    return { key, row, x, y, r, far: r * (1 + UNEVEN), edge: a => r * (1 + UNEVEN * waves.reduce((s, w) => s + Math.sin(a * w.n + w.at) * w.k, 0) / sum) };
   }
   const meet = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) < a.far + b.far;
   function early() {
@@ -54,12 +55,17 @@ export function createBiomes({ seed = 1, rows, square = 3600, only = null, choos
     squares.set(key, p);
     return p;
   }
+  function placed(p) {
+    if (!squares.has(p.key)) { if (squares.size > 2000) squares.clear(); const made = patch(p.row, p.x, p.y, p.r, p.key); squares.set(p.key, early().some(o => meet(o, made)) ? null : made); }
+    return squares.get(p.key);
+  }
   const deep = (p, x, y) => 1 - Math.hypot(x - p.x, y - p.y) / p.edge(Math.atan2(y - p.y, x - p.x));
   const api = {
     // Patches that may reach into a circle
     near(x, y, r = 0) {
       const list = [...early()];
-      if (!only) for (let cy = Math.round((y - r) / square); cy <= Math.round((y + r) / square); cy++) for (let cx = Math.round((x - r) / square); cx <= Math.round((x + r) / square); cx++) { const p = inSquare(cx, cy); if (p) list.push(p); }
+      if (places && !only) list.push(...places(x, y, r).map(placed).filter(Boolean));
+      else if (!only) for (let cy = Math.round((y - r) / square); cy <= Math.round((y + r) / square); cy++) for (let cx = Math.round((x - r) / square); cx <= Math.round((x + r) / square); cx++) { const p = inSquare(cx, cy); if (p) list.push(p); }
       return list.filter(p => Math.hypot(p.x - x, p.y - y) < p.far + r);
     },
     // What is at a place: { row, patch, deep: 0 at the edge to 1 in the middle }, null = ordinary space
