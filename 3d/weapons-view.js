@@ -1,7 +1,7 @@
 // The Objects view: turn a weapon or another object around, spread it apart, cut it open, look at every part and play how it works. What it shows is in weapons.js
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { row } from '../lib/library.js';
+import { icon, row } from '../lib/library.js';
 import { applyPose } from '../weapon/pose.js';
 import { createWeaponPanel } from '../weapon/panel.js';
 import { createGripsView } from './grips-view.js';
@@ -15,6 +15,17 @@ import { WEAPONS } from './weapons.js';
 
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const SIDES = { Left: [-1, 0.05, 0], Right: [1, 0.05, 0], Top: [0.001, 1, 0.02], Front: [0.25, 0.12, -1], Back: [0.12, 0.3, 1] };
+
+// Folders of the list, what is open in them stays in the browser. The first one is open until it is closed by hand
+const openKey = 'objects-open';
+let unfolded = {};
+try { unfolded = JSON.parse(localStorage.getItem(openKey)) ?? {}; } catch {}
+const FOLDERS = [...new Set(WEAPONS.map(w => w.folder).filter(Boolean))];
+const isOpen = f => unfolded[f] ?? f === FOLDERS[0];
+function unfold(f, on) {
+  unfolded[f] = on;
+  try { localStorage.setItem(openKey, JSON.stringify(unfolded)); } catch {}
+}
 
 const FOV = 26, HELD_FOV = 46;   // degrees: an object from far away, and hands as person.js shows them
 
@@ -70,6 +81,7 @@ export function createWeaponsView(root, setSub) {
   async function open(id) {
     const next = WEAPONS.find(w => w.id === id) ?? WEAPONS[0], mine = ++turn;
     if (next === weapon) return;
+    if (next.folder && !isOpen(next.folder)) unfold(next.folder, true);   // it may come from the address
     message.hidden = false;
     message.textContent = 'Loading…';
     if (next.live) return openLive(next, mine);
@@ -328,7 +340,18 @@ export function createWeaponsView(root, setSub) {
   function drawList() {
     if (!weapon) return;
     const box = el('div', { className: 'w-list' });
-    if (WEAPONS.length > 1) box.append(...WEAPONS.map(w => row(w.name, w === weapon, () => open(w.id))), el('hr'));
+    const things = f => WEAPONS.filter(w => w.folder === f).map(w => row(w.name, w === weapon, () => open(w.id)));
+    if (WEAPONS.length > 1) {
+      box.append(...FOLDERS.map(folder), ...things(undefined), el('hr'));
+      if (weapon.groups) box.append(el('h2', { className: 'w-of', textContent: 'Parts: ' + weapon.name }));
+    }
+    function folder(f) {
+      const on = isOpen(f), inside = things(f);
+      const head = el('button', { type: 'button' }, icon(on ? 'open' : 'shut'), icon('folder'), el('span', { textContent: f }), el('i', { textContent: inside.length }));
+      head.setAttribute('aria-expanded', on);
+      head.addEventListener('click', () => { unfold(f, !on); drawList(); });
+      return el('div', {}, el('div', { className: 'row folder' }, head), el('div', { className: 'inside', hidden: !on }, ...inside));
+    }
     for (const [id, name] of Object.entries(weapon.groups ?? {})) {
       box.append(el('h2', { textContent: name }), ...partsOf().filter(p => p.group === id && !p.layer).map(p => row(p.name, p.id === picked, () => pick(p.id === picked ? null : p.id))));
     }
