@@ -20,7 +20,8 @@ const back = t => 1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2;
 export const ENTER = { '': 'None', pop: 'Pops up', fade: 'Fades in', up: 'Slides in from below', down: 'Slides in from above', left: 'Slides in from the left', right: 'Slides in from the right' };
 export const IDLE = { '': 'None', pulse: 'Blinks', float: 'Floats' };
 // An element with its own controls has at (what is under the pointer), press and step (arrows, false = leave the element) in ELEMENTS.
-// With drag(el, box, host, point) it also follows the pointer until it is released, for example a slider
+// With drag(el, box, host, point) it also follows the pointer until it is released, for example a slider, and release(el, box, host, point) comes then, point = null when it was cut off.
+// With wheel(el, box, host, pixels) it scrolls by the wheel of the mouse over it
 const own = el => ELEMENTS[el.type];
 const clicks = el => !own(el).at && !!(el.action || el.cd || el.type === 'button');
 const picks = el => !!own(el).step || el.type === 'choice' || el.type === 'button' && el.look !== 'hint';   // this can be reached with arrows
@@ -63,7 +64,9 @@ export function createUI(host) {
     replay() { since = 0; },
     move(p) { if (held && p) { pointer = p; own(held.el).drag(held.el, held.b, host, p); return true; } const was = pointer && hit(pointer), now = p && hit(p); pointer = p; const deep = inner(p), key = deep?.to.key; if (key && key !== inKey && !dress.dragging) host.onSound?.('hover', deep.el); inKey = key; if (deep) focus = deep.el.id; if (now && picks(now)) focus = now.id; if (now && now !== was && !dress.dragging) host.onSound?.('hover', now); if (dress.dragging) { dress.move(spots(), p); return true; } return !!(p && (hit(p) || deep || dress.hover(spots(), p))); },
     down(p) { pointer = p; pressed = hit(p); const deep = inner(p); if (deep) { own(deep.el).press(deep.el, deep.b, host, deep.to); focus = deep.el.id; host.onSound?.('press', deep.el); if (own(deep.el).drag) held = deep; return true; } return !!pressed || dress.down(spots(), p); },
-    up(p) { pointer = p; if (held) { held = null; return; } dress.up(spots(), p); const el = pressed; pressed = null; if (el && p && hit(p) === el) host.onUse?.(el); },
+    up(p) { pointer = p; if (held) { const { el, b } = held; held = null; own(el).release?.(el, b, host, p); return; } dress.up(spots(), p); const el = pressed; pressed = null; if (el && p && hit(p) === el) host.onUse?.(el); },
+    // The wheel over a point: true = an element has taken it
+    wheel(p, by) { const [el, b] = spots().find(([el, b]) => own(el).wheel && inside(b, p)) ?? []; if (!el) return false; pointer = p; own(el).wheel(el, b, host, by); return true; },
     key(k) {
       const way = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[k];
       if (way) return step(...way);
