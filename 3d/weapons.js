@@ -1,6 +1,7 @@
 // Objects of the project for the Objects view, added by extend({ weapons: [...] }): weapons, their magazines and rounds, anything else worth a close look. One object:
 // {
 //   id, name,
+//   folder: name of the folder it is in, in the order in which folders first come here. The first folder is open at first. Things without one are below the folders
 //   model: address of a finished model (see models.js), or build: () => an object of three.js made in code (may be a promise)
 //   only: name of one part of the model that is the whole object, without: [names of parts left out]
 //   round: address of one cartridge with the parts case, primer, bullet and case_fired, placed where the pose wants rounds
