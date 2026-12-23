@@ -73,3 +73,12 @@ export { noise, random } from './world/helpers.js';
 // Weapons as machines: state, movement of parts, events, journal of steps (weapon/)
 export { EVENTS as WEAPON_EVENTS, along, applyPose, createBus, createJournal, createMagazine, createPistol, createWeaponSound, feelOf, magazinePose, makeRound, poseOf, record as recordWeapon } from './weapon/index.js';
 export { createWeaponPanel } from './weapon/panel.js';
+// Realistic 3D in first person (3d/)
+export { createStage3d } from './3d/stage.js';
+export { createPicture } from './3d/picture.js';
+export { QUALITY } from './3d/quality.js';
+export { createPerson } from './3d/person.js';
+export { lightFromScene } from './3d/surroundings.js';
+export { loadModel } from './3d/models.js';
+export { makeSurface, rough, tiled } from './3d/surfaces.js';
+export { box, turned } from './3d/shapes.js';

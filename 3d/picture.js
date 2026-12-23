@@ -1,0 +1,220 @@
+// Realistic picture of a scene: physical light in high range, soft shadows, shaded corners, glow, smooth edges and film tones.
+// Things in the hand (layer HELD) are drawn over the world with a camera of their own, so they never cut into a wall and keep their proportions.
+// const picture = createPicture(canvas, { exposure: 1 }); picture.resize(w, h); picture.render(scene, camera, heldCamera)
+import * as THREE from 'three';
+import { QUALITY } from './quality.js';
+
+export const HELD = 1;   // layer of things in the hand, see hold() in stage.js
+
+const VERTEX = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
+const shader = (fragmentShader, uniforms, more) => new THREE.ShaderMaterial({ vertexShader: VERTEX, fragmentShader, uniforms: Object.fromEntries(Object.entries(uniforms).map(([k, value]) => [k, { value }])), depthTest: false, depthWrite: false, blending: THREE.NoBlending, toneMapped: false, ...more });
+
+// Distance and position of a pixel from the depth, for the world and for the hand (w = 1)
+const DEPTH = `
+varying vec2 vUv;
+uniform highp sampler2D worldDepth, heldDepth;
+uniform vec4 worldLens, heldLens;   // x, y = half of the view at distance 1, z = near, w = far
+float metres(float d, vec4 lens) { return lens.z * lens.w / (lens.w - d * (lens.w - lens.z)); }
+vec3 place(vec2 uv, float hand) {
+  vec4 lens = hand > 0.5 ? heldLens : worldLens;
+  float d = metres(hand > 0.5 ? texture2D(heldDepth, uv).x : texture2D(worldDepth, uv).x, lens);
+  return vec3((uv * 2.0 - 1.0) * lens.xy * d, -d);
+}`;
+
+// Shaded corners: how much of the space around a point is filled. r = light 0 to 1, g = distance (negative in the hand) for the blur
+const AO = `${DEPTH}
+uniform vec2 dot_;
+uniform vec2 reach;   // metres, in the world and in the hand
+void main() {
+  float hand = texture2D(heldDepth, vUv).x < 1.0 ? 1.0 : 0.0;
+  if (hand < 0.5 && texture2D(worldDepth, vUv).x >= 1.0) { gl_FragColor = vec4(1.0, 1e4, 0.0, 1.0); return; }
+  vec3 p = place(vUv, hand);
+  vec3 r = place(vUv + vec2(dot_.x, 0.0), hand) - p, l = p - place(vUv - vec2(dot_.x, 0.0), hand);
+  vec3 u = place(vUv + vec2(0.0, dot_.y), hand) - p, d = p - place(vUv - vec2(0.0, dot_.y), hand);
+  vec3 n = normalize(cross(abs(r.z) < abs(l.z) ? r : l, abs(u.z) < abs(d.z) ? u : d));
+  float size = hand > 0.5 ? reach.y : reach.x, spread = min(size / (-p.z * (hand > 0.5 ? heldLens.y : worldLens.y)) * 0.5, 0.2);
+  float turn = 6.2832 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))), sum = 0.0;
+  for (int i = 0; i < SAMPLES; i++) {
+    float k = (float(i) + 0.5) / float(SAMPLES), a = turn + float(i) * 2.399963;
+    vec3 v = place(vUv + vec2(cos(a) * worldLens.y / worldLens.x, sin(a)) * spread * k, hand) - p;
+    float vv = dot(v, v), f = max(size * size - vv, 0.0) / (size * size);
+    sum += f * f * max(dot(v, n) - 0.012 * -p.z * (hand > 0.5 ? 0.25 : 1.0) - 0.0004, 0.0) / (sqrt(vv) + 1e-4);
+  }
+  gl_FragColor = vec4(clamp(1.0 - 2.6 * sum / float(SAMPLES), 0.0, 1.0), hand > 0.5 ? p.z : -p.z, 0.0, 1.0);
+}`;
+const BLUR = `
+varying vec2 vUv;
+uniform sampler2D map;
+uniform vec2 way;
+void main() {
+  vec2 c = texture2D(map, vUv).rg;
+  float sum = c.r, all = 1.0;
+  for (int i = -3; i <= 3; i++) {
+    if (i == 0) continue;
+    vec2 s = texture2D(map, vUv + way * float(i)).rg;
+    float w = exp(-0.12 * float(i * i)) * max(0.0, 1.0 - abs(s.g - c.g) / (0.04 * abs(c.g) + 0.002));
+    sum += s.r * w; all += w;
+  }
+  gl_FragColor = vec4(sum / all, c.g, 0.0, 1.0);
+}`;
+// The world, the hand over it and the corners. Bright places keep their light: corners take only what comes from around
+const JOIN = `
+varying vec2 vUv;
+uniform sampler2D world, held, corners;
+uniform float ao;
+void main() {
+  vec4 h = texture2D(held, vUv);
+  vec3 c = texture2D(world, vUv).rgb * (1.0 - h.a) + h.rgb;
+  float k = mix(1.0, texture2D(corners, vUv).r, ao);
+  c *= mix(k, 1.0, smoothstep(0.6, 2.5, max(c.r, max(c.g, c.b))));
+  gl_FragColor = vec4(min(max(c, 0.0), 60.0), 1.0);
+}`;
+const DOWN = `
+varying vec2 vUv;
+uniform sampler2D map;
+uniform vec2 dot_;
+uniform float first;
+vec3 at(float x, float y) { vec3 c = texture2D(map, vUv + vec2(x, y) * dot_).rgb; return first > 0.5 ? c / (1.0 + max(c.r, max(c.g, c.b))) : c; }
+void main() {
+  vec3 c = at(0.0, 0.0) * 0.125 + (at(-1.0, -1.0) + at(1.0, -1.0) + at(-1.0, 1.0) + at(1.0, 1.0)) * 0.125
+    + (at(-2.0, 0.0) + at(2.0, 0.0) + at(0.0, -2.0) + at(0.0, 2.0)) * 0.0625 + (at(-2.0, -2.0) + at(2.0, -2.0) + at(-2.0, 2.0) + at(2.0, 2.0)) * 0.03125;
+  gl_FragColor = vec4(first > 0.5 ? c / max(1.0 - max(c.r, max(c.g, c.b)), 0.02) : c, 1.0);
+}`;
+const UP = `
+varying vec2 vUv;
+uniform sampler2D map;
+uniform vec2 dot_;
+uniform float power;
+vec3 at(float x, float y) { return texture2D(map, vUv + vec2(x, y) * dot_).rgb; }
+void main() {
+  gl_FragColor = vec4((at(0.0, 0.0) * 4.0 + (at(-1.0, 0.0) + at(1.0, 0.0) + at(0.0, -1.0) + at(0.0, 1.0)) * 2.0 + at(-1.0, -1.0) + at(1.0, -1.0) + at(-1.0, 1.0) + at(1.0, 1.0)) / 16.0 * power, 1.0);
+}`;
+const FINAL = `
+varying vec2 vUv;
+uniform sampler2D map, glow;
+uniform float bloom, vignette, grain, time;
+void main() {
+  vec3 c = mix(texture2D(map, vUv).rgb, texture2D(glow, vUv).rgb, bloom);
+  vec2 q = vUv - 0.5;
+  c *= 1.0 - vignette * smoothstep(0.15, 0.75, dot(q, q) * 1.6);
+  gl_FragColor = vec4(c, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy + fract(time * 7.13) * 61.0, vec2(0.06711056, 0.00583715)))) - 0.5;
+  gl_FragColor.rgb += n * (grain * (1.0 - gl_FragColor.g) + 1.0 / 255.0);
+}`;
+
+// look: exposure, bloom (0 to 1), ao (0 to 1), aoReach [metres in the world, in the hand], vignette, grain, tone (a tone mapping of three.js)
+export function createPicture(canvas, { quality = 'high', ...look } = {}) {
+  look = { exposure: 1, bloom: 0.06, ao: 1, aoReach: [0.35, 0.02], vignette: 0.25, grain: 0.025, tone: THREE.ACESFilmicToneMapping, ...look };
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, depth: false, stencil: false, alpha: false, powerPreference: 'high-performance' });
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;   // the one whose softness follows light.shadow.radius
+  renderer.shadowMap.autoUpdate = false;          // once a frame, see render()
+  renderer.toneMapping = look.tone;
+  renderer.info.autoReset = false;
+
+  const full = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)), flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), sheet = new THREE.Scene();
+  full.frustumCulled = false;
+  sheet.add(full);
+  sheet.matrixWorldAutoUpdate = false;
+  const white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+  white.needsUpdate = true;
+  const lens = () => new THREE.Vector4(), vec = () => new THREE.Vector2();
+  const ao = shader(AO, { worldDepth: null, heldDepth: null, worldLens: lens(), heldLens: lens(), dot_: vec(), reach: new THREE.Vector2(...look.aoReach) }, { defines: { SAMPLES: 16 } });
+  const blur = shader(BLUR, { map: null, way: vec() }), join = shader(JOIN, { world: null, held: null, corners: white, ao: look.ao });
+  const down = shader(DOWN, { map: null, dot_: vec(), first: 0 }), up = shader(UP, { map: null, dot_: vec(), power: 1 }, { blending: THREE.AdditiveBlending, transparent: true });
+  const final = shader(FINAL, { map: null, glow: null, bloom: look.bloom, vignette: look.vignette, grain: look.grain, time: 0 }, { toneMapped: true });
+
+  let level = QUALITY[quality] ? quality : 'high', q = QUALITY[level], W = 0, H = 0, targets = null, size = [0, 0, 1], frame = 0;
+  const target = (w, h, more) => new THREE.WebGLRenderTarget(Math.max(1, Math.round(w)), Math.max(1, Math.round(h)), { type: THREE.HalfFloatType, depthBuffer: false, ...more });
+  const drawn = (w, h) => target(w, h, { depthBuffer: true, samples: q.samples, depthTexture: new THREE.DepthTexture(Math.round(w), Math.round(h), THREE.UnsignedIntType) });
+  function free() {
+    if (!targets) return;
+    const { world, held, joined, corners, glow } = targets;
+    for (const t of [world, held]) t.depthTexture.dispose();
+    for (const t of [world, held, joined, ...corners, ...glow]) t.dispose();
+    targets = null;
+  }
+  function make() {
+    free();
+    const [w, h, dpr] = size, k = Math.min(dpr, q.dpr) * q.scale;
+    W = Math.max(2, Math.round(w * k)); H = Math.max(2, Math.round(h * k));
+    renderer.setPixelRatio(1);
+    renderer.setSize(W, H, false);
+    targets = {
+      world: drawn(W, H), held: drawn(W, H), joined: target(W, H),
+      corners: q.ao ? [0, 1].map(() => target(W / 2, H / 2, { minFilter: THREE.LinearFilter })) : [],
+      glow: Array.from({ length: q.bloom }, (_, i) => target(W / 2 ** (i + 1), H / 2 ** (i + 1)))
+    };
+    if (q.ao && ao.defines.SAMPLES !== q.ao) { ao.defines.SAMPLES = q.ao; ao.needsUpdate = true; }
+  }
+  const pass = (material, to, set) => {
+    for (const k in set) material.uniforms[k].value = set[k];
+    full.material = material;
+    renderer.setRenderTarget(to);
+    renderer.render(sheet, flat);
+  };
+  const setLens = (v, c) => { const y = Math.tan(c.getEffectiveFOV() * Math.PI / 360); v.set(y * c.aspect, y, c.near, c.far); };
+  const sized = (scene, side) => scene.traverse(o => {
+    const s = o.isLight && o.shadow;
+    if (!s) return;
+    const n = Math.max(256, Math.round(side * (o.userData.detail ?? 0.5)));   // light.userData.detail = share of the largest shadow map
+    if (s.mapSize.x === n) return;
+    s.mapSize.set(n, n);
+    s.map?.dispose();
+    s.map = null;
+  });
+
+  const picture = {
+    renderer, look, canvas,
+    get quality() { return level; },
+    get size() { return { w: W, h: H }; },
+    setQuality(id) { if (!QUALITY[id] || id === level) return; level = id; q = QUALITY[id]; if (size[0]) make(); picture.onQuality?.(id); },
+    onQuality: null,
+    resize(w, h, dpr = 1) { if (w === size[0] && h === size[1] && dpr === size[2]) return; size = [w, h, dpr]; make(); },
+    // held = camera for the things in the hand, null = nothing is held
+    render(scene, camera, held = null) {
+      if (!targets) return;
+      const { world, held: hand, joined, corners, glow } = targets;
+      renderer.info.reset();
+      sized(scene, q.shadow);
+      renderer.toneMappingExposure = look.exposure;
+      renderer.shadowMap.needsUpdate = true;
+      renderer.setRenderTarget(world);
+      renderer.setClearColor(0, 1);
+      renderer.clear();
+      renderer.render(scene, camera);
+      const back = scene.background;
+      renderer.setRenderTarget(hand);
+      renderer.setClearColor(0, 0);
+      renderer.clear();
+      if (held) {
+        scene.traverse(o => { if (o.isLight) o.layers.enable(HELD); });   // lights are seen by layers too
+        scene.background = null;
+        renderer.render(scene, held);
+        scene.background = back;
+      }
+      if (q.ao && look.ao) {
+        setLens(ao.uniforms.worldLens.value, camera);
+        setLens(ao.uniforms.heldLens.value, held ?? camera);
+        const w = corners[0].width, h = corners[0].height;
+        ao.uniforms.dot_.value.set(1 / w, 1 / h);
+        pass(ao, corners[0], { worldDepth: world.depthTexture, heldDepth: hand.depthTexture });
+        blur.uniforms.way.value.set(1 / w, 0); pass(blur, corners[1], { map: corners[0].texture });
+        blur.uniforms.way.value.set(0, 1 / h); pass(blur, corners[0], { map: corners[1].texture });
+      }
+      pass(join, joined, { world: world.texture, held: hand.texture, corners: q.ao && look.ao ? corners[0].texture : white, ao: look.ao });
+      let from = joined;
+      glow.forEach((to, i) => { down.uniforms.dot_.value.set(1 / from.width, 1 / from.height); pass(down, to, { map: from.texture, first: i ? 0 : 1 }); from = to; });
+      renderer.autoClear = false;   // each level is added to the larger one
+      for (let i = glow.length - 1; i > 0; i--) { up.uniforms.dot_.value.set(1 / glow[i].width, 1 / glow[i].height); pass(up, glow[i - 1], { map: glow[i].texture }); }
+      renderer.autoClear = true;
+      pass(final, null, { map: joined.texture, glow: glow[0].texture, bloom: look.bloom / glow.length * 2, vignette: look.vignette, grain: look.grain, time: frame++ % 64 / 64 });
+    },
+    // Prepares all materials ahead, so that nothing hitches when it is first seen
+    async compile(scene, camera) { await renderer.compileAsync(scene, camera); },
+    dispose() { free(); for (const m of [ao, blur, join, down, up, final]) m.dispose(); full.geometry.dispose(); white.dispose(); renderer.dispose(); }
+  };
+  return picture;
+}

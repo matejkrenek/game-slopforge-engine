@@ -26,7 +26,8 @@ Raise `version` in `package.json` on every change of the public interface and sa
 - `models/`, `sound/`, `world/`, `cutscenes/`, `story/`, `ui/`: one view each, plus what games use from it
 - `2d/`: everything for 2D games, see below
 - `weapon/`: weapons as machines, see below
-- `demo/`: demo content of the standalone engine, `bugs.js` is a small 2D game
+- `3d/`: realistic 3D in first person, see below
+- `demo/`: demo content of the standalone engine, `bugs.js` is a small 2D game, `room.js` a small first person scene
 
 Look of the models: `lib/pixel.js` converts the materials of every model by itself (banded shading, texels, outlines, low resolution). Details below about 0.03 units disappear.
 Look of the editors: a dark workspace like Premiere or Cinema 4D. Blue is time, darker blue is selection, red, green and blue are the X, Y and Z axes.
@@ -117,6 +118,27 @@ A table with `folder` holds generated sprites (asteroids, planets): it is a fold
 **With sound**: an effect may have `sound` (id) and `vol`, an animated sprite too, both are chosen in the Sprites view. In a stage use `stage.fx` instead of `particles`: `fx.play(id, x, y, ...)` plays both once, `fx.stream(id, x, y, dt, { level })` every step while it lasts and the sound loops along, `fx.animate(spriteId, x, y)` and `fx.start(spriteId, x, y)` play the sound of an animation (`2d/fx.js`). `fx.hold(key, soundId, { x, y, vol, rate, lp })` every step keeps one more sound going, several of them are tracks mixed by the game; `quiet: true` in `fx.stream` leaves its own sound out. A mark of a part may name its `effect`, `compose` and `wholeSprite` pass it on.
 
 The Sprites view edits both (it shows up as soon as the project has a sprite). An edited sprite becomes a drawing by hand and wins over the default.
+
+## Realistic 3D in first person
+Smallest example: `demo/room.js`. Nothing here touches the pixel art look of the other views, both can live in one project. Loop, controls, screens and sounds are the same as in `createStage2d`.
+
+```js
+const stage = createStage3d(element, {
+  live: ['hud'], away: 'pause', light: [0, 1.5, 0], person: { z: 1 },
+  async build(s) { s.scene.add(...); s.person.solid(wall); s.hold(model.root, { sight: [0, 0.06, 0.03] }); },
+  update(dt, s) { /* fixed step of 1/60 s */ }, frame(dt, s) { /* once per picture, parts that follow the hand */ }
+});
+stage.start();   // opens the screen `away`, a click on it locks the mouse and goes on to the live one
+```
+- **Units**: metres, seconds, radians. Forward is -Z, up is +Y, also for models and things in the hand
+- **Stage** (`3d/stage.js`) has `scene, person, camera, picture, input, loop, ui, sfx, music, data`. Outside the `live` screens the game stands and the mouse is free. `stage.enter()` from a click locks the mouse, Esc opens `away`. Where a page may not lock it, looking is dragging. `stage.play(id, { at: [x, y, z] })` is a sound at a place, `loop.speed` slow motion
+- **Player** (`3d/person.js`): walks, bumps into what was given to `person.solid`, breathes, sways, aims by the action `aim`. `person.onStep` = a foot on the ground, `person.sightLine()` = where the thing in the hand points
+- **In the hand**: `stage.hold(object, pose)`, the pose says where it is at the hip and where its rear sight is. It has a camera with an angle of its own, never cuts into a wall and pulls back in front of one; while aiming both angles meet, so what is seen over the sights is what will be hit. After adding a part to it call `hold` again. `stage.release(object)` gives it back to the world
+- **Picture** (`3d/picture.js`): physical materials, soft shadows, shaded corners, glow, film tones, values in `look`. A light with `castShadow` gets a shadow map by the quality, `light.userData.detail` = its share of the largest one (1 for the main light, 0.5 without it). A shadow map covers the whole cone of a lamp, so keep its angle under 1.25
+- **Light of the surroundings** (`3d/surroundings.js`) is taken from the scene itself at `light`, so metal reflects the real room. After a large change `stage.relight()`. Lamps need a bright shape too (`emissiveIntensity` about 18), otherwise there is nothing to reflect
+- **Quality** (`3d/quality.js`): `high`, `medium`, `low` or `auto`, which starts high and goes down until it is smooth. `stage.setQuality(id)` is remembered in the browser
+- **Models**: `loadModel(url)` reads `.gltf.json` (glTF with geometry in base64 and PNG beside it, works in a published page for everyone) and `.glb` (there only for the owner). Returns `{ root, part(name), parts, clips }`
+- **Surfaces and shapes in code**: `makeSurface({ metres, paint(p, x, y) })` computes colour, bumps, roughness and metal of a repeating surface, `rough` and `tiled` are its noises. `box(w, h, d, edge)` has rounded edges and `turned(profile)` is a part from a lathe, both with uv in metres. Sharp edges look artificial, round them a little
 
 ## Downloads
 Sprites and Sounds have a Download button under the list, single things and folders also have it in their menus. Always the current state with saved edits.
