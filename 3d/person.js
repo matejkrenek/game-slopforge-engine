@@ -7,13 +7,13 @@ const { sin, cos, abs, min, max, exp, PI } = Math, ORIGIN = [0, 0, 0];
 const mix = (a, b, k) => a + (b - a) * k, soft = k => k * k * (3 - 2 * k);
 const matrix = new THREE.Matrix4(), box = new THREE.Box3(), ray = new THREE.Ray(), hit = new THREE.Vector3(), way = new THREE.Vector3(), pivot = new THREE.Vector3(), kicked = new THREE.Quaternion(), angles = new THREE.Euler();
 
-// eye = height of the eyes, radius of the body, speed of walking and while aiming (m/s), fov of the view and of the thing in the hand (degrees, vertical),
-// zoom = how many times closer the view is while aiming, sense = radians per pixel of the mouse, stride = length of a step, sway = breathing and unsteady hands, 0 to turn off
-export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28, speed = 1.7, aimSpeed = 0.8, fov = 62, heldFov = 46, zoom = 1.35, sense = 0.0021, stride = 0.74, sway = 1 } = {}) {
+// eye = height of the eyes, radius of the body, speed of walking, in a hurry and while aiming (m/s), fov of the view and of the thing in the hand (degrees, vertical),
+// zoom = how many times closer the view is while aiming, sense = radians per pixel of the mouse, stride = length of a step, tilt = how far the head goes to the side and down (m) and how much it rolls while leaning, sway = breathing and unsteady hands, 0 to turn off
+export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28, speed = 1.7, runSpeed = 3, aimSpeed = 0.8, fov = 62, heldFov = 46, zoom = 1.35, sense = 0.0021, stride = 0.74, tilt = [0.34, 0.06, 0.24], sway = 1 } = {}) {
   const walls = [], lagX = spring(190, 19), lagY = spring(190, 19), camera = new THREE.PerspectiveCamera(fov, 1, 0.04, 200), heldCamera = new THREE.PerspectiveCamera(heldFov, 1, 0.01, 6);
   heldCamera.layers.set(1);
   const hand = new THREE.Group();   // moves with the eyes, the thing in the hand is in it
-  let item = null, pose = null, vx = 0, vz = 0, aim = 0, aimSeen = 0, tuck = 0, phase = 0, moving = 0, time = 0, foot = 0;
+  let item = null, pose = null, vx = 0, vz = 0, aim = 0, aimSeen = 0, tuck = 0, phase = 0, moving = 0, haste = 0, lean = 0, leanSpeed = 0, room = 1, time = 0, foot = 0;
   camera.rotation.order = 'YXZ';
 
   const person = {
@@ -24,6 +24,8 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
     onStep: null,                       // (foot 0 or 1, speed) a foot touches the ground
     get aim() { return aimSeen; },      // 0 at the hip, 1 looking over the sights
     get speed() { return Math.hypot(vx, vz); },
+    leaning: 0,                         // where the player wants to lean: -1 left, 0 straight, 1 right. Hurrying straightens the body
+    get lean() { return lean; },        // how far it is now, a wall at the side stops it
     get tuck() { return tuck; },        // 1 = a wall is right in front, the hand is pulled back
     // Turns the head by pixels of the mouse. While aiming it is slower by as much as the view is closer
     look(dx, dy) {
@@ -60,9 +62,9 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
       return point.applyMatrix4(camera.matrixWorld);
     },
     get larger() { return Math.tan(camera.fov * PI / 360) / Math.tan(heldCamera.fov * PI / 360); },
-    // move = { x, y } from the controls, y down is back
-    update(dt, move = { x: 0, y: 0 }, aiming = false) {
-      for (let left = min(dt, 0.25); left > 1e-6; left -= 1 / 120) step(min(left, 1 / 120), move, aiming);
+    // move = { x, y } from the controls, y down is back. run = in a hurry, aiming is stronger
+    update(dt, move = { x: 0, y: 0 }, aiming = false, run = false) {
+      for (let left = min(dt, 0.25); left > 1e-6; left -= 1 / 120) step(min(left, 1 / 120), move, aiming, run && !aiming && !!(move.x || move.y));
       place();
     },
     resize(aspect) { camera.aspect = heldCamera.aspect = aspect; place(); },
@@ -70,13 +72,13 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
   };
   const turning = () => person.sense * mix(1, 1 / person.zoom, aimSeen);
 
-  function step(dt, move, aiming) {
+  function step(dt, move, aiming, run) {
     time += dt;
     // Walking: quick to start, quicker to stop
-    const s = sin(person.yaw), c = cos(person.yaw), top = mix(speed, aimSpeed, aimSeen), tx = (move.x * c + move.y * s) * top, tz = (-move.x * s + move.y * c) * top;
+    const s = sin(person.yaw), c = cos(person.yaw), top = mix(run ? runSpeed : speed, aimSpeed, aimSeen), tx = (move.x * c + move.y * s) * top, tz = (-move.x * s + move.y * c) * top;
     const k = 1 - exp(-dt * (move.x || move.y ? 9 : 13));
     vx += (tx - vx) * k; vz += (tz - vz) * k;
-    const p = person.position, ox = p.x, oz = p.z;
+    const p = person.position, ox = p.x, oz = p.z, meant = person.speed;
     p.x += vx * dt; p.z += vz * dt;
     for (let round = 0; round < 2; round++) for (const b of walls) {
       if (b.min.y > p.y + person.eye + 0.1 || b.max.y < p.y + 0.12) continue;
@@ -88,10 +90,16 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
     }
     vx = (p.x - ox) / dt; vz = (p.z - oz) / dt;
     const v = person.speed;
-    if (v > top * 1.5) { vx *= top / v; vz *= top / v; }   // pushed out of a wall, not walking
+    if (v > meant * 1.01) { vx *= meant / v; vz *= meant / v; }   // pushed out of a wall, not walking
     moving += (min(1, v / speed) - moving) * (1 - exp(-dt * 8));
-    phase += min(v, speed) * dt / stride * PI;
+    haste += (max(0, min(1, (v - speed) / (runSpeed - speed))) - haste) * (1 - exp(-dt * 8));
+    phase += min(v, meant) * dt / (stride * Math.sqrt(max(1, v / speed))) * PI;   // quicker steps are longer too
     if (Math.floor(phase / PI) !== foot) { foot = Math.floor(phase / PI); if (v > 0.25) person.onStep?.(foot & 1, v); }
+    // Leaning to the side, as far as there is room for the head
+    if (run) person.leaning = 0;
+    room += (sideRoom(person.leaning || lean) - room) * (1 - exp(-dt * 40));
+    leanSpeed += ((person.leaning * room - lean) * 256 - leanSpeed * 32) * dt;
+    lean += leanSpeed * dt;
     // Aiming, and a wall in front that pushes the hand back
     const near = reach();
     tuck += (near - tuck) * (1 - exp(-dt * 10));
@@ -99,22 +107,37 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
     aimSeen = soft(aim);
     lagX.step(dt); lagY.step(dt);
   }
+  // The middle of the head without steps and breath, `far` = how much it leans
+  function headAt(to, far = lean) {
+    const p = person.position, side = far * tilt[0];
+    return to.set(p.x + side * cos(person.yaw), p.y + person.eye - far * far * tilt[1], p.z - side * sin(person.yaw));
+  }
+  // How much of the whole lean to a side fits between the walls, 0 to 1
+  function sideRoom(side) {
+    if (!side) return 1;
+    const s = Math.sign(side);
+    headAt(ray.origin, 0);
+    ray.direction.set(s * cos(person.yaw), 0, -s * sin(person.yaw));
+    let d = Infinity;
+    for (const b of walls) if (ray.intersectBox(box.copy(b).expandByScalar(0.13), hit)) d = min(d, hit.distanceTo(ray.origin));
+    return max(0, min(1, d / tilt[0]));
+  }
   // 0 = room enough, 1 = something is right in front of the eyes
   function reach() {
     if (!item) return 0;
     const need = pose.relief + pose.length + 0.06;
-    ray.origin.set(person.position.x, person.position.y + person.eye, person.position.z);
+    headAt(ray.origin);
     ray.direction.copy(way.set(-sin(person.yaw) * cos(person.pitch), sin(person.pitch), -cos(person.yaw) * cos(person.pitch)));
     let d = Infinity;
     for (const b of walls) if (ray.intersectBox(box.copy(b), hit)) d = min(d, hit.distanceTo(ray.origin));
     return max(0, min(1, (need - d) / 0.3));
   }
   function place() {
-    const p = person.position, free = 1 - aimSeen, w = person.sway, walk = moving * mix(1, 0.3, aimSeen), up = abs(sin(phase)), side = cos(phase);
+    const free = 1 - aimSeen, w = person.sway, walk = moving * (1 + haste * 0.7) * mix(1, 0.3, aimSeen), up = abs(sin(phase)), side = cos(phase);
     const breath = sin(time * 1.5) * w, slow = (sin(time * 0.83 + 1) + sin(time * 1.37) * 0.6 + sin(time * 2.9) * 0.18) * w, other = (sin(time * 0.71) + sin(time * 1.13 + 2) * 0.7 + sin(time * 3.3) * 0.15) * w;
-    camera.position.set(p.x + side * 0.009 * walk * cos(person.yaw), p.y + person.eye - (1 - up) * 0.022 * walk + breath * 0.0015, p.z - side * 0.009 * walk * sin(person.yaw));
+    headAt(camera.position).add(way.set(side * 0.009 * walk * cos(person.yaw), breath * 0.0015 - (1 - up) * 0.022 * walk, -side * 0.009 * walk * sin(person.yaw)));
     const kick = person.kick, head = kick?.head ?? ORIGIN;
-    camera.rotation.set(person.pitch + breath * 0.0008 + head[0], person.yaw + head[1], side * 0.0022 * walk + head[2]);
+    camera.rotation.set(person.pitch + breath * 0.0008 + head[0], person.yaw + head[1], side * 0.0022 * walk - lean * tilt[2] + head[2]);
     const seen = f => Math.atan(Math.tan(f * PI / 360) / mix(1, person.zoom, aimSeen)) * 360 / PI;
     camera.fov = seen(person.fov);
     // With the same angle for both while aiming, a thing seen over the sights lies exactly where they point
@@ -131,7 +154,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
     // Angles: resting at the hip, late behind the eyes, unsteady, up when there is no room
     const rx = turn[0] * free + ly * 0.9 * loose + breath * 0.004 * free + slow * 0.0011 + (up - 0.5) * 0.008 * walk + t * 0.95;
     const ry = turn[1] * free + lx * 0.9 * loose + other * mix(0.0011, 0.003, free) + side * 0.006 * walk + t * 0.12;
-    const rz = turn[2] * free - lx * 0.8 * free + side * 0.008 * walk;
+    const rz = turn[2] * free - lx * 0.8 * free + side * 0.008 * walk + leanSpeed * 0.012;   // the thing comes to the side a little later than the eyes
     item.rotation.set(rx, ry, rz, 'YXZ');
     // Aiming turns the thing around its rear sight, so the eye stays behind it
     way.set(...sight).applyMatrix4(matrix.makeRotationFromEuler(item.rotation));
