@@ -1,11 +1,11 @@
-// The smallest first person scene on the engine: a room, a table and a piece of steel in the hand. Walks with WASD, looks with the mouse, the right button aims
+// The smallest first person scene on the engine: a room, a table and a piece of steel in the hand. Walks with WASD, hurries with Shift, leans with Q and E, looks with the mouse, the right button aims
 import * as THREE from 'three';
 import { box, createElement as E, createStage3d, makeSurface, rough, tiled, turned, VERSION } from '../engine.js';
 
 const text = (id, name, y, h, font, text) => ({ id, ...E('text', { name, a: 'cc', x: 0, y, w: 420, h, text, font, align: 0.5, edge: 'outline' }) });
 export const screens3d = () => [
   { id: 'room', name: '3D demo', under: '', pan: 0, music: '', v: VERSION, els: [{ id: 'room-0', ...E('text', { name: 'Speed', a: 'rt', x: -8, y: 6, w: 160, h: 14, text: '{fps} fps', font: 'small', align: 1, edge: 'outline' }) }] },
-  { id: 'room-away', name: '3D demo, paused', under: '', pan: 0, music: '', v: VERSION, els: [text('room-1', 'Start', -20, 24, 'big', 'Click to walk'), text('room-2', 'Controls', 4, 16, 'small', 'WASD to walk, right button to aim, Esc to stop')] }
+  { id: 'room-away', name: '3D demo, paused', under: '', pan: 0, music: '', v: VERSION, els: [text('room-1', 'Start', -20, 24, 'big', 'Click to walk'), text('room-2', 'Controls', 4, 14, 'small', 'WASD to walk, Shift to hurry'), text('room-3', 'Controls 2', 22, 14, 'small', 'Q and E to lean, right button to aim')] }
 ];
 
 function build(stage) {
