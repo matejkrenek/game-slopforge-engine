@@ -1,4 +1,4 @@
-// The Weapons view: turn a weapon around, spread it apart, cut it open, look at every part and play how it works
+// The Objects view: turn a weapon or another object around, spread it apart, cut it open, look at every part and play how it works. What it shows is in weapons.js
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { row } from '../lib/library.js';
@@ -54,7 +54,7 @@ export function createWeaponsView(root, setSub) {
   const plane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0);   // keeps what is left of it
   const inside = new THREE.MeshBasicMaterial({ color: '#8c4a43', side: THREE.BackSide, clippingPlanes: [plane] });   // the inner side of a cut wall seen through the cut looks like the cut itself
   let weapon = null, nodes = {}, rests = new Map(), away = new Map(), skins = [], rounds = [], panel = null, pose = null;
-  let spread = 0, cut = null, names = false, writing = true, picked = null, alone = false, shown = false, dirty = true, frame = 0, turn = 0, fly = null;
+  let spread = 0, filled = 0, cut = null, names = false, writing = true, picked = null, alone = false, shown = false, dirty = true, frame = 0, turn = 0, fly = null;
   const draw = () => { dirty = true; };
   controls.addEventListener('change', draw);
   controls.addEventListener('start', () => { fly = null; });
@@ -65,21 +65,23 @@ export function createWeaponsView(root, setSub) {
     if (next === weapon) return;
     message.hidden = false;
     message.textContent = 'Loading…';
-    const files = await Promise.all([loadModel(next.model), next.round && loadModel(next.round)]);
+    const files = await Promise.all([next.model ? loadModel(next.model) : built(next), next.round && loadModel(next.round)]);
     if (mine !== turn) return;
     clear();
     weapon = next;
-    const [model, round] = files;
+    const [file, round] = files, model = next.only ? alonePart(file, next.only) : file;
+    for (const n of next.without ?? []) { model.parts.get(n)?.removeFromParent(); model.parts.delete(n); }
     scene.add(model.root);
     nodes = Object.fromEntries(model.parts);
+    if (!next.parts) spread = 0;
     if (round) {
       const put = (name, parent) => { const g = parent ?? new THREE.Group(), copy = round.root.clone(true); if (!parent) { g.name = name; model.root.add(g); nodes[name] = g; } g.add(copy); rounds.push(g); g.visible = false; };
       for (const name of model.parts.keys()) if (/^mag_round_/.test(name)) put(name, nodes[name]);
       put('round_chamber'); put('round_feed');
     }
-    const info = new Map(weapon.parts.map(p => [p.id, p]));
+    const info = new Map(partsOf().map(p => [p.id, p]));
     for (const o of Object.values(nodes)) rests.set(o, { position: o.position.clone(), quaternion: o.quaternion.clone(), scale: o.scale.clone() });
-    for (const p of weapon.parts) if (p.away && nodes[p.id]) away.set(nodes[p.id], new THREE.Vector3(...p.away));
+    for (const p of partsOf()) if (p.away && nodes[p.id]) away.set(nodes[p.id], new THREE.Vector3(...p.away));
     const meshes = [];
     model.root.traverse(o => { if (o.isMesh) meshes.push(o); });
     for (const o of meshes) {
@@ -96,9 +98,33 @@ export function createWeaponsView(root, setSub) {
     message.hidden = true;
     if (weapon.mechanics) { foot.hidden = false; panel = createWeaponPanel(foot, { spec: weapon.mechanics, show(p) { pose = p; place(); } }); }
     else foot.hidden = true;
+    filled = weapon.fill?.start ?? 0;
+    if (weapon.fill) pose = weapon.fill.pose(filled);
     place();
-    look('Left', true);
+    fit();
+    look(weapon.side ?? 'Left', true);
     drawList(); drawSide(); setSub(weapon.id);
+  }
+  const partsOf = () => weapon.parts ?? [];
+  const named = root => { const parts = new Map(); root.traverse(o => { if (o.name) parts.set(o.name, o); }); return { root, parts }; };
+  const built = async next => { const g = new THREE.Group(); g.add(await next.build()); return named(g); };
+  function alonePart(file, name) {
+    const root = new THREE.Group(), o = file.part(name);
+    o.position.set(0, 0, 0); o.quaternion.identity();
+    root.add(o);
+    return named(root);
+  }
+  // Camera, shadow and shaded corners by the size of the object
+  function fit() {
+    const l = bounds().getSize(size).length();
+    Object.assign(controls, { minDistance: l * 0.25, maxDistance: l * 8 });
+    Object.assign(camera, { near: l * 0.04, far: l * 16 });
+    camera.updateProjectionMatrix();
+    sun.position.set(0.45, 0.82, 0.32).multiplyScalar(l * 4);
+    Object.assign(sun.shadow.camera, { left: -l * 1.2, right: l * 1.2, top: l * 1.2, bottom: -l * 1.2, near: l * 0.5, far: l * 9 });
+    sun.shadow.camera.updateProjectionMatrix();
+    sun.shadow.normalBias = l * 0.0025;
+    picture.look.aoReach = [l * 0.05, l * 0.05];
   }
   function clear() {
     panel?.dispose(); panel = null; pose = null; picked = null; alone = false;
@@ -156,7 +182,7 @@ export function createWeaponsView(root, setSub) {
     b.getCenter(middle); b.getSize(size);
     const to = name ? new THREE.Vector3(...SIDES[name]).normalize() : camera.position.clone().sub(controls.target).normalize();
     const tall = Math.tan(camera.fov * Math.PI / 360), across = name === 'Front' || name === 'Back' ? Math.max(size.x, size.z * 0.35) : Math.max(size.z, size.x);
-    const far = Math.max(size.y / tall, across / tall / camera.aspect, 0.08) * 0.56 + (name === 'Left' || name === 'Right' ? size.x / 2 : size.length() * 0.12);
+    const far = Math.max(size.y / tall, across / tall / camera.aspect, 0.005) * 0.56 + (name === 'Left' || name === 'Right' ? size.x / 2 : size.length() * 0.12);
     fly = { target: middle.clone(), position: middle.clone().addScaledVector(to, far) };
     if (now) { controls.target.copy(fly.target); camera.position.copy(fly.position); fly = null; }
     draw();
@@ -183,13 +209,12 @@ export function createWeaponsView(root, setSub) {
   function drawList() {
     if (!weapon) return;
     const box = el('div', { className: 'w-list' });
-    for (const [id, name] of Object.entries(weapon.groups)) {
-      box.append(el('h2', { textContent: name }), ...weapon.parts.filter(p => p.group === id && !p.layer).map(p => row(p.name, p.id === picked, () => pick(p.id === picked ? null : p.id))));
+    if (WEAPONS.length > 1) box.append(...WEAPONS.map(w => row(w.name, w === weapon, () => open(w.id))), el('hr'));
+    for (const [id, name] of Object.entries(weapon.groups ?? {})) {
+      box.append(el('h2', { textContent: name }), ...partsOf().filter(p => p.group === id && !p.layer).map(p => row(p.name, p.id === picked, () => pick(p.id === picked ? null : p.id))));
     }
     const top = list.querySelector('.w-list')?.scrollTop ?? 0;
-    const choice = WEAPONS.length > 1 ? el('select', { ariaLabel: 'Weapon' }, ...WEAPONS.map(w => new Option(w.name, w.id, false, w === weapon))) : el('span', { textContent: weapon.name });
-    choice.addEventListener('change', () => open(choice.value));
-    list.replaceChildren(el('h1', {}, choice), box);
+    list.replaceChildren(el('h1', { textContent: 'Objects' }), box);
     box.scrollTop = top;
   }
   function range(label, min, max, step, value, fn) {
@@ -210,16 +235,17 @@ export function createWeaponsView(root, setSub) {
   }
   function drawSide() {
     if (!weapon) return;
-    const p = weapon.parts.find(x => x.id === picked), wide = weapon.width ?? 0.016;
+    const all = partsOf(), p = all.find(x => x.id === picked), wide = weapon.width ?? 0.016, writes = all.some(x => x.layer);
     const cutRange = range('Place of the cut', -wide, wide, 0.0002, cut ?? 0, v => { cut = v; place(); });
     cutRange.hidden = cut === null;
     side.replaceChildren(
-      range('Spread apart', 0, 1, 0.005, spread, v => { spread = v; place(); }),
+      ...weapon.fill ? [range(weapon.fill.name, 0, weapon.fill.max, 1, filled, v => { filled = v; pose = weapon.fill.pose(v); place(); })] : [],
+      ...all.length ? [range('Spread apart', 0, 1, 0.005, spread, v => { spread = v; place(); }),
       check('Cut open', cut !== null, on => { cut = on ? 0 : null; place(); drawSide(); if (on) look('Right'); }), cutRange,
       check('Names of parts', names, on => { names = on; draw(); }),
-      check('Writing on the metal', writing, on => { writing = on; place(); }),
+      ...writes ? [check('Writing on the metal', writing, on => { writing = on; place(); })] : []] : [],
       ...p ? [el('h2', { textContent: p.name }), el('p', { textContent: p.note ?? '' }), el('div', { className: 'w-buttons' }, button('Only this part', alone, () => { alone = !alone; place(); drawSide(); look(null, false, alone ? picked : null); }), button('Come closer', null, () => look(null, false, picked)))]
-        : [el('p', { className: 'w-hint', textContent: 'Click a part to see what it does.' })]);
+        : !all.length ? [] : [el('p', { className: 'w-hint', textContent: 'Click a part to see what it does.' })]);
   }
   tools.append(...Object.keys(SIDES).map(n => button(n, null, () => look(n))));
 
@@ -227,7 +253,7 @@ export function createWeaponsView(root, setSub) {
   const tags = new Map(), at = new THREE.Vector3();
   function drawNames() {
     const show = [], w = stage.clientWidth, h = stage.clientHeight, taken = [];
-    if (weapon && (names || picked)) for (const p of weapon.parts) if (!p.layer && nodes[p.id] && (names && !alone || p.id === picked)) show.push(p);
+    if (weapon && (names || picked)) for (const p of partsOf()) if (!p.layer && nodes[p.id] && (names && !alone || p.id === picked)) show.push(p);
     show.sort((a, b) => (b.id === picked) - (a.id === picked));
     const used = new Set();
     for (const p of show) {
@@ -268,7 +294,7 @@ export function createWeaponsView(root, setSub) {
       orbit.theta += way * 0.16; orbit.phi += (goal.phi - orbit.phi) * 0.16; orbit.radius += (goal.radius - orbit.radius) * 0.16;
       controls.target.lerp(fly.target, 0.16);
       camera.position.setFromSpherical(orbit).add(controls.target);
-      if (camera.position.distanceTo(fly.position) < 0.0004) fly = null;
+      if (camera.position.distanceTo(fly.position) < fly.position.distanceTo(fly.target) * 0.002) fly = null;
       dirty = true;
     }
     controls.update();
