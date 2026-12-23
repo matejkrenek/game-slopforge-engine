@@ -1,0 +1,153 @@
+// A weapon in the hand that really shoots. The state of the weapon says when, everything else listens to its events: parts, recoil, fire and smoke, bullets, cases.
+//   const gun = await createFirearm(stage, { model, round, mechanics, shooting });
+//   gun.target(paper, 'paper', { through: 0.98, onHit }); gun.solid(table, 'wood');
+//   gun.trigger(input.down('fire')); gun.update(dt);          in frame() of the stage, dt already slowed by loop.speed
+// shooting: {
+//   pose: how it is held, see hold() in person.js     recoil: see recoil.js
+//   muzzle, port: names of empty nodes at the end of the barrel and at the opening for cases
+//   zero: distance in m where the sights are right, spread: radians of chance, drag: of the air, see ballistics.js
+//   finger: { slack, press } speeds of the trigger finger in mm/s before the wall and through it
+//   fire: how strong the flash and smoke are, about 1
+//   case: { radius, length, mass, away: [right, up, back] m/s, spin: [x, y, z] rad/s, vary: share of chance }
+// }
+// Sends case-hit, case-rest and bullet-hit to weapon.bus, so sound hears everything in one place
+import * as THREE from 'three';
+import { applyPose, createPistol, poseOf } from '../weapon/index.js';
+import { HELD } from './picture.js';
+import { loadModel } from './models.js';
+import { aimed, createBallistics } from './ballistics.js';
+import { createBodies } from './bodies.js';
+import { createGunfire } from './gunfire.js';
+import { createMarks } from './marks.js';
+import { createRecoil } from './recoil.js';
+
+const ROUND = /^(case|primer|bullet|case_fired)$/, MM = 0.001, HELD_TIME = 0.06, BLEND = 0.35;
+const rnd = k => 1 + (Math.random() * 2 - 1) * k;
+
+export async function createFirearm(stage, { model, round, mechanics, shooting }, { most = 200, fire = {} } = {}) {
+  const { scene, person } = stage, C = shooting.case, weapon = createPistol(mechanics);
+  const [gun, one] = await Promise.all([loadModel(model), loadModel(round)]), nodes = Object.fromEntries(gun.parts), rounds = [];
+  const put = (name, into) => { const g = into ?? new THREE.Group(); if (!into) { g.name = name; gun.root.add(g); nodes[name] = g; } const copy = one.root.clone(true); copy.traverse(o => { o.castShadow = false; }); g.add(copy); rounds.push([name, copy]); };
+  for (const name of gun.parts.keys()) if (/^mag_round_/.test(name)) put(name, nodes[name]);
+  put('round_chamber'); put('round_feed');
+  stage.hold(gun.root, shooting.pose);
+
+  const recoil = createRecoil(shooting.recoil), gunfire = createGunfire(scene, fire), marks = new Map(), queue = [];
+  person.kick = recoil;
+  scene.add(createMarks().mesh);   // empty, only so that its shader is ready before the first hit
+  const bullets = createBallistics({ drag: shooting.drag, parent: scene, onHit: struck });
+  bullets.look = pick(['bullet']);
+  const bodies = createBodies({
+    most,
+    onHit(b, { surface, speed, late }) { send('case-hit', b.position, late, { surface, speed: speed * 1000, force: Math.min(1, speed / 4), n: b.hits }); },
+    onRest(b) { send('case-rest', b.position, 0, { surface: b.surface }); }
+  });
+  // Cases and whole rounds on the ground, each kind drawn at once. The second set is for the moment when they still fly past the weapon
+  const piles = Object.fromEntries([['case', ['case_fired']], ['live', ['case', 'primer', 'bullet']]].map(([kind, names]) => [kind, [0, HELD].map(layer => names.map(n => {
+    const src = one.part(n), found = src.isMesh ? src : src.getObjectByProperty('isMesh', true), m = new THREE.InstancedMesh(found.geometry, found.material, most);
+    m.count = 0; m.frustumCulled = false; m.castShadow = m.receiveShadow = true; m.raycast = () => {};
+    m.layers.set(layer);
+    scene.add(m);
+    return m;
+  }))]));
+  function pick(names) { const g = new THREE.Group(); for (const n of names) g.add(one.part(n).clone(true)); g.traverse(o => { o.visible = true; }); return g; }
+
+  let pulling = false, end = 0, sight = null, hot = null;
+  const v = new THREE.Vector3(), w = new THREE.Vector3(), m4 = new THREE.Matrix4(), size = new THREE.Vector3(), q = new THREE.Quaternion();
+  const at = name => nodes[name].getWorldPosition(new THREE.Vector3()), turned = list => new THREE.Vector3(...list).applyQuaternion(q);
+  weapon.on(e => { if (HANDLED[e.name]) queue.push(e); });
+
+  // An event of the surroundings, heard from its place. late = how long before the end of this frame it happened
+  function send(name, point, late, data) {
+    v.copy(point).applyMatrix4(person.camera.matrixWorldInverse);
+    const distance = v.length();
+    weapon.bus.emit(name, { t: end - late, at: point.toArray(), distance, pan: distance ? 0.8 * v.x / distance : 0, ...data });
+  }
+  function struck(hit) {
+    gunfire.hit(hit);
+    const { object, surface, point, normal } = hit;
+    if (!marks.has(object)) {
+      const m = createMarks(surface, { radius: C.radius * 0.92 });
+      // On the thing itself, so that the mark moves with it
+      object.add(m.mesh);
+      marks.set(object, m);
+    }
+    marks.get(object).add(object.worldToLocal(point.clone()), normal.clone().transformDirection(object.matrixWorld.clone().invert()), { distance: hit.distance });
+    send('bullet-hit', point, hit.late, { surface, speed: hit.speed * 1000, force: Math.min(1, hit.speed / 332) });
+  }
+
+  const HANDLED = {
+    fire(e, late) { sight = person.sightLine(); recoil.kick('fire', 1, late); },
+    'bullet-exit'(e, late) {
+      const muzzle = person.seen(at(shooting.muzzle)), speed = e.speed * MM;
+      sight ??= person.sightLine();
+      bullets.fire(muzzle, aimed(muzzle, sight, { speed, zero: shooting.zero, drag: shooting.drag }), speed, { spread: shooting.spread, late });
+      gunfire.shot(muzzle, sight.way, shooting.fire ?? 1);
+      hot = 1;
+    },
+    eject(e, late) {
+      const position = new THREE.Vector3(0, 0, mechanics.slide.eject * MM - C.length / 2).applyMatrix4(gun.root.matrixWorld), k = 0.45 + 0.55 * Math.min(1, e.force * 1.1);
+      const velocity = turned(C.away.map(x => x * k * rnd(C.vary))), spin = turned(C.spin.map(x => x * k * rnd(C.vary * 1.6)));
+      bodies.add({ position, quaternion: q, velocity, spin, radius: C.radius, length: C.length, mass: e.live ? C.mass * 3 : C.mass, bounce: e.live ? 0.6 : 1, kind: e.live ? 'live' : 'case', late });
+      if (hot) { gunfire.chamber(at(shooting.port), turned([0.8, 0.6, 0.1]).normalize(), shooting.fire ?? 1); hot = null; }
+    }
+  };
+  for (const name of Object.keys(shooting.recoil.kicks)) HANDLED[name] ??= (e, late) => recoil.kick(name, e.force, late);
+
+  function pose() {
+    const p = poseOf(mechanics, weapon.state);
+    applyPose(nodes, p);
+    for (const [name, copy] of rounds) if (p[name]?.visible) copy.traverse(o => { if (ROUND.test(o.name)) o.visible = (o.name === 'case_fired') === (p[name].kind === 'case'); });
+  }
+  function pile() {
+    const n = { case: [0, 0], live: [0, 0] }, larger = person.larger;
+    for (const b of bodies.list) {
+      // It leaves the picture of the hand for the picture of the world, which has another angle, without a jump
+      const held = b.age < HELD_TIME ? 1 : 0, k = held ? 0 : Math.max(0, 1 - (b.age - HELD_TIME) / BLEND), soft = k * k * (3 - 2 * k);
+      v.copy(b.position);
+      if (soft) v.lerp(person.seen(w.copy(b.position)), soft);
+      m4.compose(v, b.quaternion, size.setScalar(larger ** soft));
+      m4.multiply(SHIFT);
+      const i = n[b.kind][held]++;
+      for (const m of piles[b.kind][held]) m.setMatrixAt(i, m4);
+    }
+    for (const kind in piles) piles[kind].forEach((set, i) => { for (const m of set) { m.count = n[kind][i]; m.instanceMatrix.needsUpdate = true; } });
+  }
+  const SHIFT = new THREE.Matrix4().makeTranslation(0, 0, C.length / 2);
+
+  const firearm = {
+    weapon, nodes, root: gun.root, recoil, gunfire, bullets, bodies, marks,
+    // What bullets hit: object = a mesh, surface = name from marks.js and gunfire.js, through = share of the speed left behind it, onHit(hit)
+    target: bullets.target,
+    // What cases fall on, see bodies.js
+    solid: bodies.solid,
+    marksOn: object => marks.get(object)?.list ?? [],
+    // Finger on the trigger or off it. The shot comes when the weapon says so
+    trigger(on) {
+      const T = mechanics.trigger, F = shooting.finger;
+      if (on) weapon.pull(T.travel, weapon.state.trigger.x < T.wall ? F.slack : F.press);
+      else if (pulling) weapon.free();
+      pulling = on;
+    },
+    // Before the first picture and after a jump to another state
+    place() { pose(); person.place(); },
+    // dt = time of the world in s. Call it after the player moved
+    update(dt) {
+      end = weapon.state.t + dt;
+      gunfire.update(dt); recoil.update(dt); bullets.update(dt); bodies.update(dt);
+      // In steps, so that the finger slows down at the wall whatever the frame rate
+      for (let left = dt; left > 1e-9; left -= 0.002) { if (pulling) firearm.trigger(true); weapon.update(Math.min(left, 0.002)); }
+      pose();
+      gun.root.updateWorldMatrix(true, true);
+      gun.root.getWorldQuaternion(q);
+      for (const e of queue.splice(0)) HANDLED[e.name](e, Math.max(0, end - e.t));
+      person.place();
+      gun.root.updateWorldMatrix(true, true);
+      gunfire.smoke(dt, person.seen(at(shooting.muzzle)), weapon.state.stop.held ? at(shooting.port) : null);
+      gunfire.draw();
+      pile();
+    }
+  };
+  pose();
+  return firearm;
+}

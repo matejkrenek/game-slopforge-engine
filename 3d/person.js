@@ -1,16 +1,11 @@
 // The player seen from the inside: walking, looking around, breathing, and the thing in the hand with its weight.
 // Metres, seconds, radians. yaw 0 looks to -Z and grows to the left, pitch grows up. Runs once per frame with real time, so looking is as quick as the screen.
 import * as THREE from 'three';
+import { spring } from './spring.js';
 
 const { sin, cos, abs, min, max, exp, PI } = Math, ORIGIN = [0, 0, 0];
 const mix = (a, b, k) => a + (b - a) * k, soft = k => k * k * (3 - 2 * k);
-const matrix = new THREE.Matrix4(), box = new THREE.Box3(), ray = new THREE.Ray(), hit = new THREE.Vector3(), way = new THREE.Vector3();
-
-// Damped spring around 0, exact for any step length
-function spring(hard, damp) {
-  const s = { x: 0, v: 0, step(dt) { const w = Math.sqrt(hard - damp * damp / 4), e = exp(-damp / 2 * dt), a = s.x, b = (s.v + damp / 2 * a) / w, c = cos(w * dt), q = sin(w * dt); s.x = e * (a * c + b * q); s.v = e * ((b * w - damp / 2 * a) * c - (a * w + damp / 2 * b) * q); } };
-  return s;
-}
+const matrix = new THREE.Matrix4(), box = new THREE.Box3(), ray = new THREE.Ray(), hit = new THREE.Vector3(), way = new THREE.Vector3(), pivot = new THREE.Vector3(), kicked = new THREE.Quaternion(), angles = new THREE.Euler();
 
 // eye = height of the eyes, radius of the body, speed of walking and while aiming (m/s), fov of the view and of the thing in the hand (degrees, vertical),
 // zoom = how many times closer the view is while aiming, sense = radians per pixel of the mouse, stride = length of a step, sway = breathing and unsteady hands, 0 to turn off
@@ -25,6 +20,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
     camera, heldCamera, hand, walls,
     position: new THREE.Vector3(x, 0, z),   // of the feet
     yaw, pitch: 0, eye, sense, sway, zoom, fov, heldFov,
+    kick: null,                         // what a shot does: { turn: [up, left, roll] of the thing around the wrist, push: [right, up, back], head: [up, left, roll] }, see recoil.js. After changing it call place()
     onStep: null,                       // (foot 0 or 1, speed) a foot touches the ground
     get aim() { return aimSeen; },      // 0 at the hip, 1 looking over the sights
     get speed() { return Math.hypot(vx, vz); },
@@ -43,11 +39,11 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
       return b;
     },
     // Puts a thing to the hand, null = empty. The thing points to -Z, up is +Y.
-    // hip = where it is from the eyes, turn = its angles there, sight = the point of its rear sight, relief = distance of the sight from the eye while aiming, length = how far it reaches in front of its origin
-    hold(object, { hip = [0.13, -0.15, -0.38], turn = [0.02, 0.06, 0], sight = ORIGIN, relief = 0.42, length = 0.2 } = {}) {
+    // hip = where it is from the eyes, turn = its angles there, sight = the point of its rear sight, relief = distance of the sight from the eye while aiming, length = how far it reaches in front of its origin, wrist = the point around which a kick turns it
+    hold(object, { hip = [0.13, -0.15, -0.38], turn = [0.02, 0.06, 0], sight = ORIGIN, relief = 0.42, length = 0.2, wrist = ORIGIN } = {}) {
       if (item) hand.remove(item);
       item = object;
-      pose = { hip, turn, sight, relief, length };
+      pose = { hip, turn, sight, relief, length, wrist };
       if (item) hand.add(item);
     },
     // Where the thing in the hand points: { from, way } in the world. While aiming it is exactly what is seen over the sights
@@ -56,6 +52,14 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
       o.updateWorldMatrix(true, false);
       return { from: new THREE.Vector3(...(pose?.sight ?? ORIGIN)).applyMatrix4(o.matrixWorld), way: new THREE.Vector3(0, 0, -1).transformDirection(o.matrixWorld) };
     },
+    // Things in the hand are drawn by a camera with another angle. Where in the world a point of theirs appears to be, and how many times larger it looks there
+    seen(point) {
+      const k = person.larger;
+      point.applyMatrix4(camera.matrixWorldInverse);
+      point.x *= k; point.y *= k;
+      return point.applyMatrix4(camera.matrixWorld);
+    },
+    get larger() { return Math.tan(camera.fov * PI / 360) / Math.tan(heldCamera.fov * PI / 360); },
     // move = { x, y } from the controls, y down is back
     update(dt, move = { x: 0, y: 0 }, aiming = false) {
       for (let left = min(dt, 0.25); left > 1e-6; left -= 1 / 120) step(min(left, 1 / 120), move, aiming);
@@ -109,7 +113,8 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
     const p = person.position, free = 1 - aimSeen, w = person.sway, walk = moving * mix(1, 0.3, aimSeen), up = abs(sin(phase)), side = cos(phase);
     const breath = sin(time * 1.5) * w, slow = (sin(time * 0.83 + 1) + sin(time * 1.37) * 0.6 + sin(time * 2.9) * 0.18) * w, other = (sin(time * 0.71) + sin(time * 1.13 + 2) * 0.7 + sin(time * 3.3) * 0.15) * w;
     camera.position.set(p.x + side * 0.009 * walk * cos(person.yaw), p.y + person.eye - (1 - up) * 0.022 * walk + breath * 0.0015, p.z - side * 0.009 * walk * sin(person.yaw));
-    camera.rotation.set(person.pitch + breath * 0.0008, person.yaw, side * 0.0022 * walk);
+    const kick = person.kick, head = kick?.head ?? ORIGIN;
+    camera.rotation.set(person.pitch + breath * 0.0008 + head[0], person.yaw + head[1], side * 0.0022 * walk + head[2]);
     const seen = f => Math.atan(Math.tan(f * PI / 360) / mix(1, person.zoom, aimSeen)) * 360 / PI;
     camera.fov = seen(person.fov);
     // With the same angle for both while aiming, a thing seen over the sights lies exactly where they point
@@ -134,6 +139,11 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, radius = 0.28,
       mix(hip[0] + sight[0], 0, aimSeen) - way.x + lx * 0.12 * free + side * 0.007 * walk - t * 0.03,
       mix(hip[1] + sight[1], 0, aimSeen) - way.y - ly * 0.1 * free + breath * 0.0022 * free - up * 0.009 * walk - t * 0.05,
       mix(hip[2] + sight[2], -relief, aimSeen) - way.z + t * 0.14);
+    if (!kick) return;
+    kicked.setFromEuler(angles.set(...kick.turn, 'YXZ'));
+    pivot.set(...pose.wrist).applyQuaternion(item.quaternion).add(item.position);
+    item.position.sub(pivot).applyQuaternion(kicked).add(pivot).add(way.set(...kick.push));
+    item.quaternion.premultiply(kicked);
   }
   return person;
 }
