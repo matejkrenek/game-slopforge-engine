@@ -14,7 +14,7 @@ function czech(n) {
 const LANGUAGES = {
   cs: text => text.replace(/(\d)[ \u00a0](?=\d{3}(?!\d))/g, '$1').replace(/(\d+),(\d+)/g, '$1 celá $2').replace(/\d+/g, n => n.length < 10 ? czech(Number(n)) : n).replace(/%/g, ' procent').replace(/\bkm\b/g, 'kilometrů')
 };
-const PIECE = 160;   // a longer sentence is cut at a comma
+const PIECE = 160, SHORT = 64;   // a longer sentence is cut at a comma, short ones are said in one breath up to this length
 
 // Sentences of the text: [{ text: to be said, until: how much of the written text is over after it, 0 to 1 }]
 export function sentences(text, lang) {
@@ -28,7 +28,7 @@ export function sentences(text, lang) {
     if (!/[\p{L}\d]/u.test(t)) { if (out.length) out.at(-1).until = at / text.length; continue; }
     if (!/[.!?,;:]$/.test(t)) t += '.';
     const last = out.at(-1);
-    if (last && (last.text.length < 14 || t.length < 14) && last.text.length + t.length < PIECE) { last.text += ' ' + t; last.until = at / text.length; }   // very short ones sound better together
+    if (last && last.text.length + t.length < SHORT) { last.text += ' ' + t; last.until = at / text.length; }
     else out.push({ text: t, until: at / text.length });
   }
   if (out.length) out.at(-1).until = 1;
