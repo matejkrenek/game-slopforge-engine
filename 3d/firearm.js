@@ -24,6 +24,7 @@ import { createBodies } from './bodies.js';
 import { createGunfire } from './gunfire.js';
 import { createMarks } from './marks.js';
 import { createRecoil } from './recoil.js';
+import { glide } from './spring.js';
 import { openSkin } from './skins.js';
 
 const ROUND = /^(case|primer|bullet|case_fired)$/, MM = 0.001, HELD_TIME = 0.06, BLEND = 0.35;
@@ -131,7 +132,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   }
   const SHIFT = new THREE.Matrix4().makeTranslation(0, 0, C.length / 2);
 
-  const values = () => ({ ...valuesOf(mechanics, weapon.state), ...firearm.extra });
+  const eased = {}, values = () => ({ ...valuesOf(mechanics, weapon.state), ...firearm.extra });
   const firearm = {
     weapon, nodes, hands, skin, root: gun.root, recoil, gunfire, bullets, bodies, marks,
     // A magazine on its way to the weapon: { magazine: from weapon.magazine(), at: [x, y, z] metres from the place where it goes in, turn: [x, y, z] radians }, null = none.
@@ -139,6 +140,8 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     carried: null,
     instead: {},   // { part: node }: hands hold this node by the grips of that part, for example another magazine that lies on the table
     extra: {},     // more numbers that fingers can follow, see `by` in grips.js
+    // One of them goes to a value in `time` s, from wherever it is and at whatever speed
+    ease(name, to, time = 0.2) { const g = eased[name] ??= glide(time); if (g.x === null) g.set(firearm.extra[name] ?? 0); g.time = time; g.to = to; },
     // What bullets hit: object = a mesh, surface = name from marks.js and gunfire.js, through = share of the speed left behind it, onHit(hit)
     target: bullets.target,
     // What cases fall on, see bodies.js
@@ -169,6 +172,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     // dt = time of the world in s. Call it after the player moved
     update(dt) {
       end = weapon.state.t + dt;
+      for (const name in eased) firearm.extra[name] = eased[name].step(eased[name].to, dt);
       gunfire.pace = stage.loop?.speed ?? 1;
       gunfire.update(dt); recoil.update(dt); bullets.update(dt); bodies.update(dt);
       // In steps, so that the finger slows down at the wall whatever the frame rate

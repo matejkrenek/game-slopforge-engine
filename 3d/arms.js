@@ -7,6 +7,7 @@
 // The model has bones upper, fore, twist (lower forearm, turns with the hand), hand and thumb1 to little3. In each +Y runs along it and +Z is the back of the finger or hand.
 import * as THREE from 'three';
 import { loadModel } from './models.js';
+import { glide } from './spring.js';
 
 export const FINGERS = ['thumb', 'index', 'middle', 'ring', 'little'];
 const RAD = Math.PI / 180, { min, max } = Math, V = () => new THREE.Vector3(), Q = () => new THREE.Quaternion();
@@ -48,11 +49,24 @@ function createArm(root, side, { shoulder, elbow, wrist }) {
   const bones = {}, rest = {}, mirror = side === 'left' ? -1 : 1, meshes = [];
   root.traverse(o => { if (o.isBone) { bones[o.name] = o; rest[o.name] = { q: o.quaternion.clone(), p: o.position.clone() }; } if (o.isSkinnedMesh) { o.frustumCulled = false; o.material.side = THREE.DoubleSide; meshes.push(o); } });
   const lengthOf = names => names.reduce((n, b) => n + bones[b].position.length(), 0), upperLength = lengthOf(['fore']), foreLength = lengthOf(['twist', 'hand']);
-  const from = V(), pole = V(), late = V(), way = V(), bend = V(), end = V(), back = V(), side3 = V(), basis = new THREE.Matrix4(), q = Q(), parent = Q(), turned = Q(), angles = new THREE.Euler();
+  const from = V(), pole = V(), way = V(), bend = V(), end = V(), back = V(), side3 = V(), basis = new THREE.Matrix4(), q = Q(), parent = Q(), turned = Q(), angles = new THREE.Euler();
   const holder = bones.upper.parent;
-  // Turns a bone so that its +Y looks along `along` and +Z as near to `up` as it can
-  function aim(bone, along, up) {
+  // Every joint glides to where it should be, so nothing jumps when a grip or a state changes all at once
+  const joints = {}, bends = [glide(0.16), glide(0.16)], elbows = [0, 1, 2].map(() => glide(0)), rolls = new Map();
+  // Turns a bone so that its +Y looks along `along` and +Z as near to `up` as it can. It rolls around itself smoothly: `up` may come over to the other side at once
+  function aim(bone, along, up, dt) {
     back.copy(up).addScaledVector(along, -up.dot(along)).normalize();
+    let roll = rolls.get(bone);
+    if (!roll) rolls.set(bone, roll = { back: V(), cross: V(), off: glide(0.2) });
+    if (dt > 0 && roll.back.lengthSq()) {
+      // Where the bone was turned, on the way it looks now, and how far it is from there to where it should be
+      const old = side3.copy(roll.back).addScaledVector(along, -roll.back.dot(along)).normalize(), far = Math.atan2(roll.cross.crossVectors(old, back).dot(along), old.dot(back));
+      const v = roll.off.v;
+      roll.off.x = far; roll.off.v = v;
+      const left = roll.off.step(0, dt);
+      back.applyAxisAngle(along, -left);
+    } else roll.off.set(0);
+    roll.back.copy(back);
     side3.crossVectors(along, back);
     turned.setFromRotationMatrix(basis.makeBasis(side3, along, back));
     bone.quaternion.copy(parent).invert().multiply(turned);
@@ -60,7 +74,7 @@ function createArm(root, side, { shoulder, elbow, wrist }) {
   }
   const arm = {
     side, root, bones, meshes, mirror, shoulder: new THREE.Vector3(...shoulder), elbow: new THREE.Vector3(...elbow), wrist: [...wrist], elbowTime: 0.09,   // how far this wrist bends, and how long the elbow takes to follow, s
-     at: V(), turn: Q(), fingers: {},
+    at: V(), turn: Q(), fingers: {},
     // The rest of a finger's joint with angles added, for `bone` and for computing where a finger would be
     joint(name, k, a, out = Q()) {
       out.copy(rest[name + (k + 1)].q);
@@ -68,10 +82,17 @@ function createArm(root, side, { shoulder, elbow, wrist }) {
       return out.multiply(q.setFromEuler(angles.set(-a[k] * RAD, k ? 0 : (a[4] ?? 0) * RAD * mirror, k ? 0 : (a[3] ?? 0) * RAD * mirror, 'ZXY')));
     },
     place: name => rest[name].p,
-    curl(fingers) { for (const f of FINGERS) { arm.fingers[f] = fingers[f]; for (let k = 0; k < 3; k++) arm.joint(f, k, fingers[f], bones[f + (k + 1)].quaternion); } },
+    fingerTime: 0.11,                                          // how long a joint of a finger takes to catch up when it should be elsewhere at once, s
+    curl(fingers, dt = 0) {
+      for (const f of FINGERS) {
+        const now = joints[f] ??= [0, 1, 2, 3, 4].map(() => glide(0));
+        arm.fingers[f] = now.map((g, i) => { g.time = arm.quick?.includes(f) ? arm.fingerTime / 3 : arm.fingerTime; return g.step(fingers[f][i] ?? 0, dt); });
+        for (let k = 0; k < 3; k++) arm.joint(f, k, arm.fingers[f], bones[f + (k + 1)].quaternion);
+      }
+    },
     set({ at, turn, fingers }, dt = 0) {
       arm.at.copy(at); arm.turn.copy(turn);
-      if (fingers) arm.curl(fingers);
+      if (fingers) arm.curl(fingers, dt);
       // Two bones to the wrist. Too far = the arm comes from a nearer shoulder, a hand never lets go of what it holds
       from.copy(arm.shoulder);
       way.subVectors(at, from);
@@ -83,11 +104,11 @@ function createArm(root, side, { shoulder, elbow, wrist }) {
       pole.copy(arm.elbow).addScaledVector(way, -arm.elbow.dot(way)).normalize();
       bend.copy(from).addScaledVector(way, along).addScaledVector(pole, out);
       // The elbow is heavy: it follows a moment later, so the wrist bends in every move and settles after it
-      if (dt > 0 && arm.elbowTime > 0 && late.distanceTo(bend) < 0.3) bend.copy(late.lerp(bend, 1 - Math.exp(-dt / arm.elbowTime))); else late.copy(bend);
+      elbows.forEach((g, i) => { g.time = arm.elbowTime * 2; bend.setComponent(i, g.step(bend.getComponent(i), dt)); });
       // A forearm goes nearly straight on from the hand. When the elbow would break the wrist, it moves, and the shoulder with it, nobody sees that one
       const grip = Q().copy(turn).multiply(BONE);
       end.subVectors(at, bend).applyQuaternion(turned.copy(grip).invert()).normalize();
-      const bent = eased(Math.atan2(end.z, end.y), arm.wrist[0] * RAD), aside = eased(Math.asin(end.x), arm.wrist[1] * RAD);
+      const bent = bends[0].step(eased(Math.atan2(end.z, end.y), arm.wrist[0] * RAD), dt), aside = bends[1].step(eased(Math.asin(Math.max(-1, Math.min(1, end.x))), arm.wrist[1] * RAD), dt);
       end.set(Math.sin(aside), Math.cos(aside) * Math.cos(bent), Math.cos(aside) * Math.sin(bent)).applyQuaternion(grip);
       way.subVectors(bend, from).normalize();
       bend.copy(at).addScaledVector(end, -foreLength);
@@ -95,12 +116,13 @@ function createArm(root, side, { shoulder, elbow, wrist }) {
       parent.identity();
       bones.upper.position.copy(from);
       pole.negate();
-      aim(bones.upper, end.subVectors(bend, from).normalize(), pole);
-      aim(bones.fore, end.subVectors(at, bend).normalize(), pole);
+      aim(bones.upper, end.subVectors(bend, from).normalize(), pole, dt);
+      aim(bones.fore, end.subVectors(at, bend).normalize(), pole, dt);
       // The lower forearm turns with the hand, but only around itself
       const dorsal = V().copy(Z).applyQuaternion(grip), forward = V().copy(end);
-      if (Math.abs(dorsal.dot(forward)) > 0.8) dorsal.lerp(V().copy(Y).applyQuaternion(grip).multiplyScalar(dorsal.dot(forward) > 0 ? -1 : 1), 0.7);   // a hand bent back does not flip the sleeve
-      aim(bones.twist, forward, dorsal);
+      const over = Math.min(1, max(0, (Math.abs(dorsal.dot(forward)) - 0.6) / 0.3));
+      dorsal.lerp(V().copy(Y).applyQuaternion(grip).multiplyScalar(dorsal.dot(forward) > 0 ? -1 : 1), 0.7 * over);   // a hand bent back does not flip the sleeve
+      aim(bones.twist, forward, dorsal, dt);
       bones.hand.quaternion.copy(parent).invert().multiply(grip);
       return arm;
     }
