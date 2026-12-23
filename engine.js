@@ -84,6 +84,7 @@ export { createHands, openGrips } from './3d/grips.js';
 export { openSkin } from './3d/skins.js';
 export { closeFingers, createSolid, depthOf, fitHand } from './3d/touch.js';
 export { createRecoil } from './3d/recoil.js';
+export { createSenses, SENSES } from './3d/senses.js';
 export { aimed, createBallistics } from './3d/ballistics.js';
 export { SURFACES, createBodies } from './3d/bodies.js';
 // Figures on joints that walk, strike and fall, and the way for a crowd of them
