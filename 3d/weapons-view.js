@@ -1,0 +1,291 @@
+// The Weapons view: turn a weapon around, spread it apart, cut it open, look at every part and play how it works
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { row } from '../lib/library.js';
+import { applyPose } from '../weapon/pose.js';
+import { createWeaponPanel } from '../weapon/panel.js';
+import { loadModel } from './models.js';
+import { createPicture } from './picture.js';
+import { lightFromScene } from './surroundings.js';
+import { WEAPONS } from './weapons.js';
+
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const SIDES = { Left: [-1, 0.05, 0], Right: [1, 0.05, 0], Top: [0.001, 1, 0.02], Front: [0.25, 0.12, -1], Back: [0.12, 0.3, 1] };
+
+// A dark studio with large soft lamps, only for reflections
+function studio() {
+  const scene = new THREE.Scene(), box = new THREE.BoxGeometry(1, 1, 1);
+  const add = (size, at, color, power) => {
+    const m = new THREE.Mesh(box, new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(power), side: THREE.DoubleSide }));
+    m.scale.set(...size); m.position.set(...at); scene.add(m);
+  };
+  add([12, 7, 12], [0, 1, 0], '#989ba0', 0.26);
+  add([5, 0.1, 1.6], [0, 4, -1.2], '#ffffff', 9);
+  add([3, 0.1, 1], [-1.5, 4, 2.6], '#ffffff', 5);
+  add([0.1, 2.6, 3.4], [-5, 1.6, 0.6], '#f2f6ff', 5);
+  add([0.1, 3, 1.2], [5, 1.4, -1.6], '#fff7ee', 7);
+  add([0.1, 3, 0.7], [5, 1.4, 2], '#fff7ee', 4);
+  add([2.6, 0.7, 0.1], [0.4, 1.2, 5], '#ffffff', 3);
+  add([9, 0.1, 9], [0, -2, 0], '#b8b8b8', 0.3);
+  return scene;
+}
+
+export function createWeaponsView(root, setSub) {
+  const list = el('div', { className: 'lib' }), stage = el('div', { className: 'w-stage' }), side = el('div', { className: 'w-side' }), foot = el('div', { className: 'w-foot' });
+  const canvas = el('canvas'), marks = el('div', { className: 'w-marks' }), tools = el('div', { className: 'w-tools' }), message = el('p', { className: 'w-message', textContent: 'Loading…' });
+  stage.append(canvas, marks, tools, message);
+  root.append(list, stage, side, foot);
+
+  const picture = createPicture(canvas, { exposure: 1, bloom: 0.03, aoReach: [0.012, 0.012], vignette: 0.12, grain: 0.01 });
+  picture.renderer.localClippingEnabled = true;
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(26, 1, 0.02, 6), controls = new OrbitControls(camera, canvas);
+  scene.background = new THREE.Color('#53565b');
+  scene.environmentIntensity = 1;
+  Object.assign(controls, { minDistance: 0.07, maxDistance: 2, enableDamping: true, dampingFactor: 0.12, zoomToCursor: true });
+  const sun = new THREE.DirectionalLight('#fff4e4', 1.9);
+  sun.position.set(0.5, 0.9, 0.35);
+  sun.castShadow = true;
+  sun.userData.detail = 0.5;
+  Object.assign(sun.shadow.camera, { left: -0.3, right: 0.3, top: 0.3, bottom: -0.3, near: 0.1, far: 2.4 });
+  sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.0006; sun.shadow.radius = 3;
+  scene.add(sun, sun.target);
+  scene.environment = lightFromScene(picture.renderer, studio(), [0, 0, 0], { bounces: 1 });
+
+  const plane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0);   // keeps what is left of it
+  const inside = new THREE.MeshBasicMaterial({ color: '#8c4a43', side: THREE.BackSide, clippingPlanes: [plane] });   // the inner side of a cut wall seen through the cut looks like the cut itself
+  let weapon = null, nodes = {}, rests = new Map(), away = new Map(), skins = [], rounds = [], panel = null, pose = null;
+  let spread = 0, cut = null, names = false, writing = true, picked = null, alone = false, shown = false, dirty = true, frame = 0, turn = 0, fly = null;
+  const draw = () => { dirty = true; };
+  controls.addEventListener('change', draw);
+  controls.addEventListener('start', () => { fly = null; });
+
+  // --- Model
+  async function open(id) {
+    const next = WEAPONS.find(w => w.id === id) ?? WEAPONS[0], mine = ++turn;
+    if (next === weapon) return;
+    message.hidden = false;
+    message.textContent = 'Loading…';
+    const files = await Promise.all([loadModel(next.model), next.round && loadModel(next.round)]);
+    if (mine !== turn) return;
+    clear();
+    weapon = next;
+    const [model, round] = files;
+    scene.add(model.root);
+    nodes = Object.fromEntries(model.parts);
+    if (round) {
+      const put = (name, parent) => { const g = parent ?? new THREE.Group(), copy = round.root.clone(true); if (!parent) { g.name = name; model.root.add(g); nodes[name] = g; } g.add(copy); rounds.push(g); g.visible = false; };
+      for (const name of model.parts.keys()) if (/^mag_round_/.test(name)) put(name, nodes[name]);
+      put('round_chamber'); put('round_feed');
+    }
+    const info = new Map(weapon.parts.map(p => [p.id, p]));
+    for (const o of Object.values(nodes)) rests.set(o, { position: o.position.clone(), quaternion: o.quaternion.clone(), scale: o.scale.clone() });
+    for (const p of weapon.parts) if (p.away && nodes[p.id]) away.set(nodes[p.id], new THREE.Vector3(...p.away));
+    const meshes = [];
+    model.root.traverse(o => { if (o.isMesh) meshes.push(o); });
+    for (const o of meshes) {
+      let part = o;
+      while (part && !info.has(part.name)) part = part.parent;
+      const p = info.get(part?.name), whole = !p || p.whole || rounds.some(g => inPart(o, g.name));
+      o.userData.part = p?.id;
+      o.userData.whole = whole;
+      o.material = o.material.clone();
+      if (p?.layer) Object.assign(o.material, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+      skins.push(o);
+      if (!whole && !p.layer) { o.material.side = THREE.FrontSide; const f = new THREE.Mesh(o.geometry, inside); f.visible = false; f.userData.fill = true; o.add(f); }
+    }
+    message.hidden = true;
+    if (weapon.mechanics) { foot.hidden = false; panel = createWeaponPanel(foot, { spec: weapon.mechanics, show(p) { pose = p; place(); } }); }
+    else foot.hidden = true;
+    place();
+    look('Left', true);
+    drawList(); drawSide(); setSub(weapon.id);
+  }
+  function clear() {
+    panel?.dispose(); panel = null; pose = null; picked = null; alone = false;
+    foot.replaceChildren();
+    for (const o of skins) o.material.dispose();
+    if (weapon) scene.children.filter(o => o !== sun && o !== sun.target).forEach(o => scene.remove(o));
+    nodes = {}; rests = new Map(); away = new Map(); skins = []; rounds = [];
+  }
+
+  // Everything goes back to rest, then to the pose of the mechanism and then apart
+  function place() {
+    if (!weapon) return;
+    for (const [o, r] of rests) { o.position.copy(r.position); o.quaternion.copy(r.quaternion); o.scale.copy(r.scale); }
+    if (pose) {
+      applyPose(nodes, pose);
+      for (const g of rounds) { const kind = pose[g.name]?.kind; g.traverse(o => { if (/^(case|primer|bullet|case_fired)$/.test(o.name)) o.visible = (o.name === 'case_fired') === (kind === 'case'); }); }
+    }
+    for (const [o, v] of away) {
+      const off = pose?.[o.name]?.off;   // a unit taken off lies aside
+      if (off) o.visible = true;
+      if (off || spread) o.position.addScaledVector(v, off ? Math.max(spread, 1) : spread);
+    }
+    for (const o of skins) {
+      const p = o.userData.part, mark = o.name.startsWith('markings');
+      const show = !(mark && !writing) && !(alone && picked && !inPart(o, picked));
+      o.layers.mask = show ? 1 : 0;
+      const f = o.children.find(c => c.userData.fill);
+      if (f) { f.visible = cut !== null; f.layers.mask = o.layers.mask; }
+      o.material.clippingPlanes = cut !== null && !o.userData.whole ? [plane] : null;
+      o.material.clipShadows = true;
+      const on = picked && !alone && p && inPart(o, picked);
+      o.material.emissive.set(on ? '#2b66b1' : '#000000');
+      o.material.emissiveIntensity = on ? 0.35 : 0;
+    }
+    if (cut !== null) plane.constant = cut;
+    draw();
+  }
+  const inPart = (o, id) => { for (; o; o = o.parent) if (o.name === id) return true; return false; };
+
+  // --- Camera
+  const box = new THREE.Box3(), size = new THREE.Vector3(), middle = new THREE.Vector3(), one = new THREE.Box3();
+  function bounds(id) {
+    box.makeEmpty();
+    scene.updateMatrixWorld();
+    for (const o of skins) if (o.layers.mask && (!id || inPart(o, id))) {
+      let seen = true;
+      for (let p = o; p; p = p.parent) seen &&= p.visible;
+      if (seen) { o.geometry.boundingBox ?? o.geometry.computeBoundingBox(); box.union(one.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld)); }
+    }
+    return box;
+  }
+  function look(name, now, id) {
+    const b = bounds(id);
+    if (b.isEmpty()) return;
+    b.getCenter(middle); b.getSize(size);
+    const to = name ? new THREE.Vector3(...SIDES[name]).normalize() : camera.position.clone().sub(controls.target).normalize();
+    const tall = Math.tan(camera.fov * Math.PI / 360), across = name === 'Front' || name === 'Back' ? Math.max(size.x, size.z * 0.35) : Math.max(size.z, size.x);
+    const far = Math.max(size.y / tall, across / tall / camera.aspect, 0.08) * 0.56 + (name === 'Left' || name === 'Right' ? size.x / 2 : size.length() * 0.12);
+    fly = { target: middle.clone(), position: middle.clone().addScaledVector(to, far) };
+    if (now) { controls.target.copy(fly.target); camera.position.copy(fly.position); fly = null; }
+    draw();
+  }
+
+  // --- Picking
+  const ray = new THREE.Raycaster(), spot = new THREE.Vector2();
+  let down = null;
+  canvas.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
+  canvas.addEventListener('pointerup', e => {
+    if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
+    const r = canvas.getBoundingClientRect();
+    ray.setFromCamera(spot.set((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2), camera);
+    const hit = ray.intersectObjects(skins.filter(o => o.layers.mask && !o.name.startsWith('markings')), false).find(h => {
+      for (let p = h.object; p; p = p.parent) if (!p.visible) return false;
+      return !h.object.material.clippingPlanes || plane.distanceToPoint(h.point) > 0;
+    });
+    pick(hit?.object.userData.part ?? null);
+  });
+  canvas.addEventListener('dblclick', () => { if (picked) look(null, false, picked); });
+  function pick(id) { picked = id; if (!id) alone = false; place(); drawList(); drawSide(); }
+
+  // --- Panels
+  function drawList() {
+    if (!weapon) return;
+    const box = el('div', { className: 'w-list' });
+    for (const [id, name] of Object.entries(weapon.groups)) {
+      box.append(el('h2', { textContent: name }), ...weapon.parts.filter(p => p.group === id && !p.layer).map(p => row(p.name, p.id === picked, () => pick(p.id === picked ? null : p.id))));
+    }
+    const top = list.querySelector('.w-list')?.scrollTop ?? 0;
+    const choice = WEAPONS.length > 1 ? el('select', { ariaLabel: 'Weapon' }, ...WEAPONS.map(w => new Option(w.name, w.id, false, w === weapon))) : el('span', { textContent: weapon.name });
+    choice.addEventListener('change', () => open(choice.value));
+    list.replaceChildren(el('h1', {}, choice), box);
+    box.scrollTop = top;
+  }
+  function range(label, min, max, step, value, fn) {
+    const i = el('input', { type: 'range', min, max, step, value });
+    i.addEventListener('input', () => fn(+i.value));
+    return el('label', { className: 'w-range' }, label, i);
+  }
+  function check(label, on, fn) {
+    const i = el('input', { type: 'checkbox', checked: on });
+    i.addEventListener('change', () => fn(i.checked));
+    return el('label', { className: 'w-check' }, i, label);
+  }
+  function button(label, on, fn) {
+    const b = el('button', { type: 'button', textContent: label });
+    if (on !== null) b.setAttribute('aria-pressed', on);
+    b.addEventListener('click', fn);
+    return b;
+  }
+  function drawSide() {
+    if (!weapon) return;
+    const p = weapon.parts.find(x => x.id === picked), wide = weapon.width ?? 0.016;
+    const cutRange = range('Place of the cut', -wide, wide, 0.0002, cut ?? 0, v => { cut = v; place(); });
+    cutRange.hidden = cut === null;
+    side.replaceChildren(
+      range('Spread apart', 0, 1, 0.005, spread, v => { spread = v; place(); }),
+      check('Cut open', cut !== null, on => { cut = on ? 0 : null; place(); drawSide(); if (on) look('Right'); }), cutRange,
+      check('Names of parts', names, on => { names = on; draw(); }),
+      check('Writing on the metal', writing, on => { writing = on; place(); }),
+      ...p ? [el('h2', { textContent: p.name }), el('p', { textContent: p.note ?? '' }), el('div', { className: 'w-buttons' }, button('Only this part', alone, () => { alone = !alone; place(); drawSide(); look(null, false, alone ? picked : null); }), button('Come closer', null, () => look(null, false, picked)))]
+        : [el('p', { className: 'w-hint', textContent: 'Click a part to see what it does.' })]);
+  }
+  tools.append(...Object.keys(SIDES).map(n => button(n, null, () => look(n))));
+
+  // --- Names over the picture, those that would lie over another one are left out
+  const tags = new Map(), at = new THREE.Vector3();
+  function drawNames() {
+    const show = [], w = stage.clientWidth, h = stage.clientHeight, taken = [];
+    if (weapon && (names || picked)) for (const p of weapon.parts) if (!p.layer && nodes[p.id] && (names && !alone || p.id === picked)) show.push(p);
+    show.sort((a, b) => (b.id === picked) - (a.id === picked));
+    const used = new Set();
+    for (const p of show) {
+      if (bounds(p.id).isEmpty()) continue;
+      box.getCenter(at).project(camera);
+      if (at.z > 1) continue;
+      let tag = tags.get(p.id);
+      if (!tag) { tag = el('span', { textContent: p.name }); tags.set(p.id, tag); marks.append(tag); }
+      tag.hidden = false;
+      const x = (at.x + 1) / 2 * w, y = (1 - at.y) / 2 * h, a = tag.offsetWidth / 2 + 3, b = 13;
+      if (p.id !== picked && taken.some(t => Math.abs(t[0] - x) < t[2] + a && Math.abs(t[1] - y) < t[3] + b)) { tag.hidden = true; continue; }
+      taken.push([x, y, a, b]);
+      tag.classList.toggle('on', p.id === picked);
+      tag.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%)`;
+      used.add(p.id);
+    }
+    for (const [id, t] of tags) if (!used.has(id)) t.hidden = true;
+  }
+
+  const orbit = new THREE.Spherical(), goal = new THREE.Spherical(), step = new THREE.Vector3();
+  function resize() {
+    const w = stage.clientWidth, h = stage.clientHeight;
+    if (!w || !h) return;
+    picture.resize(w, h, Math.min(devicePixelRatio, 2));
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    draw();
+  }
+  new ResizeObserver(resize).observe(stage);
+  // Draws only when something has changed
+  function tick() {
+    frame = requestAnimationFrame(tick);
+    if (fly) {
+      // Around the weapon, not through it
+      orbit.setFromVector3(step.copy(camera.position).sub(controls.target)); goal.setFromVector3(step.copy(fly.position).sub(fly.target));
+      let way = goal.theta - orbit.theta;
+      way -= Math.round(way / (2 * Math.PI)) * 2 * Math.PI;
+      orbit.theta += way * 0.16; orbit.phi += (goal.phi - orbit.phi) * 0.16; orbit.radius += (goal.radius - orbit.radius) * 0.16;
+      controls.target.lerp(fly.target, 0.16);
+      camera.position.setFromSpherical(orbit).add(controls.target);
+      if (camera.position.distanceTo(fly.position) < 0.0004) fly = null;
+      dirty = true;
+    }
+    controls.update();
+    if (!dirty || !weapon) return;
+    dirty = false;
+    drawNames();
+    picture.render(scene, camera);
+  }
+
+  return {
+    get weapon() { return weapon; }, get nodes() { return nodes; }, open, look, pick,
+    set({ spread: s = spread, cut: c = cut, names: n = names }) { spread = s; cut = c; names = n; place(); drawSide(); },
+    render() { fly && (camera.position.copy(fly.position), controls.target.copy(fly.target), fly = null); controls.update(); drawNames(); picture.render(scene, camera); },
+    show(sub) {
+      if (!shown) { shown = true; resize(); frame = requestAnimationFrame(tick); }
+      open(sub).catch(e => { console.error(e); message.hidden = false; message.textContent = 'The model did not load: ' + e.message; });
+    },
+    hide() { shown = false; cancelAnimationFrame(frame); panel?.stop(); }
+  };
+}

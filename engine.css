@@ -7,6 +7,7 @@
 @import "world/world.css";
 @import "cutscenes/cutscenes.css";
 @import "2d/view.css";
+@import "3d/weapons-view.css";
 @import "lib/views.css";
 @import "lib/database.css";
 @import "story/story.css";

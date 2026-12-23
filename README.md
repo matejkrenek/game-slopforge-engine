@@ -138,6 +138,7 @@ stage.start();   // opens the screen `away`, a click on it locks the mouse and g
 - **Light of the surroundings** (`3d/surroundings.js`) is taken from the scene itself at `light`, so metal reflects the real room. After a large change `stage.relight()`. Lamps need a bright shape too (`emissiveIntensity` about 18), otherwise there is nothing to reflect
 - **Quality** (`3d/quality.js`): `high`, `medium`, `low` or `auto`, which starts high and goes down until it is smooth. `stage.setQuality(id)` is remembered in the browser
 - **Models**: `loadModel(url)` reads `.gltf.json` (glTF with geometry in base64 and PNG beside it, works in a published page for everyone) and `.glb` (there only for the owner). Returns `{ root, part(name), parts, clips }`
+- **Weapons view** (`3d/weapons-view.js`): `extend({ weapons: [...] })` adds it. Turn the weapon around, spread it apart, cut it open, pick a part, and with `mechanics` play how it works. Format in `3d/weapons.js`
 - **Surfaces and shapes in code**: `makeSurface({ metres, paint(p, x, y) })` computes colour, bumps, roughness and metal of a repeating surface, `rough` and `tiled` are its noises. `box(w, h, d, edge)` has rounded edges and `turned(profile)` is a part from a lathe, both with uv in metres. Sharp edges look artificial, round them a little
 
 ## Downloads
