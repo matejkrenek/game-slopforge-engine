@@ -133,7 +133,7 @@ export function createGripsView({ weapon, nodes, root, scene, changed, panel }) 
       ...JOINTS.map(([label, min, max], i) => slider(label, min, max, 0.5, angles[i] ?? 0, '°', v => { angles[i] = v; set(finger, [...angles]); })),
       el('div', { className: 'w-buttons' },
         button('Close this finger', () => work(() => { const p = now(); take({ ...p, fingers: { ...p.fingers, ...closeFingers(side().arm, surface(), p, { only: [finger] }) } }, [finger]); })),
-        button('Settle the hand', () => work(() => { const p = now(); take(fitHand(side().arm, surface(), p, { touch: Object.fromEntries(FINGERS.map(f => [f + 3, p.fingers[f][0] > 5 ? 1 : 0])), loose: { at: 0.006, turn: 5, curl: 18, spread: 5 }, fixed: FINGERS.filter(f => !Array.isArray(grip.fingers[f])), rounds: 25 })); })),
+        button('Settle the hand', () => work(() => { const p = now(); take(fitHand(side().arm, surface(), p, { touch: Object.fromEntries(FINGERS.map(f => [f + 3, p.fingers[f][0] > 5 ? 1 : 0])), loose: { at: 0.006, turn: 5, curl: 18, spread: 5 }, fixed: FINGERS.filter(f => !Array.isArray(grip.fingers[f])), tries: 2500 })); })),
         button('How deep', () => work(() => {}))),
       line,
       el('div', { className: 'w-buttons' },

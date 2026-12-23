@@ -137,20 +137,22 @@ export function closeFingers(arm, solid, pose, { only = FINGERS, press = 0.0008,
   }
   return out;
 }
-// Makes a pose sit: nothing goes into the thing, the pads of the fingers and the palm touch it, fingers do not go through each other, and all stays near the pose it started from.
-// touch = { bone: how much it should touch, 0 to 1 }, points = [[bone, [x, y, z] in the resting hand, [x, y, z] in the space of the solid, weight]] places that should meet, all in metres
-// loose = how far from the start it may go: { at: metres, turn: degrees, curl: degrees, spread: degrees }, fixed = fingers that are left as they are
-export function fitHand(arm, solid, pose, { touch = {}, points = [], loose = {}, press = 0.0008, fixed = [], rounds = 60 } = {}) {
+// How far joints of a real hand go, degrees added to the resting hand: knuckle, middle joint, last joint, aside, around
+const RANGE = { thumb: [[-25, 40], [-2, 50], [-4, 65], [-30, 30], [-25, 25]], index: [[-18, 72], [-2, 92], [-2, 58], [-20, 20], [0, 0]], middle: [[-14, 74], [-2, 92], [-2, 58], [-6, 6], [0, 0]], ring: [[-14, 76], [-2, 92], [-2, 58], [-7, 7], [0, 0]], little: [[-14, 80], [-2, 92], [-2, 58], [-9, 9], [0, 0]] };
+// Makes a pose sit: nothing goes into the thing, the pads of the fingers and the palm touch it, joints stay in the range of a real hand, neighbours lie side by side, and all stays near the pose it started from.
+// touch = { bone: how much its pad should touch }, points = [[bone, [x, y, z] in the resting hand, [x, y, z] in the space of the solid, weight]] places that should meet, all in metres
+// loose = how far from the start it may go: { at: metres, turn: degrees, curl: degrees, spread: degrees }, fixed = fingers that are left as they are, tries = how long it looks, about 0.6 ms each
+export function fitHand(arm, solid, pose, { touch = {}, points = [], loose = {}, press = 0.001, fixed = [], tries = 3000, seed = 1 } = {}) {
   const L = { at: 0.012, turn: 10, curl: 18, spread: 6, ...loose }, skin = skinOf(arm), moved = FINGERS.filter(f => !fixed.includes(f));
   const start = Object.fromEntries(FINGERS.map(f => [f, [0, 1, 2, 3, 4].map(i => pose.fingers[f]?.[i] ?? 0)]));
   // Wrist in mm and degrees, then curls and spread of every finger
   const names = [...[0, 1, 2].map(i => ['at', i]), ...[0, 1, 2].map(i => ['turn', i]), ...moved.flatMap(f => (f === 'thumb' ? [0, 1, 2, 3, 4] : [0, 1, 2, 3]).map(i => [f, i]))];
-  const x = names.map(() => 0), sizes = names.map(([n, i]) => n === 'at' ? L.at * 1000 : n === 'turn' ? L.turn : i < 3 ? L.curl : L.spread);
-  const pads = Object.fromEntries(Object.entries(skin).map(([b, list]) => [b, list.filter(a => a.z < 0)])), rest = restOf(arm), angles = new THREE.Euler();
+  const sizes = names.map(([n, i]) => n === 'at' ? L.at * 1000 : n === 'turn' ? L.turn : i < 3 ? L.curl : L.spread);
+  const pads = Object.fromEntries(Object.entries(skin).map(([b, list]) => [b, list.filter(a => a.z < -0.75 * Math.hypot(a.x, a.z))])), rest = restOf(arm), angles = new THREE.Euler();
   const targets = points.map(([bone, at, to, weight = 1]) => ({ bone, at: new THREE.Vector3(...at).applyMatrix4(rest[bone].clone().invert()), to: new THREE.Vector3(...to), weight }));
   const build = x => {
     const out = { at: pose.at.clone(), turn: pose.turn.clone(), fingers: structuredClone(start) }, e = [0, 0, 0];
-    names.forEach(([n, i], k) => { if (n === 'at') out.at.setComponent(i, out.at.getComponent(i) + x[k] / 1000); else if (n === 'turn') e[i] = x[k]; else out.fingers[n][i] += x[k]; });
+    names.forEach(([n, i], k) => { const v = x[k] * sizes[k]; if (n === 'at') out.at.setComponent(i, out.at.getComponent(i) + v / 1000); else if (n === 'turn') e[i] = v; else out.fingers[n][i] += v; });
     out.turn.multiply(new THREE.Quaternion().setFromEuler(angles.set(...e.map(v => v * Math.PI / 180))));
     return out;
   };
@@ -158,32 +160,51 @@ export function fitHand(arm, solid, pose, { touch = {}, points = [], loose = {},
     const now = build(x), hand = handMatrix(now), ms = { hand };
     for (const f of FINGERS) bonesOf(arm, f, hand, now.fingers[f]).forEach((m, k) => { ms[f + (k + 1)] = m; });
     let c = 0;
-    x.forEach((v, i) => { c += (v / sizes[i]) ** 2 * 0.6; });
-    for (const [bone, list] of Object.entries(skin)) for (const a of list) { const d = solid.distance(p.copy(a).applyMatrix4(ms[bone])) + press; if (d < 0) c += (d * 1000) ** 2 * 1.5 - d * 400; }
+    for (const v of x) c += v * v * 0.6;
+    for (const [bone, list] of Object.entries(skin)) if (!fixed.includes(bone.slice(0, -1))) for (const a of list) { const d = solid.distance(p.copy(a).applyMatrix4(ms[bone])) + press; if (d < 0) c += (d * 1000) ** 2 * 1.5 - d * 400; }
     for (const [bone, weight] of Object.entries(touch)) { const d = max(0, nearest(pads[bone], ms[bone], solid) + press * 0.5) * 1000; c += d * d * 0.35 * weight; }
     for (const t of targets) c += (p.copy(t.at).applyMatrix4(ms[t.bone]).distanceTo(t.to) * 1000) ** 2 * 0.02 * t.weight;
     for (const f of moved) {
       const a = now.fingers[f];
-      for (let k = 0; k < 3; k++) { const top = f === 'thumb' ? 60 : [80, 90, 60][k], low = f === 'thumb' ? -35 : [-35, -12, -12][k]; c += (max(0, a[k] - top) ** 2 + max(0, low - a[k]) ** 2) * 0.05; }
-      c += max(0, Math.abs(a[3]) - (f === 'thumb' ? 35 : 13)) ** 2 * 0.15;
-      if (f !== 'thumb') c += (a[2] - a[1] * 0.5) ** 2 * 0.0015;   // the last two joints bend together
+      RANGE[f].forEach(([low, high], k) => { c += (max(0, a[k] - high) ** 2 + max(0, low - a[k]) ** 2) * 0.25; });
+      if (f !== 'thumb') c += (a[2] - a[1] * 0.55) ** 2 * 0.012;   // the last two joints bend together
     }
-    // Neighbours lie side by side
-    for (let i = 1; i < 4; i++) for (let k = 1; k < 4; k++) for (let n = max(1, k - 1); n <= min(3, k + 1); n++) {
-      const gap = between(ms[FINGERS[i] + k], arm, FINGERS[i] + k, ms[FINGERS[i + 1] + n], FINGERS[i + 1] + n) * 1000 - (i === 3 ? 15.5 : 17);
-      if (gap < 0) c += gap * gap * 0.3;
+    // Neighbours lie side by side and bend alike
+    for (let i = 1; i < 4; i++) {
+      const f = FINGERS[i], g = FINGERS[i + 1];
+      for (let k = 1; k < 4; k++) for (let n = max(1, k - 1); n <= min(3, k + 1); n++) {
+        const gap = between(ms[f + k], arm, f + k, ms[g + n], g + n) * 1000 - (i === 3 ? 15.5 : 17);
+        if (gap < 0) c += gap * gap * 0.3;
+      }
+      if (i > 1 && !fixed.includes(f) && !fixed.includes(g)) for (let k = 0; k < 2; k++) c += (now.fingers[f][k] - now.fingers[g][k]) ** 2 * 0.004;
     }
     return c;
   };
-  let best = cost(x);
-  const steps = sizes.map(s => s / 3);
-  for (let r = 0; r < rounds && Math.max(...steps.map((s, i) => s / sizes[i])) > 0.004; r++) for (let i = 0; i < x.length; i++) {
-    const old = x[i];
-    let won = false;
-    for (const way of [1, -1]) { x[i] = old + steps[i] * way; const c = cost(x); if (c < best - 1e-7) { best = c; won = true; steps[i] *= way > 0 ? 1.4 : -1.4; break; } }
-    if (!won) { x[i] = old; steps[i] *= 0.55; }
+  const best = search(cost, names.length, tries, seed);
+  return Object.assign(build(best.x), { cost: best.cost });
+}
+// The lowest place of a function of n numbers around zero: a cloud of tries that learns which way the valley runs (CMA-ES)
+function search(f, n, tries, seed) {
+  let s = seed * 7919 + 1;
+  const random = () => { s = (s * 16807) % 2147483647; return s / 2147483647; }, normal = () => sqrt(-2 * Math.log(random())) * Math.cos(2 * Math.PI * random());
+  const size = 4 + floor(3 * Math.log(n)), half = size >> 1, raw = Array.from({ length: half }, (_, i) => Math.log(half + 0.5) - Math.log(i + 1)), sum = raw.reduce((a, b) => a + b), w = raw.map(v => v / sum), eff = 1 / w.reduce((a, v) => a + v * v, 0);
+  const cs = (eff + 2) / (n + eff + 5), cc = (4 + eff / n) / (n + 4 + 2 * eff / n), c1 = 2 / ((n + 1.3) ** 2 + eff), cm = min(1 - c1, 2 * (eff - 2 + 1 / eff) / ((n + 2) ** 2 + eff)), damp = 1 + 2 * max(0, sqrt((eff - 1) / (n + 1)) - 1) + cs, chi = sqrt(n) * (1 - 1 / (4 * n) + 1 / (21 * n * n));
+  const C = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => +(i === j)));
+  let mean = Array(n).fill(0), step = 0.3, ps = Array(n).fill(0), pc = Array(n).fill(0), low = C.map(r => [...r]), best = { x: mean, cost: f(mean) };
+  for (let g = 0; g * size < tries && step > 1e-4; g++) {
+    // The square root of the shape of the cloud (Cholesky)
+    for (let i = 0; i < n; i++) for (let j = 0; j <= i; j++) { let v = C[i][j]; for (let k = 0; k < j; k++) v -= low[i][k] * low[j][k]; low[i][j] = i === j ? sqrt(max(v, 1e-12)) : v / low[j][j]; }
+    const list = Array.from({ length: size }, () => { const z = Array.from({ length: n }, normal), y = z.map((_, i) => { let v = 0; for (let k = 0; k <= i; k++) v += low[i][k] * z[k]; return v; }), x = y.map((v, i) => mean[i] + step * v); return { z, y, x, cost: f(x) }; }).sort((a, b) => a.cost - b.cost);
+    if (list[0].cost < best.cost) best = list[0];
+    const mix = key => mean.map((_, i) => { let v = 0; for (let k = 0; k < half; k++) v += w[k] * list[k][key][i]; return v; }), y = mix('y'), z = mix('z');
+    mean = mean.map((v, i) => v + step * y[i]);
+    ps = ps.map((v, i) => (1 - cs) * v + sqrt(cs * (2 - cs) * eff) * z[i]);
+    const length = Math.hypot(...ps), on = length / sqrt(1 - (1 - cs) ** (2 * g + 2)) / chi < 1.4 + 2 / (n + 1) ? 1 : 0;
+    pc = pc.map((v, i) => (1 - cc) * v + on * sqrt(cc * (2 - cc) * eff) * y[i]);
+    for (let i = 0; i < n; i++) for (let j = 0; j <= i; j++) { let v = (1 - c1 - cm) * C[i][j] + c1 * pc[i] * pc[j]; for (let k = 0; k < half; k++) v += cm * w[k] * list[k].y[i] * list[k].y[j]; C[i][j] = C[j][i] = v; }
+    step *= Math.exp(cs / damp * (length / chi - 1));
   }
-  return Object.assign(build(x), { cost: best });
+  return best;
 }
 // Bones of the resting hand
 function restOf(arm) { const hand = HAND, out = { hand }; for (const f of FINGERS) bonesOf(arm, f, hand, null).forEach((m, k) => { out[f + (k + 1)] = m; }); return out; }
