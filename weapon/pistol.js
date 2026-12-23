@@ -1,0 +1,352 @@
+// A self-loading pistol as a machine: one state, moved by small fixed steps. No graphics and no sound, runs in Node.
+// Everything that makes one pistol different from another is in `spec` (format in README.md, Weapons). Lengths are in mm, time in s, forces in N, mass in kg.
+// slide.x is how far back the slide is: 0 = closed, below 0 = on its way off the front of the rails
+import { createBus } from './events.js';
+import { createMagazine, makeRound } from './magazine.js';
+
+export const STEP = 1 / 8000;   // the slide is back in about 8 ms, so steps must be much shorter than a frame
+const GRAVITY = 9810;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const toward = (v, to, by) => v < to ? Math.min(to, v + by) : Math.max(to, v - by);
+
+export function newState(spec) {
+  return {
+    t: 0, shots: 0,
+    slide: { x: 0, v: 0, hand: null, open: false, peak: 0, byHand: false, rest: true, coming: false, fed: false, kick: 0 },   // hand = { to, speed }; open = has left the closed position; peak = how far back it got, coming = being put on the rails, kick = how a shot speeds it up
+    stop: { held: false, up: 0, thumb: 0 },            // slide stop: thumb 1 = pushed up, -1 = pressed down
+    trigger: { x: 0, v: 0, finger: null, touch: 0, connected: true },   // finger = { to, speed }
+    striker: { set: true, x: spec.striker.stroke * spec.striker.preset, v: 0, fall: 0 },       // set = held by the trigger bar; x = how far it is pulled back against the slide; fall = time left until it hits, 0 = not falling
+    chamber: null,                                     // round in the chamber
+    bolt: null,                                        // round on the face of the slide: { round, fresh }
+    bullet: 0,                                         // time left in the barrel
+    magazine: null,                                    // { depth (0 = in), v, seated, hand, tries, mag }
+    latch: { catch: 0, press: false },                 // magazine catch
+    takedown: { down: 0, press: false, open: false },  // slide lock
+    off: {},                                           // what is taken off: { slide: true }
+    check: ''                                          // after putting together: 'cycle', then 'trigger', then ''
+  };
+}
+
+export function createPistol(spec, { bus = createBus(), random = Math.random, state = newState(spec) } = {}) {
+  const S = spec.slide, T = spec.trigger, K = spec.striker, M = spec.magazine, D = spec.takedown;
+  let s = state, debt = 0;
+  const strip = spec.strip;                          // units in the order they come off, the first is the slide
+  const say = (name, data) => bus.emit(name, { t: s.t, ...data });
+  const refuse = (what, why) => { say('refused', { what, why }); return false; };
+  const closed = () => !s.off.slide && s.slide.x >= 0 && s.slide.x <= S.battery;
+  const spring = x => x > 0 ? S.spring[0] + S.spring[1] * x : 0;
+  const hit = (speed, full) => ({ speed: Math.abs(speed), force: clamp(Math.abs(speed) / full, 0, 1) });
+  const mag = () => s.magazine?.seated ? s.magazine.mag : null;
+
+  function moveTrigger(dt) {
+    const g = s.trigger, before = g.x;
+    // With the striker down nothing pushes the trigger forward, it stays back until the slide is cycled
+    const rest = s.striker.set || s.off.slide || s.slide.x > S.cock ? 0 : T.dead;
+    const to = Math.max(rest, g.finger ? g.finger.to : 0);
+    g.x = to > g.x ? toward(g.x, to, (g.finger?.speed ?? T.back) * dt) : toward(g.x, to, T.back * dt);
+    g.v = (g.x - before) / dt;
+    g.touch = toward(g.touch, g.finger ? 1 : 0, dt / 0.01);
+    if (before < T.wall && g.x >= T.wall && s.striker.set && g.connected) say('trigger-wall', hit(g.v, T.fast));
+    if (!g.connected && g.x <= T.reset && closed() && s.striker.set) {
+      g.connected = true;
+      if (before > T.reset) say('trigger-reset', hit(g.v, T.back));
+    }
+    if (s.off.slide || s.striker.fall > 0) return;
+    if (g.connected && s.striker.set && closed() && g.x >= T.break) {
+      s.striker.set = false;
+      s.striker.fall = K.fall;
+      g.connected = false;
+      // A slow squeeze is a precise one
+      say('sear-break', { ...hit(g.v, T.fast), precision: 1 - 0.7 * clamp(g.v / T.fast, 0, 1) });
+    }
+  }
+
+  function moveStriker(dt) {
+    const k = s.striker, before = k.x;
+    if (k.fall > 0) {
+      k.fall -= dt;
+      k.x = K.stroke * clamp(k.fall / K.fall, 0, 1) ** 0.5;
+      if (k.fall <= 0) { k.fall = 0; k.x = 0; strike(); }
+    } else if (!k.set) k.x = 0;
+    else {
+      // The trigger bar holds the striker in one place of the frame, the slide moves under it. The last part of the pull draws it back fully
+      const pull = s.trigger.connected ? clamp((s.trigger.x - T.wall) / (T.break - T.wall), 0, 1) : 0;
+      k.x = s.slide.x < 0 ? 0 : Math.max(0, K.stroke * (K.preset + (1 - K.preset) * pull) - s.slide.x);
+    }
+    k.v = (k.x - before) / dt;
+  }
+
+  function strike() {
+    const r = s.chamber;
+    if (!r || r.kind !== 'live' || !closed()) {
+      say('dry-fire', { on: r ? 'case' : 'empty', force: r ? 0.5 : 0.7 });
+      if (s.check === 'trigger') { s.check = ''; say('function-check', { precision: 1 }); }
+      return;
+    }
+    r.kind = 'case';
+    s.shots++;
+    s.bullet = 2 * spec.barrel.length / spec.bullet.speed;   // it speeds up from zero, so twice the time of full speed
+    s.slide.hand = null;
+    s.slide.byHand = false;
+    s.slide.kick = S.kick * (1 + 0.06 * (random() - 0.5)) / s.bullet;
+    s.slide.rest = false;
+    const m = s.magazine;
+    say('fire', { shot: s.shots, force: 1, last: !mag()?.count, speed: spec.bullet.speed });
+    if (m && !m.seated && !m.hand && !m.falling) { m.falling = true; say('magazine-slip', { rounds: m.mag.count }); }
+  }
+
+  function moveSlide(dt) {
+    const d = s.slide, before = d.x;
+    if (s.off.slide) return;
+    if (s.bullet > 0) d.v += d.kick * dt;   // gas pushes only while the bullet is in the barrel
+    const low = s.takedown.open ? -D.rail : 0;
+    if (d.hand) {
+      d.x = toward(d.x, clamp(d.hand.to, low, S.travel), d.hand.speed * dt);
+      if (s.stop.held && d.x < S.stop) d.x = Math.min(before, S.stop);
+      d.v = d.x === before ? 0 : Math.sign(d.x - before) * d.hand.speed;   // not from the distance, the last step before a stop is shorter
+      d.rest = false;
+    } else if (s.stop.held && d.x <= S.stop) { d.x = S.stop; d.v = 0; return; }
+    else {
+      const push = spring(d.x) * -1;
+      // A round on its way into the chamber slows the slide down, most of all at the end
+      const drag = S.friction + (s.bolt?.fresh && d.v <= 0 ? d.x < spec.feed.tight ? spec.feed.end : spec.feed.drag : 0);
+      if (Math.abs(d.v) < 1 && Math.abs(push) <= drag || d.x <= 0 && low < 0 && Math.abs(d.v) < 1) {
+        d.v = 0;
+        if (!d.rest) { d.rest = true; if (d.x > S.battery) say('slide-stuck', { x: d.x }); }
+      } else {
+        d.rest = false;
+        const v = d.v + push / S.mass * 1000 * dt, slowed = toward(v, 0, drag / S.mass * 1000 * dt);
+        d.v = slowed;
+        d.x += d.v * dt;
+      }
+    }
+    if (d.x >= S.travel && before < S.travel) { say('slide-rear', { ...hit(d.v, S.kick), byHand: !!d.hand }); }
+    if (d.x > S.travel) d.x = S.travel;
+    if (d.x < low) { d.x = low; if (low < 0) d.v = 0; }
+    if (d.x === S.travel && d.v > 0 && !d.hand) d.v *= -S.bounce;
+    d.peak = Math.max(d.peak, d.x);
+    passed(before, d.x);
+    if (d.x <= 0 && !s.takedown.open) {
+      const v = d.v;
+      d.x = 0;
+      if (d.open) {
+        const { fed } = d;
+        say('barrel-lock', hit(v, S.front));
+        // A hand should pull the slide all the way back and let it go
+        say('slide-front', { ...hit(v, S.front), fed, byHand: d.byHand, precision: d.byHand ? clamp(d.peak / S.travel, 0, 1) * (d.hand ? 0.6 : 1) : 1 });
+        if (s.check === 'cycle' && d.peak > S.cock) s.check = 'trigger';
+        d.open = false; d.peak = 0; d.byHand = !!d.hand; d.fed = false;
+      }
+      d.v = d.hand || Math.abs(v) < 400 ? 0 : -v * 0.1;
+    }
+  }
+
+  // Things that happen when the slide passes a place, a = before, b = now
+  function passed(a, b) {
+    const d = s.slide, back = at => a < at && b >= at, front = at => a >= at && b < at, m = mag();
+    if (b > S.battery) d.open = true;
+    if (b > S.disconnect) s.trigger.connected = false;
+    if (back(S.unlock)) {
+      say('barrel-unlock', hit(d.v, S.kick));
+      if (s.chamber) { s.bolt = { round: s.chamber, fresh: false }; s.chamber = null; say('round-extract', { round: s.bolt.round, ...hit(d.v, S.kick) }); }
+    }
+    if (back(S.eject) && s.bolt) {
+      const { round } = s.bolt;
+      s.bolt = null;
+      say('eject', { round, live: round.kind === 'live', ...hit(d.v, S.kick) });
+    }
+    if (front(S.pickup) && !s.bolt && !s.chamber && m?.count && !m.state.hand) {
+      s.bolt = { round: m.state.rounds.pop(), fresh: true };
+      m.state.rise = 1;
+      say('round-strip', { round: s.bolt.round, left: m.count, ...hit(d.v, S.front) });
+    }
+    // The empty follower or a thumb pushes the stop up into the slide
+    if (front(S.stop) && s.stop.thumb >= 0 && (s.stop.thumb > 0 || m && !m.count)) {
+      s.stop.held = true;
+      d.x = S.stop;
+      say('slide-catch', { ...hit(d.v, S.front), byHand: d.byHand });
+      d.v = 0; d.rest = true;
+    } else if (s.stop.held && b > S.stop + 0.3) s.stop.held = false;
+    if (front(S.cock) && !s.striker.set && s.striker.fall <= 0) { s.striker.set = true; say('striker-set', hit(d.v, S.front)); }
+    if (front(S.battery) && s.bolt) {
+      const { round, fresh } = s.bolt;
+      s.chamber = round; s.bolt = null; d.fed = fresh;
+      say('round-chamber', { round, fresh, ...hit(d.v, S.front) });
+    }
+    if (s.takedown.open) {
+      if (b < 0 && s.striker.set) {   // the striker still hangs on the trigger bar
+        d.x = 0; d.v = 0;
+        s.takedown.open = false;
+        refuse('slide', 'striker');
+      } else if (b <= -D.rail && !d.coming) {
+        s.off.slide = true; d.hand = null; d.v = 0; d.open = false; d.peak = 0;
+        s.trigger.connected = false;
+        say('slide-off', { precision: 1 });
+      } else if (back(D.relock) && !s.takedown.press) {
+        s.takedown.open = false;
+        say('takedown-close', { force: 0.4 });
+        if (d.coming) { d.coming = false; s.check = 'cycle'; say('slide-on', { ...hit(d.v, S.hand), precision: 1 }); }
+      }
+    }
+  }
+
+  function moveMagazine(dt) {
+    const m = s.magazine;
+    if (!m) return;
+    m.mag.state.rise = toward(m.mag.state.rise, 0, dt / M.rise);
+    if (m.seated) return;
+    const before = m.depth;
+    if (m.hand) m.depth = toward(m.depth, clamp(m.hand.to, 0, M.length), m.hand.speed * dt);
+    else if (m.falling || s.latch.press || m.depth > M.cling) { m.falling = true; m.v += GRAVITY * 0.8 * dt; m.depth += m.v * dt; }
+    if (m.hand) m.v = m.depth === before ? 0 : Math.sign(m.depth - before) * m.hand.speed;
+    if (m.depth <= 0 && !s.latch.press && m.hand) {
+      const v = m.v;
+      m.depth = 0; m.v = 0; m.seated = true; m.hand = null; m.falling = false;
+      say('magazine-seat', { ...hit(v, M.fast), rounds: m.mag.count, full: m.mag.full, precision: 1 / m.tries });
+    } else if (m.depth >= M.length && m.v > 0) {
+      s.magazine = null;
+      say('magazine-out', { magazine: m.mag, rounds: m.mag.count, byHand: !!m.hand, precision: 1, ...hit(m.v, M.fast) });
+    }
+  }
+
+  // What keeps the slide lock from going down, '' = nothing
+  const locked = () => s.magazine ? 'magazine' : s.chamber || s.bolt ? 'chamber' : s.slide.x < D.from ? 'forward' : '';
+  function open() {
+    s.takedown.open = true;
+    say('takedown-open', { x: s.slide.x, force: 0.3, precision: clamp(1 - Math.abs(s.slide.x - D.best) / D.best, 0, 1) });
+    return true;
+  }
+
+  function step(dt) {
+    s.t += dt;
+    if (s.takedown.press && !s.takedown.open && !s.off.slide && !locked()) open();
+    if (s.bullet > 0 && (s.bullet -= dt) <= 0) { s.bullet = 0; say('bullet-exit', { speed: spec.bullet.speed, force: 1 }); }
+    moveTrigger(dt);
+    moveStriker(dt);
+    moveSlide(dt);
+    moveMagazine(dt);
+    const up = s.stop.held || s.stop.thumb > 0 || mag() && !mag().count && s.slide.x > S.stop;
+    s.stop.up = toward(s.stop.up, up ? 1 : 0, dt / 0.006);
+    s.latch.catch = toward(s.latch.catch, s.latch.press ? 1 : 0, dt / 0.02);
+    s.takedown.down = toward(s.takedown.down, s.takedown.press || s.takedown.open ? 1 : 0, dt / 0.02);
+  }
+
+  const weapon = {
+    spec, bus,
+    get state() { return s; },
+    set state(v) { s = v; debt = 0; },
+    on: bus.on,
+    // Moves the time by dt seconds, whatever the frame rate, always by the same small steps
+    update(dt) { debt += dt; while (debt >= STEP - 1e-9) { step(STEP); debt -= STEP; } },
+    magazine(rounds) { return createMagazine(M, { rounds, bus, clock: () => s.t }); },
+
+    // ---- trigger: x in mm, speed in mm/s ----
+    pull(x = T.travel, speed = T.pull) {
+      if (!s.trigger.finger) say('trigger-touch', {});
+      s.trigger.finger = { to: clamp(x, 0, T.travel), speed };
+    },
+    free() { if (s.trigger.finger) { s.trigger.finger = null; say('trigger-free', {}); } },
+
+    // ---- slide ----
+    grab() {
+      if (s.off.slide) return refuse('slide', 'off');
+      if (!s.slide.hand) { s.slide.hand = { to: s.slide.x, speed: S.hand }; s.slide.byHand = true; say('slide-grab', { x: s.slide.x }); }
+      return true;
+    },
+    drag(x, speed = S.hand) { if (s.slide.hand) s.slide.hand = { to: x, speed }; },
+    let() { if (s.slide.hand) { s.slide.hand = null; say('slide-let', { x: s.slide.x, ...hit(s.slide.v, S.hand) }); } },
+    // Slide stop: 1 = push up, -1 = press down, 0 = leave
+    thumb(way) {
+      s.stop.thumb = way;
+      if (way < 0 && s.stop.held) { s.stop.held = false; s.slide.x = Math.min(s.slide.x, S.stop - 0.01); s.slide.byHand = false; say('slide-drop', { force: 0.4, precision: 1 }); }
+      else if (way > 0 && !s.off.slide && Math.abs(s.slide.x - S.stop) < 1.5) { s.stop.held = true; say('slide-catch', { byHand: true, force: 0.2 }); }
+    },
+
+    // ---- magazine in the weapon: depth in mm, 0 = in ----
+    insert(m) {
+      if (s.magazine) return refuse('magazine', 'taken');
+      if (m.state.hand) return refuse('magazine', 'round');
+      s.magazine = { mag: m, depth: M.length, v: 0, seated: false, falling: false, tries: 1, hand: { to: M.length, speed: M.hand } };
+      say('magazine-start', { rounds: m.count });
+      return true;
+    },
+    push(depth = 0, speed = M.hand) {
+      const m = s.magazine;
+      if (!m || m.seated) return;
+      if (!m.hand && !m.falling) m.tries++;
+      m.falling = false;
+      m.hand = { to: depth, speed };
+    },
+    letMagazine() {
+      const m = s.magazine;
+      if (!m?.hand) return;
+      m.hand = null; m.v = 0;
+      if (m.depth <= M.cling) say('magazine-loose', { rounds: m.mag.count });
+    },
+    // Magazine catch, true while it is pressed
+    catch(on) {
+      s.latch.press = on;
+      const m = s.magazine;
+      if (on && m?.seated) { m.seated = false; m.v = 0; m.depth = 0; say('magazine-release', { rounds: m.mag.count, force: 0.4 }); }
+    },
+
+    // ---- taking apart ----
+    // Slide lock on both sides, true while it is pulled down
+    unlock(on) {
+      s.takedown.press = on;
+      if (!on || s.takedown.open || s.off.slide) return true;
+      const why = locked();
+      return why ? refuse('takedown', why) : open();
+    },
+    // Units come off in the order of spec.strip and go back in the opposite one. '' = it goes, otherwise what is in the way
+    blocked(part) {
+      const i = strip.indexOf(part);
+      if (s.off[part]) return strip.slice(i + 1).find(p => s.off[p]) ?? strip.slice(0, i).find(p => !s.off[p]) ?? '';
+      return strip.slice(0, i).find(p => !s.off[p]) ?? '';
+    },
+    take(part) {
+      if (part === strip[0]) return refuse(part, 'rails');   // the slide goes off by dragging it forward
+      if (s.off[part]) return refuse(part, 'off');
+      const why = weapon.blocked(part);
+      if (why) return refuse(part, why);
+      s.off[part] = true;
+      say('part-off', { part, precision: 1 });
+      return true;
+    },
+    put(part) {
+      if (!s.off[part]) return refuse(part, 'on');
+      const why = weapon.blocked(part);
+      if (why) return refuse(part, why);
+      delete s.off[part];
+      if (part !== strip[0]) { say('part-on', { part, precision: 1 }); return true; }
+      // The slide starts at the front of the rails, held by a hand, and must be dragged back until the lock jumps up
+      Object.assign(s.slide, { x: -D.rail, v: 0, hand: { to: -D.rail, speed: S.hand }, coming: true, byHand: true });
+      s.takedown.open = true;
+      say('slide-start', {});
+      return true;
+    },
+
+    // What hands feel and sound follows all the time, 0 to 1
+    feel() {
+      const g = s.trigger, wall = clamp((g.x - T.wall) / (T.break - T.wall), 0, 1);
+      return {
+        trigger: s.striker.set && g.connected ? 0.25 * clamp(g.x / T.wall, 0, 1) + 0.75 * wall : 0.15 * clamp(g.x / T.travel, 0, 1),
+        slide: spring(s.slide.x) / spring(S.travel),
+        slideSpeed: Math.abs(s.slide.v) / S.kick,
+        magazine: s.magazine && !s.magazine.seated ? 1 - clamp(s.magazine.depth / M.length, 0, 1) : 0,
+        magazineSpeed: s.magazine ? Math.abs(s.magazine.v) / M.fast : 0
+      };
+    },
+    get ready() { return closed() && s.chamber?.kind === 'live' && s.striker.set; }
+  };
+  // Straight into a situation, without events: { rounds, chamber, magazine: false, striker: false, off: true = taken apart }
+  weapon.set = ({ rounds = M.rounds, chamber = false, magazine = true, striker = true, off = false } = {}) => {
+    s = newState(spec); debt = 0;
+    if (magazine) s.magazine = { mag: weapon.magazine(rounds), depth: 0, v: 0, seated: true, falling: false, tries: 1, hand: null };
+    if (chamber) s.chamber = makeRound();
+    if (!striker) { s.striker.set = false; s.striker.x = 0; s.trigger.x = T.dead; s.trigger.connected = false; }
+    if (off) for (const unit of strip) s.off[unit] = true;
+    return weapon;
+  };
+  return weapon;
+}

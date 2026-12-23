@@ -1,0 +1,7 @@
+// Weapons as machines, without graphics: also what tests in Node import
+export { EVENTS, createBus } from './events.js';
+export { createMagazine, makeRound } from './magazine.js';
+export { createPistol } from './pistol.js';
+export { along, applyPose, magazinePose, poseOf, valuesOf } from './pose.js';
+export { createJournal } from './journal.js';
+export { record, snapshot } from './record.js';
