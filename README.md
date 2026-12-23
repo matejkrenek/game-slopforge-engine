@@ -97,7 +97,9 @@ A sprite with `part` (its kind) is a part with a `joint`, and may have `sockets`
 Common: `folder` in the editor's list, `turns: 32` prepares turned pictures, so that pixels and the outline stay whole at any angle (without it the picture is turned by the graphics card), `outline: true` or a colour, `once: true` stops on the last frame, `points: { muzzle: [x, y] }` places measured from the middle (`pointOf(id, 'muzzle', x, y, rot)`), `soft: true` keeps half transparent pixels. Sprites work as images in the UI too: `icon: 'model:<sprite id>'`. `main` = its main colour, the one the Sprites view offers to change; the rest of the drawing follows it (`2d/recolor.js`). Without it, it is the strong colour used most.
 
 ### Tables of data
-`extend({ tables: [...] })` adds the Database view: materials, enemies, anything with a name and values. Format in `lib/tables.js`. A game reads `rowsOf('materials')`, `rowOf('materials', 'iron')`, listens with `onTable(fn)` and loads the edits with `openTables()`. `look(row, seed)` returns a sprite definition, the view then shows what the values do.
+`extend({ tables: [...] })` adds the Database view: materials, enemies, anything with a name and values. Format in `lib/tables.js`. The view only defines, it shows no pictures. A game reads `rowsOf('materials')`, `rowOf('materials', 'iron')`, listens with `onTable(fn)` and loads the edits with `openTables()`. 
+
+A table with `folder` holds generated sprites (asteroids, planets): it is a folder in the Sprites view, where every row shows its fields and several shapes. `look(row, seed)` returns a sprite definition. A row is also a sprite with the id `<table>-<row>`.
 
 ### Particle effects
 `extend({ effects: [{ id, name, parts: [...] }] })`, values of a part are described at `PART` in `2d/particles.js`, where the default effects are too (`explosion`, `sparks`, `smoke`, `trail`, `shockwave`, `debris`). `particles.play(id, x, y, { angle, vx, vy, scale, tint })` once, `particles.stream(id, x, y, dt, ...)` every step while it lasts, `particles.say(text, x, y, { color })` flying numbers, drawn by `particles.drawText(g)`.
