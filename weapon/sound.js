@@ -5,7 +5,8 @@
 export const LASTING = ['slide-move', 'magazine-move', 'trigger-move', 'spring-move'];
 
 // A weapon may have sounds of its own: spec.sounds = { event: id of the sound }
-export const soundName = (spec, event) => spec.sounds?.[event] ?? event;
+// and an event may bring one, such as a shot through a suppressor: e.sound
+export const soundName = (spec, event, e = null) => e?.sound ?? spec.sounds?.[event] ?? event;
 
 export function soundValues(e, spec) {
   const v = {};
@@ -32,7 +33,7 @@ export function createWeaponSound(weapon, sfx) {
     // After weapon.update. dt = real time of the frame in s: events keep their distances inside it, in slow motion they spread
     update(dt) {
       const now = weapon.state.t, span = now - before, scale = span > 0 ? dt / span : 0;
-      for (const e of waiting) sfx.play(soundName(weapon.spec, e.name), soundValues(e, weapon.spec), { delay: Math.min(dt, Math.max(0, e.t - before) * scale), pan: e.pan ?? 0 });
+      for (const e of waiting) sfx.play(soundName(weapon.spec, e.name, e), soundValues(e, weapon.spec), { delay: Math.min(dt, Math.max(0, e.t - before) * scale), pan: e.pan ?? 0 });
       waiting = [];
       before = now;
       const values = lastingValues(weapon.feel());

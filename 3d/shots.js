@@ -3,6 +3,7 @@
 //   const shots = createShots({ scene, root, nodes, round, mechanics, shooting, onLand });
 // A run from take.js says itself where the weapon is, the kicks are already in it
 //   shots.move(run, time);                       before the picture: root is kicked, cases and bullets are where they belong
+//   shots.fit(suppressor, node);                 from suppressor.js and the node where it ends, null = none: the same demo with it
 //   shots.burn(run, time, { speed, playing });   after the parts are placed: fire and smoke
 // round = the loaded model of a cartridge, onLand(force) = a case fell on the floor while playing
 import * as THREE from 'three';
@@ -17,7 +18,7 @@ export function createShots({ scene, root, nodes, round, mechanics, shooting, on
   const random = () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   const C = shooting.case, gunfire = createGunfire(scene, { random, held: false }), known = new Map(), things = [];
   const pivot = new THREE.Vector3(...shooting.pose.wrist ?? [0, 0, 0]), turn = new THREE.Quaternion(), angles = new THREE.Euler(), v = new THREE.Vector3(), w = new THREE.Vector3();
-  let now = null, last = 0;
+  let now = null, last = 0, can = null, front = null;
 
   // Where the weapon is kicked to at time t
   function kicked(plan, t) {
@@ -32,17 +33,18 @@ export function createShots({ scene, root, nodes, round, mechanics, shooting, on
     seed = SEED;
     const recoil = createRecoil(shooting.recoil, { random }), plan = { place: run.place, kicks: [], flying: [], fires: [] };
     for (let i = 0, k = 0; !run.place && i <= (run.length + AFTER) / STEP; i++) {
-      while (k < run.events.length && run.events[k].t <= i * STEP) { const e = run.events[k++]; recoil.kick(e.name, e.name === 'fire' ? 1 : e.force); }
+      while (k < run.events.length && run.events[k].t <= i * STEP) { const e = run.events[k++]; recoil.kick(e.name, e.name === 'fire' ? 1 : e.force, 0, e.name === 'fire' ? can : null); }
       plan.kicks.push([recoil.turn, recoil.push]);
       recoil.update(STEP);
     }
     const vary = k => 1 + (random() * 2 - 1) * k;
-    let hot = false;
+    let hot = false, shot = null;
     for (const e of run.events) {
+      if (e.name === 'fire') shot = can?.shot() ?? null;
       const { position, quaternion } = kicked(plan, e.t), at = z => new THREE.Vector3(0, 0, z).applyQuaternion(quaternion).add(position), way = list => new THREE.Vector3(...list).applyQuaternion(quaternion);
       if (e.name === 'bullet-exit') {
         hot = true;
-        plan.fires.push({ t: e.t, muzzle: true });
+        plan.fires.push({ t: e.t, muzzle: true, shot });
         plan.flying.push({ kind: 'bullet', t: e.t, at: at(-mechanics.barrel.length * MM), turn: quaternion.clone(), speed: way([0, 0, -e.speed * MM]), spin: null, life: 0.02 });
       }
       if (e.name === 'eject') {
@@ -50,7 +52,7 @@ export function createShots({ scene, root, nodes, round, mechanics, shooting, on
         const start = at(faceOf(mechanics, mechanics.slide.eject) * MM - C.length / 2), down = (speed.y + Math.sqrt(speed.y ** 2 + 2 * G * (FALL + start.y))) / G, lands = [];
         for (let i = 0, t = e.t + down, hit = G * down; i < 4; i++) { lands.push({ t, force: Math.min(1, hit / 5) }); hit *= 0.3 + random() * 0.15; t += 2 * hit / G; }
         plan.flying.push({ kind: e.live ? 'live' : 'case', t: e.t, at: start, turn: quaternion.clone(), speed, rate: spin.length(), spin: spin.normalize(), life: down, lands });
-        if (hot) plan.fires.push({ t: e.t, muzzle: false });
+        if (hot) plan.fires.push({ t: e.t, muzzle: false, shot });
         hot = false;
       }
     }
@@ -72,6 +74,7 @@ export function createShots({ scene, root, nodes, round, mechanics, shooting, on
 
   return {
     gunfire,
+    fit(suppressor, node = null) { can = suppressor; front = node; known.clear(); now = null; },
     move(run, time) {
       const plan = planOf(run), { position, quaternion } = kicked(plan, time);
       root.position.copy(position); root.quaternion.copy(quaternion);
@@ -97,7 +100,7 @@ export function createShots({ scene, root, nodes, round, mechanics, shooting, on
       const pass = to => { while (at < to - 1e-9) { const dt = Math.min(1 / 60, to - at); gunfire.update(dt); at += dt; } };
       for (const f of plan.fires) if (f.t > last && f.t <= time) {
         pass(f.t);
-        if (f.muzzle) gunfire.shot(world(shooting.muzzle), way([0, 0, -1]), power); else gunfire.chamber(world(shooting.port), way([0.8, 0.6, 0.1]).normalize(), power);
+        if (f.muzzle) gunfire.shot(front ? front.getWorldPosition(new THREE.Vector3()) : world(shooting.muzzle), way([0, 0, -1]), power, f.shot ?? undefined); else gunfire.chamber(world(shooting.port), way([0.8, 0.6, 0.1]).normalize(), power * (f.shot?.port ?? 1));
         fresh = f.muzzle;
       }
       if (!(playing && fresh && time - at < 1 / 50)) pass(time);   // while playing a new flash is in one picture at least

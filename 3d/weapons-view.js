@@ -4,11 +4,13 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { icon, row } from '../lib/library.js';
 import { applyPose } from '../weapon/pose.js';
 import { createWeaponPanel } from '../weapon/panel.js';
+import { soundName } from '../weapon/sound.js';
 import { createGripsView } from './grips-view.js';
 import { createGround } from './ground.js';
 import { loadModel } from './models.js';
 import { createPicture } from './picture.js';
 import { createShots } from './shots.js';
+import { createSuppressor } from './suppressor.js';
 import { createSampler } from '../sound/sampler.js';
 import { lightFromScene } from './surroundings.js';
 import { WEAPONS } from './weapons.js';
@@ -112,7 +114,7 @@ export function createWeaponsView(root, setSub) {
     if (weapon.mechanics) {
       foot.hidden = false;
       panel = createWeaponPanel(foot, {
-        spec: weapon.mechanics, ...shots ? { sound: sfx, speed: 1, tail: 2.5 } : {},
+        spec: weapon.mechanics, ...shots ? { sound: Object.create(sfx, { play: { value: playShot } }), speed: 1, tail: 2.5 } : {},
         ...weapon.moves && hands ? { moves: { list: weapon.moves.list, play: async id => (await Promise.all([weapon.moves.play(id), hands.load()]))[0] }, onOpen: opened } : {},
         show(p, now) { pose = p; moment = now; hands?.follow(now.run.wear ? now.run : null, now.time); hands?.live(now.state); place(); shots?.burn(now.run, now.time, now); keepInView(); }
       });
@@ -202,8 +204,21 @@ export function createWeaponsView(root, setSub) {
       prepare(object);
     }
     hidden = Object.values(fitted).flatMap(f => f.option.hide ?? []);
+    muffle();
     place(); drawSide();
+    if (camera.fov === FOV) { fit(); look(); }   // what sticks out is in the picture too, not when looking out of the eyes
   }
+  // A suppressor changes the shots of every demo and what they sound like
+  let muffled = null;
+  function muffle() {
+    const f = Object.values(fitted).find(f => f.option.suppressor);
+    if (f === muffled || !shots) return;
+    muffled = f;
+    const can = f && createSuppressor(f.option.suppressor, { body: weapon.shooting.body, speed: weapon.mechanics.bullet.speed / 1000 });
+    can?.shot();   // shown as it is after the first one
+    shots.fit(can ?? null, f?.object.getObjectByName(f.option.muzzle) ?? null);
+  }
+  const playShot = (id, values, options) => sfx.play(muffled && id === soundName(weapon.mechanics, 'fire') ? muffled.option.sound : id, values, options);
   const partsOf = () => weapon.parts ?? [];
   const named = root => { const parts = new Map(); root.traverse(o => { if (o.name) parts.set(o.name, o); }); return { root, parts }; };
   const built = async next => { const g = new THREE.Group(); g.add(await next.build()); return named(g); };
@@ -231,7 +246,7 @@ export function createWeaponsView(root, setSub) {
     foot.replaceChildren();
     for (const o of skins) o.material.dispose();
     if (weapon) scene.children.filter(o => o !== sun && o !== sun.target).forEach(o => scene.remove(o));
-    nodes = {}; fitted = {}; hidden = []; rests = new Map(); away = new Map(); skins = []; rounds = [];
+    nodes = {}; fitted = {}; muffled = null; hidden = []; rests = new Map(); away = new Map(); skins = []; rounds = [];
   }
 
   // Everything goes back to rest, then to the pose of the mechanism and then apart

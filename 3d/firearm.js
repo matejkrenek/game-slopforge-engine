@@ -10,9 +10,10 @@
 //   finger: { slack, press } speeds of the trigger finger in mm/s before the wall and through it
 //   fire: how strong the flash and smoke are, about 1
 //   felt: { event: what the player feels on the whole screen and in the ears, see senses.js }
+//   body: { mass, bullet, powder, wrist, hands, arms } what weighs how much, needed only for a suppressor, see suppressor.js
 //   case: { radius, length, mass, away: [right, up, back] m/s, spin: [x, y, z] rad/s, vary: share of chance }
 // }
-// gun.attach('sight', option, object) puts a sight or another thing on the weapon, option is described at `attachments` in weapons.js, null takes it off
+// gun.attach('sight', option, object) puts a sight or another thing on the weapon, option is described at `attachments` in weapons.js, null takes it off. With option.suppressor the shot changes too: gun.suppressor
 // More weapons: createFirearm(stage, {...}, { held: false }) for those that wait, then gun.take() swaps the one in the hand. update() is called for all of them, what a waiting one has shot goes on
 // stage.outside = true: somebody else holds it and it is seen in the world, see figure.js
 // Sends case-hit, case-rest and bullet-hit to weapon.bus, so sound hears everything in one place
@@ -29,6 +30,7 @@ import { createMarks } from './marks.js';
 import { createRecoil } from './recoil.js';
 import { glide } from './spring.js';
 import { openSkin } from './skins.js';
+import { createSuppressor } from './suppressor.js';
 
 const ROUND = /^(case|primer|bullet|case_fired)$/, MM = 0.001, HELD_TIME = 0.06, BLEND = 0.35;
 const rnd = k => 1 + (Math.random() * 2 - 1) * k;
@@ -65,9 +67,13 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   function pick(names) { const g = new THREE.Group(); for (const n of names) g.add(one.part(n).clone(true)); g.traverse(o => { o.visible = true; }); return g; }
 
   const attached = new Map();   // slot: { option, object }
+  let can = null, fitted = null, shot = null, front = null;   // the suppressor, what is attached because of it, what it did to the last shot, the node where it ends
+  // First of all listeners: what the suppressor makes of a shot belongs to the event, so everybody who hears or records it knows
+  weapon.on(e => { if (e.name !== 'fire') return; shot = can?.shot() ?? null; if (shot) Object.assign(e, { sound: fitted.option.sound, first: shot.first, crack: shot.crack, quiet: true, heard: can.heard(shot.first) }); });
   let pulling = false, end = 0, sight = null, hot = null, posed = {};
   const v = new THREE.Vector3(), w = new THREE.Vector3(), m4 = new THREE.Matrix4(), size = new THREE.Vector3(), q = new THREE.Quaternion(), tilt = new THREE.Quaternion(), angles = new THREE.Euler();
   const at = name => nodes[name].getWorldPosition(new THREE.Vector3()), turned = list => new THREE.Vector3(...list).applyQuaternion(q);
+  const exit = () => front ? front.getWorldPosition(new THREE.Vector3()) : at(shooting.muzzle);
   weapon.on(e => { if (HANDLED[e.name] || shooting.felt?.[e.name]) queue.push(e); });
 
   // An event of the surroundings, heard from its place. late = how long before the end of this frame it happened
@@ -91,22 +97,23 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   }
 
   const HANDLED = {
-    fire(e, late) { sight = person.sightLine(); recoil.kick('fire', 1, late); },
+    fire(e, late) { sight = person.sightLine(); recoil.kick('fire', 1, late, can); },
     'bullet-exit'(e, late) {
-      const muzzle = person.seen(at(shooting.muzzle)), speed = e.speed * MM;
+      const muzzle = person.seen(exit()), speed = e.speed * MM * (can?.speed ?? 1);
       sight ??= person.sightLine();
       const way = aimed(muzzle, sight, { speed, zero: shooting.zero, drag: shooting.drag });
+      if (can?.sag) way.applyAxisAngle(v.set(1, 0, 0).applyQuaternion(person.camera.quaternion), -can.sag);
       // Something so close that the muzzle is already in it is hit too: the bullet starts at the eye
       const eye = muzzle.clone().addScaledVector(way, -way.dot(v.copy(muzzle).sub(person.camera.position)));
       bullets.fire(bullets.between(eye, muzzle) ? eye : muzzle, way, speed, { spread: shooting.spread, late });
-      gunfire.shot(muzzle, sight.way, shooting.fire ?? 1);
+      gunfire.shot(muzzle, sight.way, shooting.fire ?? 1, shot ?? undefined);
       hot = 1;
     },
     eject(e, late) {
       const position = new THREE.Vector3(0, 0, faceOf(mechanics, mechanics.slide.eject) * MM - C.length / 2).applyMatrix4(gun.root.matrixWorld), k = 0.45 + 0.55 * Math.min(1, e.force * 1.1);
       const velocity = turned(C.away.map(x => x * k * rnd(C.vary))), spin = turned(C.spin.map(x => x * k * rnd(C.vary * 1.6)));
       bodies.add({ position, quaternion: q, velocity, spin, radius: C.radius, length: C.length, mass: e.live ? C.mass * 3 : C.mass, bounce: e.live ? 0.6 : 1, kind: e.live ? 'live' : 'case', late });
-      if (hot) { gunfire.chamber(at(shooting.port), turned([0.8, 0.6, 0.1]).normalize(), shooting.fire ?? 1); hot = null; }
+      if (hot) { gunfire.chamber(at(shooting.port), turned([0.8, 0.6, 0.1]).normalize(), (shooting.fire ?? 1) * (shot?.port ?? 1)); hot = null; }
     }
   };
   for (const name of Object.keys(shooting.recoil.kicks)) HANDLED[name] ??= (e, late) => recoil.kick(name, e.force, late);
@@ -141,7 +148,8 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
 
   const eased = {}, values = () => ({ ...valuesOf(mechanics, weapon.state), ...firearm.extra });
   const firearm = {
-    weapon, nodes, hands, skin, root: gun.root, recoil, gunfire, bullets, bodies, marks,
+    weapon, nodes, hands, skin,
+    get suppressor() { return can; }, root: gun.root, recoil, gunfire, bullets, bodies, marks,
     // A magazine on its way to the weapon: { magazine: from weapon.magazine(), at: [x, y, z] metres from the place where it goes in, turn: [x, y, z] radians }, null = none.
     // The hand that holds it goes with it. Once it is in the weapon `at` still moves it, so end at zero
     carried: null,
@@ -176,13 +184,17 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
         (option.parent ? nodes[option.parent] : gun.root).add(object);
         attached.set(slot, { option, object });
       }
+      // The end of the suppressor is the new muzzle. `on: false` = it is only in the hand yet
+      const s = fitted = [...attached.values()].find(a => a.option.suppressor && a.option.on !== false) ?? null;
+      if (s?.option.suppressor !== can?.spec) can = s ? createSuppressor(s.option.suppressor, { body: shooting.body, speed: mechanics.bullet.speed * MM, air: stage.air }) : null;   // the same one stays warm
+      front = s ? s.object.getObjectByName(s.option.muzzle) ?? null : null; shot = null;
       if (isHeld()) firearm.take();
     },
     get held() { return isHeld(); },
     get posed() { return posed; },   // where its parts are now, as from poseOf()
     // Into the hand, instead of what is there
     take() {
-      stage.hold(gun.root, Object.assign({}, shooting.pose, ...[...attached.values()].map(a => a.option.pose)));
+      stage.hold(gun.root, Object.assign({}, shooting.pose, ...[...attached.values()].map(a => a.option.pose), can && { heavy: can.heavy }));
       stage.wear(arms?.root ?? null);
       person.kick = recoil;
       firearm.place();
@@ -194,7 +206,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
       end = weapon.state.t + dt;
       for (const name in eased) firearm.extra[name] = eased[name].step(eased[name].to, dt);
       gunfire.pace = stage.loop?.speed ?? 1;
-      gunfire.update(dt); recoil.update(dt); bullets.update(dt); bodies.update(dt);
+      can?.update(dt); gunfire.update(dt); recoil.update(dt); bullets.update(dt); bodies.update(dt);
       if (!isHeld()) { queue.length = 0; gunfire.draw(); pile(); return; }
       // In steps, so that the finger slows down at the wall whatever the frame rate
       for (let left = dt; left > 1e-9; left -= 0.002) { if (pulling) firearm.trigger(true); weapon.update(Math.min(left, 0.002)); }
@@ -204,12 +216,14 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
       for (const e of queue.splice(0)) {
         const late = Math.max(0, end - e.t);
         HANDLED[e.name]?.(e, late);
-        stage.senses?.feel(shooting.felt?.[e.name], e.name === 'fire' ? 1 : e.force ?? 1, late);
+        const felt = shooting.felt?.[e.name];
+        // With a suppressor the ears are spared, the hands feel less too
+        stage.senses?.feel(felt && e.quiet && shot ? { ...felt, punch: (felt.punch ?? 0) * can.shove * 0.6, daze: (felt.daze ?? 0) * shot.ears, strain: (felt.strain ?? 0) * shot.ears } : felt, e.name === 'fire' ? can?.shove ?? 1 : e.force ?? 1, late);
       }
       person.place();
       gun.root.updateWorldMatrix(true, true);
       hands?.update(dt, values());
-      gunfire.smoke(dt, person.seen(at(shooting.muzzle)), weapon.state.stop.held ? at(shooting.port) : null);
+      gunfire.smoke(dt, person.seen(exit()), weapon.state.stop.held ? at(shooting.port) : null);
       gunfire.draw();
       pile();
     }

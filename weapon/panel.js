@@ -124,7 +124,7 @@ export function createWeaponPanel(root, { spec, show, sound = null, speed = 0.05
   }
   // Events between two moments, each at its own time inside the frame
   function voice(from, to, dt) {
-    for (const e of run.events) if (e.t > from && e.t <= to || from === 0 && e.t === 0) sound.play(soundName(spec, e.name), soundValues(e, spec), { delay: (e.t - from) / (to - from || 1) * dt });
+    for (const e of run.events) if (e.t > from && e.t <= to || from === 0 && e.t === 0) sound.play(soundName(spec, e.name, e), soundValues(e, spec), { delay: (e.t - from) / (to - from || 1) * dt });
     for (const s of run.sounds ?? []) if (s.t > from && s.t <= to || from === 0 && s.t === 0) sound.play(s.name, s.values, { ...s.options, delay: (s.t - from) / (to - from || 1) * dt });
     const values = lastingValues(feelOf(spec, run.state(to)));
     for (const id of LASTING) (loops[id] ??= sound.loop(soundName(spec, id))).set(values[id]);
