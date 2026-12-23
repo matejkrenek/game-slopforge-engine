@@ -6,7 +6,7 @@ const WORDS = 16, SHAPE = { sprite: 0, rect: 1, disc: 2, ring: 3, glow: 4 }, TAU
 const VERT = `#version 300 es
 layout(location=0) in vec4 box; layout(location=1) in vec4 turn; layout(location=2) in vec4 uv; layout(location=3) in vec4 tint; layout(location=4) in vec4 flash; layout(location=5) in vec2 more;
 uniform vec2 view, cam, texSize; uniform float zoom, px, snap;
-out vec2 at, tex; out vec4 color, white; flat out vec4 arc, kind; flat out vec2 size;
+out vec2 at, tex; out vec4 color, white; flat out vec4 arc, kind, inside; flat out vec2 size;
 void main() {
   vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1), v = corner - 0.5, half_ = view * 0.5;
   vec2 mid = (box.xy - cam) * zoom + half_, full = box.zw * zoom;
@@ -14,17 +14,18 @@ void main() {
   vec2 p = v * full;
   p = vec2(p.x * turn.x - p.y * turn.y, p.x * turn.y + p.y * turn.x) + mid;
   gl_Position = vec4(p.x / half_.x - 1.0, 1.0 - p.y / half_.y, 0.0, 1.0);
-  at = v * 2.0; tex = (uv.xy + corner * uv.zw) / texSize; color = tint; white = flash; arc = uv; kind = vec4(turn.zw, more); size = full * px;
+  at = v * 2.0; tex = (uv.xy + corner * uv.zw) / texSize; inside = vec4(min(uv.xy, uv.xy + uv.zw) + 0.5, max(uv.xy, uv.xy + uv.zw) - 0.5) / texSize.xyxy; color = tint; white = flash; arc = uv; kind = vec4(turn.zw, more); size = full * px;
 }`;
 const FRAG = `#version 300 es
 precision highp float;
-in vec2 at, tex; in vec4 color, white; flat in vec4 arc, kind; flat in vec2 size;
+in vec2 at, tex; in vec4 color, white; flat in vec4 arc, kind, inside; flat in vec2 size;
 uniform sampler2D atlas; uniform float snap;
 out vec4 result;
 float bayer(ivec2 p) { int x = p.x & 3, y = p.y & 3, v = x ^ y; return float(((v & 1) << 3) | ((y & 1) << 2) | (v & 2) | ((y & 2) >> 1)) / 16.0; }
 void main() {
   vec4 c = vec4(1.0);
-  if (kind.x < 0.5) c = texture(atlas, tex);
+  // Mirrored and turned pictures would reach one pixel past their edge, where the atlas may keep something of a picture that was there before
+  if (kind.x < 0.5) c = texture(atlas, snap > 0.5 ? clamp(tex, inside.xy, inside.zw) : tex);
   else if (kind.x > 1.5) {
     float d = length(at), soft = snap > 0.5 ? 0.0001 : 3.0 / max(size.x, 1.0);
     if (kind.x > 3.5) { float a = pow(max(0.0, 1.0 - d), 2.0); c.a = snap > 0.5 ? floor(a * 7.0 + bayer(ivec2(gl_FragCoord.xy))) / 7.0 : a; }
