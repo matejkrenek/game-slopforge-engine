@@ -34,8 +34,8 @@ export function createGunfire(scene, { brightness = 26, color = '#ffb066', floor
     particles, lamp,
     get heat() { return heat; },
     pace: 1,   // how fast the time runs, 0.1 = ten times slower
-    // at = the muzzle as it is seen in the world, way = direction of the barrel, power about 0.5 to 1.3. flash and smoke = shares of the fire and of the gas that are left, up and side = shares of the gas that go up and to both sides, for things on the muzzle, see muzzle-device.js
-    shot(at, way, power = 1, { flash = 1, smoke = 1, up = 0, side = 0 } = {}) {
+    // at = the muzzle as it is seen in the world, way = direction of the barrel, power about 0.5 to 1.3. flash and smoke = shares of the fire and of the gas that are left, up and side = shares of the gas that go up and to both sides, jet = how strong the fire of that gas is, for things on the muzzle, see muzzle-device.js
+    shot(at, way, power = 1, { flash = 1, smoke = 1, up = 0, side = 0, jet = 1 } = {}) {
       const fierce = power * flash * rnd(0.55, 1.25), life = Math.max(REAL, Math.min(1, this.pace) * FLASH), front = d => at.clone().addScaledVector(way, d);
       fire.age = 0; fire.power = fierce; fire.life = life;
       lamp.position.copy(front(0.07));
@@ -51,9 +51,10 @@ export function createGunfire(scene, { brightness = 26, color = '#ffb066', floor
         const high = new THREE.Vector3(0, 1, 0).addScaledVector(way, -way.y).normalize(), right = way.clone().cross(high);
         for (const [out, share] of [[high, up], [right, side / 2], [right.clone().negate(), side / 2]]) {
           if (!share) continue;
+          const long = 0.16 * power * rnd(0.8, 1.25) * jet * Math.sqrt(share), wide = Math.sqrt(jet);
           const hole = d => front(-0.014 - d).addScaledVector(out, 0.012);
-          for (let i = 0; i < 2 && lit; i++) emit({ at: hole(i * 0.012).addScaledVector(out, 0.03), speed: out.clone().multiplyScalar(3), life: life * 0.9, size: [0.025, 0.035], along: Object.assign(out.clone(), { long: 0.16 * fierce * Math.sqrt(share) }), color: [13, 6.4, 2], shape: 'flame', fade: 0.8 });
-          for (let i = 0; i < 16 * share * smoke; i++) emit({ at: hole(rnd(0, 0.014)), speed: out.clone().multiplyScalar(rnd(1, 7)).add(ball(0.6)), life: rnd(0.7, 1.8), size: [0.02, rnd(0.14, 0.32)], color: SMOKE, opacity: rnd(0.06, 0.14) * power, rise: 0.03, fade: 1.7, drag: 7.5, fall: -0.12, stir: 0.5, spin: rnd(-0.8, 0.8), lit: true });
+          for (let i = 0; i < 2 && lit; i++) emit({ at: hole(i * 0.012).addScaledVector(out, 0.19 * long), speed: out.clone().multiplyScalar(3), life: life * 0.9, size: [0.025 * wide, 0.035 * wide], along: Object.assign(out.clone(), { long }), color: [13, 6.4, 2], shape: 'flame', fade: 0.8 });
+          for (let i = 0; i < 16 * share * smoke * jet; i++) emit({ at: hole(rnd(0, 0.014)), speed: out.clone().multiplyScalar(rnd(1, 7) * wide).add(ball(0.6)), life: rnd(0.7, 1.8), size: [0.02, rnd(0.14, 0.32)], color: SMOKE, opacity: rnd(0.06, 0.14) * power, rise: 0.03, fade: 1.7, drag: 7.5, fall: -0.12, stir: 0.5, spin: rnd(-0.8, 0.8), lit: true });
         }
       }
       // Powder that did not burn in the barrel

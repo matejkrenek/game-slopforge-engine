@@ -207,6 +207,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
       // The end of the device is the new muzzle. `on: false` = it is only in the hand yet
       const s = fitted = [...attached.values()].find(a => a.option.device && a.option.on !== false) ?? null;
       if (s?.option.device !== can?.spec) can = s ? deviceOf(s.option.device) : null;   // the same one stays warm
+      recoil.pace = can?.pace ?? 1;
       front = s ? s.object.getObjectByName(s.option.muzzle) ?? null : null; shot = null;
       if (isHeld()) firearm.take();
     },
