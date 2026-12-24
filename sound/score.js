@@ -2,6 +2,7 @@
 //   const score = createScore(); score.play('hall'); score.level(0.6) every frame; score.play('street') = into another song, slowly
 import { SITUATIONS, createMusic } from './music.js';
 import { openStore } from '../lib/store.js';
+import { onSound, soundAllowed } from './allowed.js';
 
 const { abs, exp, min, max } = Math;
 const EVERY = 0.4, FINE = 0.015;   // s between two changes of the mix, the smallest change worth it
@@ -25,8 +26,9 @@ export function createScore({ rise = 2, fall = 8, blend = 8, keep = 2 } = {}) {
   const music = createMusic({ keep }), off = new AbortController();
   let edits = {}, song = null, wanted = 0, now = 0, heard = -1, wait = 0, on = false, asked = false, loud = 0.8;
   openStore(list => { edits = Object.fromEntries(list.map(d => [d.situation, d.mix])); if (song) send(1); }, () => {}, 'sounds', d => d?.kind === 'music' && !!d.mix);
-  // A browser is silent before the first click or key
-  const wake = () => { if (on && song && !asked && navigator.userActivation?.hasBeenActive !== false) { asked = true; music.play().catch(e => { console.error(e); asked = false; }); } };
+  // At once where the browser allows it, otherwise after the first click or key
+  const wake = () => { if (on && song && !asked && soundAllowed()) { asked = true; music.play().catch(e => { console.error(e); asked = false; }); } };
+  const deaf = onSound(wake);
   for (const type of ['pointerup', 'keydown']) addEventListener(type, wake, { capture: true, signal: off.signal });
   document.addEventListener('visibilitychange', () => music.volume(document.hidden ? 0 : loud), { signal: off.signal });
   function send(seconds) {
@@ -57,6 +59,6 @@ export function createScore({ rise = 2, fall = 8, blend = 8, keep = 2 } = {}) {
     muffle: music.muffle,
     volume(v) { loud = v; if (!document.hidden) music.volume(v); },
     stop() { on = asked = false; music.stop(); },
-    dispose() { off.abort(); this.stop(); }
+    dispose() { off.abort(); deaf(); this.stop(); }
   };
 }

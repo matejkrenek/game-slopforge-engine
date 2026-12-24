@@ -4,6 +4,7 @@ import { RATE, render, dryLength } from '../sound/synth.js';
 import { sounds } from '../sound/sounds.js';
 import { defaults, resolve, voicesOf } from '../sound/pairing.js';
 import { createMusic, SITUATIONS } from '../sound/music.js';
+import { wakeUp } from '../sound/allowed.js';
 import { openStore } from '../lib/store.js';
 import { valid as validClip, isFolders } from '../lib/clip.js';
 import { worlds } from '../world/rules.js';
@@ -81,9 +82,9 @@ export function createSound(content) {
     ready,
     length: id => { const w = ready(id), s = content.sound(id); return w?.length ?? (s ? dryLength(s) : 0.5); },
     prepare(ids, then) { done = then; queue = [...new Set(ids)].filter(id => content.sound(id) && !ready(id)); if (queue.length) timer ??= setTimeout(work, 20); },
-    // Call from a click, otherwise the browser blocks the audio
+    // Where the browser blocks audio before the first click or key, it starts with that
     wake() {
-      if (!ctx) { ctx = new AudioContext(); out = ctx.createDynamicsCompressor(); out.connect(ctx.destination); }
+      if (!ctx) { ctx = wakeUp(new AudioContext()); out = ctx.createDynamicsCompressor(); out.connect(ctx.destination); }
       return ctx.state === 'running' ? Promise.resolve() : ctx.resume().catch(() => {});
     },
     play(id, vol = 1, from = 0) {

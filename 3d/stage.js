@@ -3,6 +3,7 @@
 // The counterpart of 2d/stage.js: the same loop, controls, screens and sounds, only the world is seen by a person
 import * as THREE from 'three';
 import { SITUATIONS, createMusic } from '../sound/music.js';
+import { onSound } from '../sound/allowed.js';
 import { createEffects } from '../sound/effects.js';
 import { openStore } from '../lib/store.js';
 import { createUiSounds } from '../ui/sounds.js';
@@ -51,7 +52,7 @@ export function createStage3d(host, options = {}) {
   const scene = new THREE.Scene(), person = createPerson(options.person), picture = createPicture(canvas, { ...options.look, quality: chosen === 'auto' ? 'high' : chosen });
   scene.add(person.hand);
   const first = { ...picture.look }, places = new Set();
-  let W = 640, H = HEIGHT, saved = [], moods = {}, screens = [], mood = null, song = false, used = null, drag = null, watch = createWatch(picture), last = live[0], locked = false, free = false, released = -1e9, asking = 0, built = null, turn = 0, done = false, here = null, busy = 0;
+  let W = 640, H = HEIGHT, saved = [], moods = {}, screens = [], mood = null, song = false, quiet = () => {}, used = null, drag = null, watch = createWatch(picture), last = live[0], locked = false, free = false, released = -1e9, asking = 0, built = null, turn = 0, done = false, here = null, busy = 0;
   const input = createInput(paper, { get w() { return W; }, get h() { return H; }, toWorld: (x, y) => ({ x, y }) }, { ...options, actions: { aim: ['Mouse2', 'Pad6'], run: ['ShiftLeft', 'ShiftRight', 'Pad10'], leanLeft: ['KeyQ'], leanRight: ['KeyE'], crouch: ['KeyC'], jump: ['Space'], ...options.actions } });
   const senses = createSenses();
   const sfx = createEffects({ reach: 60, side: 5, ...options.hearing }), uiSounds = createUiSounds(), music = createMusic();
@@ -301,7 +302,7 @@ export function createStage3d(host, options = {}) {
       const s = SITUATIONS.find(s => s.id === id);
       if (!s) return;
       music.set({ mix: { ...s.mix, ...moods[id] } });
-      if (!song && navigator.userActivation?.hasBeenActive !== false) { song = true; music.play().catch(e => { console.error(e); song = false; }); }
+      if (!song) { quiet(); quiet = onSound(() => { song = true; music.play().catch(e => { console.error(e); song = false; }); }); }
     },
     async start(screen = away || live[0]) {
       const mine = ++turn;
@@ -324,7 +325,7 @@ export function createStage3d(host, options = {}) {
       return stage;
     },
     // Leaves the picture as it is, start() goes on
-    stop() { turn++; clearTimeout(asking); loop.stop(); senses.reset(); if (locked) document.exitPointerLock(); input.clear(); sfx.stop(); uiSounds.stop(); music.stop(); song = false; },
+    stop() { turn++; clearTimeout(asking); loop.stop(); senses.reset(); if (locked) document.exitPointerLock(); input.clear(); sfx.stop(); uiSounds.stop(); quiet(); music.stop(); song = false; },
     resize,
     dispose() {
       stage.stop(); off.abort(); watcher.disconnect();

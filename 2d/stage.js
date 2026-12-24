@@ -1,6 +1,7 @@
 // Everything a 2D game needs, put together: canvas, loop, camera, controls, particles, sounds, music and the game UI above it.
 // const stage = createStage2d(element, { update(dt, stage) {}, draw(g, alpha, stage) {} }); stage.start()
 import { SITUATIONS, createMusic } from '../sound/music.js';
+import { onSound } from '../sound/allowed.js';
 import { createEffects } from '../sound/effects.js';
 import { openStore } from '../lib/store.js';
 import { createUiSounds } from '../ui/sounds.js';
@@ -52,7 +53,7 @@ export function createStage2d(host, options) {
   const camera = createCamera(), gfx = createGraphics(canvas, camera, options), particles = createParticles({ seed: options.seed }), pools = new Set();
   const input = createInput(paper, camera, options), sfx = createEffects(options.hearing), uiSounds = createUiSounds(), music = createMusic();
   const fx = createFx(particles, sfx);
-  let saved = [], moods = {}, screens = [], W = 640, H = HEIGHT, cursor = options.cursor ?? 'crosshair', mood = null, song = false, used = null, clicked = false;
+  let saved = [], moods = {}, screens = [], W = 640, H = HEIGHT, cursor = options.cursor ?? 'crosshair', mood = null, song = false, quiet = () => {}, used = null, clicked = false;
   const uiHost = {
     get screens() { return screens; }, theme: { skin: SKIN }, data, models,
     render: (id, size, ...rest) => spriteOf(id) ? spriteIcon(id, size) : options.render?.(id, size, ...rest) ?? null,
@@ -202,14 +203,14 @@ export function createStage2d(host, options) {
       options.onScreen?.(id, stage);
     },
     cursor(style) { cursor = style; if (isLive()) paper.style.cursor = style; },
-    // Situation of the music by id, a screen with its own `music` tunes it when it opens. Sound is allowed after the first click or key, until then it is only remembered
+    // Situation of the music by id, a screen with its own `music` tunes it when it opens. Where the browser waits for the first click or key, it plays right after that
     tune(id) {
       if (id === mood && song) return;
       mood = id;
       const s = SITUATIONS.find(s => s.id === id);
       if (!s) return;
       music.set({ mix: { ...s.mix, ...moods[id] } });
-      if (!song && navigator.userActivation?.hasBeenActive !== false) { song = true; music.play().catch(e => { console.error(e); song = false; }); }
+      if (!song) { quiet(); quiet = onSound(() => { song = true; music.play().catch(e => { console.error(e); song = false; }); }); }
     },
     ready: Promise.all([loadFonts(), loadSprites()]),
     async start(screen) {
@@ -223,7 +224,7 @@ export function createStage2d(host, options) {
       return stage;
     },
     // Leaves the picture as it is, start() goes on
-    stop() { loop.stop(); input.clear(); fx.clear(); sfx.stop(); uiSounds.stop(); music.stop(); song = false; },
+    stop() { loop.stop(); input.clear(); fx.clear(); sfx.stop(); uiSounds.stop(); quiet(); music.stop(); song = false; },
     resize,
     dispose() { stage.stop(); deaf(); off.abort(); watcher.disconnect(); gfx.dispose(); canvas.remove(); paper.remove(); }
   };
