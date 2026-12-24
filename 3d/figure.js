@@ -7,15 +7,97 @@
 //   player.target(mesh, 'foam', { marks: 0, onHit }) for figure.targets;  figure.fall({ part, way, power }); figure.rise();
 // The player can have the same body: createFigure(stage, { own: true, ... }). Nobody sees it from the inside, but its shadow falls into the world with those of the real arms and the weapon,
 //   and figure.targets are where bullets of others hit the player. It never moves the arms of first person: figure.pose(dt, gun.hands.arms); gun.update(dt); figure.draw(dt); show(false) hides the shadow
-// model = a skinned body without arms with bones pelvis, chest, head, arm_R, thigh_R, shin_R, foot_R and _L, each as the part of the same name in puppet.js. parts = a model for puppet.js inside of it, it is not drawn: bullets hit it and it falls
+// model = a skinned body without hands on a skeleton with the usual names of HumanIK and Mixamo: Hips > Spine > Spine1 > Spine2 > Neck > Head, Spine2 > RightShoulder > RightArm > RightForeArm > RightForeArmRoll > RightHand,
+//   Hips > RightUpLeg > RightLeg > RightFoot > RightToeBase and the same with Left. It may stand in any pose with its front to -Z, bones may have any axes. Those that are missing are left out, only Hips, Spine2, Head and the limbs must be there.
+//   RightForeArmRoll is the lower half of the forearm, it turns with the hand. Bones of the arms have the axes of those in the model of the arms (arms.js): +Y to the end, +Z the back of the hand.
+//   Hands are those of first person with their gloves, the mesh `sleeve` of the arms is replaced by the sleeves of the body
+// parts = a model for puppet.js inside of it, it is not drawn: bullets hit it and it falls
 import * as THREE from 'three';
 import { loadModel } from './models.js';
 import { createPerson } from './person.js';
 import { SHADE } from './picture.js';
 import { createPuppets } from './puppet.js';
 
-const { sin, cos } = Math, SIDES = [['R', 'right', 1], ['L', 'left', -1]];
+const { min, max, asin } = Math, SIDES = [['R', 'right', 1], ['L', 'left', -1]];
 const LOOSE = { thumb: [12, 14, 10, 0, 0], index: [22, 28, 16, 0, 0], middle: [28, 34, 20, 0, 0], ring: [32, 38, 22, 0, 0], little: [34, 40, 24, 0, 0] };   // fingers that hold nothing
+
+// The bones between two parts of the puppet: from which to which, and how far on the way each one is turned
+const TRUNK = { Hips: ['pelvis', 'chest', 0], Spine: ['pelvis', 'chest', 0.33], Spine1: ['pelvis', 'chest', 0.67], Spine2: ['pelvis', 'chest', 1], Neck: ['chest', 'head', 0.4], Head: ['chest', 'head', 1] };
+const LEG = { UpLeg: 'thigh', Leg: 'shin', Foot: 'foot' }, ARM = { Arm: 'upper', ForeArm: 'fore', ForeArmRoll: 'twist', Hand: 'hand' }, SIDE = { R: 'Right', L: 'Left' };
+const REACH = 0.032;   // m the shoulder goes after a hand that is far
+const FRONT = new THREE.Vector3(0, 0, -1), UNIT = new THREE.Vector3(1, 1, 1);
+// Turn of a limb from a to b whose front looks to `front`, as puppet.js turns its parts
+function along(a, b, front) {
+  const y = a.clone().sub(b).normalize(), z = front.clone().addScaledVector(y, -front.dot(y)).normalize().negate();
+  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(y.clone().cross(z), y, z));
+}
+
+// The skeleton of the body, moved by the parts of the puppet and by the bones of the arms. Every bone gets its place in the world
+function createRig(root, inside) {
+  root.updateMatrixWorld(true); inside.root.updateMatrixWorld(true);
+  const bones = {}, rest = {}, list = [], world = new Map();
+  root.traverse(o => {
+    if (!o.isBone) return;
+    bones[o.name] = o; list.push(o);
+    rest[o.name] = { p: o.getWorldPosition(new THREE.Vector3()), q: o.getWorldQuaternion(new THREE.Quaternion()) };
+    world.set(o, { p: new THREE.Vector3(), q: new THREE.Quaternion() });
+  });
+  for (const n of ['Hips', 'Spine2', 'Head', ...Object.values(SIDE).flatMap(s => ['Arm', 'ForeArm', 'Hand', 'UpLeg', 'Leg', 'Foot'].map(b => s + b))]) if (!bones[n]) throw new Error(`The figure has no bone "${n}", it has: ${Object.keys(bones).join(', ')}`);
+  // Where the joints of the trunk of the puppet are in the body: its height and legs may differ
+  const joint = n => inside.part(n).getWorldPosition(new THREE.Vector3()).sub(inside.part('pelvis').getWorldPosition(new THREE.Vector3())).add(rest.Hips.p), pivot = { pelvis: joint('pelvis'), chest: joint('chest'), head: joint('head') };
+  const trunk = Object.entries(TRUNK).filter(([n]) => bones[n]).map(([n, [a, b, k]]) => ({ to: world.get(bones[n]), a, b, k, rest: rest[n].q, fromA: rest[n].p.clone().sub(pivot[a]), fromB: rest[n].p.clone().sub(pivot[b]) }));
+  const limbs = SIDES.map(([s, side]) => {
+    const name = n => SIDE[s] + n, get = n => bones[name(n)] && world.get(bones[name(n)]), at = n => rest[name(n)].p;
+    const turns = { UpLeg: along(at('UpLeg'), at('Leg'), FRONT), Leg: along(at('Leg'), at('Foot'), FRONT), Foot: new THREE.Quaternion() };
+    const legs = Object.entries(LEG).map(([n, part]) => ({ to: get(n), part: `${part}_${s}`, off: turns[n].invert().multiply(rest[name(n)].q) }));
+    const shoulder = bones[name('Shoulder')] && { to: get('Shoulder'), rest: rest[name('Shoulder')].q, from: at('Shoulder').clone().sub(pivot.chest), way: at('Arm').clone().sub(at('Shoulder')).normalize() };
+    const toe = bones[name('ToeBase')] && { to: get('ToeBase'), rest: rest[name('ToeBase')].q, from: at('ToeBase').clone().sub(at('Foot')) };
+    return { s, side, legs, shoulder, toe, ankle: at('Foot').y, arms: Object.entries(ARM).filter(([n]) => bones[name(n)]).map(([n, bone]) => ({ to: get(n), bone })) };
+  });
+  const v = new THREE.Vector3(), w = new THREE.Vector3(), q = new THREE.Quaternion(), m = new THREE.Matrix4(), size = new THREE.Vector3(), back = new THREE.Matrix4();
+  return {
+    // one = the puppet, arms = from arms.js or null, limp = he fell, loose = the arms have shoulders of their own, those of first person
+    set(one, arms, limp, loose) {
+      const { parts: P, turns: Q, scale: k, sunk } = one;
+      for (const { to, a, b, k: share, rest, fromA, fromB } of trunk) {
+        q.slerpQuaternions(Q[a], Q[b], share);
+        v.copy(fromA).multiplyScalar(k).applyQuaternion(Q[a]).add(P[a]); w.copy(fromB).multiplyScalar(k).applyQuaternion(Q[b]).add(P[b]);
+        to.p.lerpVectors(v, w, share); to.q.copy(q).multiply(rest);
+      }
+      for (const { s, side, legs, shoulder, toe, ankle, arms: chain } of limbs) {
+        for (const { to, part, off } of legs) { to.p.copy(P[part]); to.q.copy(Q[part]).multiply(off); }
+        if (toe) {   // the heel goes up, the toes stay on the ground
+          const foot = 'foot_' + s, up = v.copy(FRONT).applyQuaternion(Q[foot]).y, near = limp ? 0 : max(0, min(1, 1 - (P[foot].y - one.position.y - ankle * k - 0.1) / 0.1));
+          toe.to.p.copy(toe.from).multiplyScalar(k).applyQuaternion(Q[foot]).add(P[foot]);
+          toe.to.q.copy(Q[foot]).multiply(q.setFromAxisAngle(w.set(1, 0, 0), min(0.75, max(0, -asin(max(-1, min(1, up))))) * near)).multiply(toe.rest);
+        }
+        if (arms) for (const { to, bone } of chain) arms[side].bones[bone].matrixWorld.decompose(to.p, to.q, size);
+        const [upper, fore] = chain, start = P['arm_' + s];
+        if (arms) {
+          if (loose) {   // the sleeve goes to the shoulder of the body
+            v.set(0, 1, 0).applyQuaternion(upper.to.q); w.subVectors(fore.to.p, start).normalize();
+            upper.to.q.premultiply(q.setFromUnitVectors(v, w)); upper.to.p.copy(start);
+          }
+        } else for (const { to, bone } of chain) { const part = { upper: 'arm_', fore: 'fore_', twist: 'fore_', hand: 'hand_' }[bone] + s; to.p.copy(P[part]); to.q.copy(Q[part]).multiply(q.setFromAxisAngle(w.set(1, 0, 0), Math.PI)); }
+        if (shoulder) {
+          const { to, rest, from, way } = shoulder;
+          to.p.copy(from).multiplyScalar(k).applyQuaternion(Q.chest).add(P.chest);
+          v.copy(way).applyQuaternion(Q.chest); w.subVectors(upper.to.p, to.p).normalize();
+          to.q.setFromUnitVectors(v, w).multiply(Q.chest).multiply(rest);
+        }
+      }
+      size.copy(UNIT).multiplyScalar(k);
+      root.updateMatrixWorld(true);
+      for (const o of list) {   // parents come first
+        const { p, q } = world.get(o);
+        p.y -= sunk;
+        o.matrixWorld.compose(p, q, size);
+        m.multiplyMatrices(back.copy(o.parent.matrixWorld).invert(), o.matrixWorld).decompose(o.position, o.quaternion, o.scale);
+      }
+      root.updateMatrixWorld(true);
+    }
+  };
+}
 
 // What createFirearm and other parts of a stage need, for somebody else than the player. input = what he does: input.press('fire', true)
 export function createDouble(stage, { person: options = {}, outside = true } = {}) {
@@ -38,10 +120,9 @@ export function createDouble(stage, { person: options = {}, outside = true } = {
 export async function createFigure(actor, { model, parts, tint = {}, scale = 1, own = false }) {
   const { scene, person } = actor, [body, inside] = await Promise.all([loadModel(model), loadModel(parts)]), puppets = createPuppets(scene, inside, { most: 1, solids: person.walls, onThud: (one, part, speed, at) => figure.onThud?.(part, speed, at) });
   for (const o of puppets.sheets) o.visible = false;
-  const one = puppets.add({}), bones = {}, painted = new Map(), m = new THREE.Matrix4(), v = new THREE.Vector3(), w = new THREE.Vector3(), q = new THREE.Quaternion(), X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3(), flat = new THREE.Quaternion();
+  const one = puppets.add({}), rig = createRig(body.root, inside), painted = new Map(), m = new THREE.Matrix4(), v = new THREE.Vector3(), w = new THREE.Vector3(), q = new THREE.Quaternion(), X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3(), flat = new THREE.Quaternion();
   one.scale = scale;
   body.root.traverse(o => {
-    if (o.isBone) bones[o.name] = o;
     if (!o.isSkinnedMesh) return;
     o.frustumCulled = false; o.material = o.material.clone();
     if (own) { o.layers.set(SHADE); o.castShadow = true; }
@@ -72,11 +153,15 @@ export async function createFigure(actor, { model, parts, tint = {}, scale = 1, 
       if (!arms || limp || own) return;
       arms.root.updateWorldMatrix(true, false);
       m.copy(arms.root.matrixWorld).invert();
-      for (const [s, side] of SIDES) arms[side].shoulder.copy(one.parts['arm_' + s]).applyMatrix4(m);
+      for (const [s, side] of SIDES) {
+        const shoulder = arms[side].shoulder.copy(one.parts['arm_' + s]);
+        if (posture.arms) { v.subVectors(reach[s].wrist, shoulder); const far = v.length(); shoulder.addScaledVector(v, REACH * max(0, min(1, (far - 0.25) / 0.25)) / far); }   // the shoulder goes a little after the hand
+        shoulder.applyMatrix4(m);
+        for (const o of arms[side].meshes) if (o.name === 'sleeve') o.visible = false;
+      }
     },
     // After the weapon: everything where it is drawn
     draw(dt = 0) {
-      const { parts: P, turns: Q } = one;
       if (arms) {
         arms.root.updateWorldMatrix(true, false);
         if (limp && !own) lie(dt);
@@ -87,17 +172,8 @@ export async function createFigure(actor, { model, parts, tint = {}, scale = 1, 
         }
         if (!limp) posture.arms = reach;
       }
-      for (const name in bones) {
-        const b = bones[name];
-        b.position.copy(P[name]).setY(P[name].y - one.sunk); b.quaternion.copy(Q[name]); b.scale.setScalar(one.scale);
-        const s = name.startsWith('arm_') && !limp && arms ? reach[name[4]] : null;
-        if (s) {   // where the arm really is in this frame
-          Y.subVectors(P[name], s.elbow).normalize(); Z.set(0, 0, 1).applyQuaternion(Q[name]);
-          Z.addScaledVector(Y, -Z.dot(Y)).normalize();
-          b.quaternion.setFromRotationMatrix(m.makeBasis(X.crossVectors(Y, Z), Y, Z));
-        }
-      }
-      body.root.updateMatrixWorld(true);
+      arms?.root.updateMatrixWorld(true);
+      rig.set(one, arms, limp, own);
     },
     hit(part, way, power) { one.hit(part, way, power); },
     fall(how) { if (limp) return; limp = true; one.fall(how); },

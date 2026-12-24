@@ -256,7 +256,8 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   else {
     pose();
     // Its textures go to the graphics card now, not when it is drawn for the first time
-    for (const root of [gun.root, arms?.root]) root?.traverse(o => { for (const m of [o.material ?? []].flat()) for (const v of Object.values(m)) if (v?.isTexture) stage.picture.renderer.initTexture(v); });
+    const graphics = stage.picture?.renderer;   // none = it is only looked at, see take.js
+    if (graphics) for (const root of [gun.root, arms?.root]) root?.traverse(o => { for (const m of [o.material ?? []].flat()) for (const v of Object.values(m)) if (v?.isTexture) graphics.initTexture(v); });
   }
   return firearm;
 }

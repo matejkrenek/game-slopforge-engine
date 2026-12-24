@@ -4,7 +4,7 @@
 // `at` is the wrist and `turn` the hand in the space of arms.root: an unturned hand has its fingers to -Z and its back up. Metres; fingers in degrees added to the resting hand:
 // three joints from the knuckle to the tip, more = closed, spread = to the thumb, roll = around the finger. The same numbers mean the same shape on both hands.
 //   await arms.wear(url) puts on other gloves: a model with the same skeleton, its meshes come instead of those with the same name, the rest stays. Nothing = back to what the model has
-// outside: true = arms of somebody who is seen: the shoulders stay where they are, the wrists bend as they must, and the sleeves are narrow at the top, so that they fit into a jacket (figure.js)
+// outside: true = arms of somebody who is seen: the shoulders stay where they are and the wrists bend as they must (figure.js)
 // The model has bones upper, fore, twist (lower forearm, turns with the hand), hand and thumb1 to little3. In each +Y runs along it and +Z is the back of the finger or hand.
 import * as THREE from 'three';
 import { loadModel } from './models.js';
@@ -159,33 +159,12 @@ function createArm(root, side, { shoulder, elbow, wrist, outside }) {
   return arm;
 }
 
-// The upper end of a sleeve goes into another one: points near the shoulder come closer to the bone
-function narrow(mesh, arm) {
-  const { boneInverses, bones } = mesh.skeleton, i = bones.indexOf(arm.bones.upper), g = mesh.geometry, { position: p, skinIndex, skinWeight } = g.attributes, v = V(), upper = arm.bones.fore.position.length();
-  if (i < 0) return;
-  const to = new THREE.Matrix4().multiplyMatrices(boneInverses[i], mesh.bindMatrix), back = to.clone().invert(), a = p.clone();
-  let some = false;
-  for (let n = 0; n < p.count; n++) {
-    let share = 0;
-    for (let k = 0; k < 4; k++) if (skinIndex.getComponent(n, k) === i) share += skinWeight.getComponent(n, k);
-    if (share < 0.9) continue;
-    v.fromBufferAttribute(p, n).applyMatrix4(to);
-    const k = min(1, max(0, 1 - v.y / (upper * 0.55)));   // +Y goes from the shoulder to the elbow
-    if (!k) continue;
-    v.x *= 1 - 0.5 * k; v.z *= 1 - 0.5 * k;
-    v.applyMatrix4(back);
-    a.setXYZ(n, v.x, v.y, v.z); some = true;
-  }
-  if (some) { mesh.geometry = g.clone().setAttribute('position', a); }
-}
-
 // shoulder = where the right one is, elbow = the way the right elbow points, wrist = degrees it bends at most: to the palm or back, and to the sides
 export async function createArms(url, { shoulder = [0.19, -0.2, 0.18], elbow = [0.45, -1, 0.1], wrist = [10, 24], outside = false } = {}) {
   const files = await Promise.all([loadModel(url), loadModel(url)]), root = new THREE.Group();
   root.name = 'arms';
   mirrored(files[1].root);
   const [right, left] = files.map((f, i) => { const g = new THREE.Group(); g.add(f.root); root.add(g); return createArm(f.root, i ? 'left' : 'right', { shoulder: [shoulder[0] * (i ? -1 : 1), shoulder[1], shoulder[2]], elbow: [elbow[0] * (i ? -1 : 1), elbow[1], elbow[2]], wrist, outside }); });
-  if (outside) for (const arm of [right, left]) for (const o of arm.meshes) narrow(o, arm);
   // Other gloves hang on the same bones. A later call wins even when its model loads sooner
   const own = [right, left].map(a => a.meshes), sets = new Map();
   let wanted = 0;
