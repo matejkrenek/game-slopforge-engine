@@ -80,6 +80,13 @@ Only in projects with `start({ play })`, the others always show their editors. O
 
 What the game says about itself is in `export/export.json` and `export/icon.png`, see Export.
 
+The format `desktop` makes from those apps what players download (`installer.mjs`, electron-builder), for both systems from either:
+- `<program>-<version>-windows-setup.exe` installs for one person without asking for an administrator, in English or Czech by the system. The folder can be changed, there are shortcuts on the desktop and in Start, a newer version goes over the old one, uninstalling keeps saved games. Windows knows the program by `name` of `package.json` (`idOf` in `build.mjs`), never change it after a release
+- `<program>-<version>-linux.AppImage` is one file: allow it to run and start it, nothing is installed
+- `--portable` adds the unpacked programs in a `.zip`
+
+Neither is signed, so Windows warns about an unknown publisher until enough people have it or the game has a certificate. `uninstaller.mjs` is there so that Linux does not need wine. On GitHub the workflow of the exports installs, plays and uninstalls every one of them (jobs `windows` and `linux`).
+
 `main.mjs` is the program, `preload.cjs` gives the page `window.desktop`, which the engine offers as `desktop` (null in a browser): `desktop.quit()`, the whole screen (used by `fullscreen`) and files for `openStore`, so saved games are plain JSON files with a backup. `tools/offline.mjs` lays libraries from the CDN and fonts from Google next to the page, so the app never needs the internet, and turns the developer mode off for good (`data-dev="locked"`). `--smoke=<picture>` starts the app, takes a picture after 20 seconds and ends with 0 when there was no error.
 
 ## Folders
