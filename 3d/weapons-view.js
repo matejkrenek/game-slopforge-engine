@@ -400,11 +400,11 @@ export function createWeaponsView(root, setSub) {
     const all = partsOf(), p = all.find(x => x.id === picked), wide = weapon.width ?? 0.016, writes = all.some(x => x.layer);
     const cutRange = range('Place of the cut', -wide, wide, 0.0002, cut ?? 0, v => { cut = v; place(); });
     cutRange.hidden = cut === null;
-    const list = live ? live.moves : panel && hands && weapon.moves?.list || [], play = id => { if (!live) return panel.perform(id); live.play(move = id); drawSide(); };
+    const list = live ? live.moves.length > 1 ? live.moves : [] : panel && hands && weapon.moves?.list || [], play = id => { if (!live) return panel.perform(id); live.play(move = id); drawSide(); };
     side.replaceChildren(
       ...list.length ? [el('h2', { textContent: 'Animations' })] : [],
       ...[...new Set(list.map(m => m.group))].flatMap(g => [el('h3', { textContent: g }), el('div', { className: 'w-buttons' }, ...list.filter(m => m.group === g).map(m => button(m.name, m.id === move, () => play(m.id))))]),
-      ...live ? [range('Speed', 0, 1, 0.05, speed, v => { speed = v; })] : [],
+      ...live && list.length ? [range('Speed', 0, 1, 0.05, speed, v => { speed = v; })] : [],
       ...(live?.choices ?? []).flatMap(({ name, options, get, pick }) => [el('h2', { textContent: name }), el('div', { className: 'w-buttons' }, ...options.map(o => button(o.name, get() === o.id, () => { pick(o.id); drawSide(); })))]),
       ...weapon.fill && !panel ? [range(weapon.fill.name, 0, weapon.fill.max, 1, filled, v => { filled = v; pose = weapon.fill.pose(v); place(); })] : [],
       ...(weapon.attachments ?? []).flatMap(({ id, name, options }) => [el('h2', { textContent: name }), el('div', { className: 'w-buttons' },
