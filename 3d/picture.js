@@ -2,7 +2,7 @@
 // Things in the hand (layer HELD) are drawn over the world with a camera of their own, so they never cut into a wall and keep their proportions.
 // const picture = createPicture(canvas, { exposure: 1 }); picture.resize(w, h); picture.render(scene, camera, heldCamera)
 import * as THREE from 'three';
-import { QUALITY } from './quality.js';
+import { QUALITY, mix } from './quality.js';
 import { breath } from './surfaces.js';
 import { createShadows } from './shadows.js';
 import { createDepth } from './depth.js';
@@ -134,7 +134,7 @@ void main() {
 }`;
 
 // look: exposure, bloom (0 to 1), ao (0 to 1), aoReach [metres in the world, in the hand], vignette, grain, tone (a tone mapping of three.js)
-export function createPicture(canvas, { quality = 'high', ...look } = {}) {
+export function createPicture(canvas, { quality = 'high', details, ...look } = {}) {
   look = { exposure: 1, bloom: 0.06, ao: 1, aoReach: [0.35, 0.02], vignette: 0.25, grain: 0.025, tone: THREE.ACESFilmicToneMapping, ...look };
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, depth: false, stencil: false, alpha: false, powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = true;
@@ -157,7 +157,8 @@ export function createPicture(canvas, { quality = 'high', ...look } = {}) {
   const down = shader(DOWN, { map: null, dot_: vec(), first: 0 }), up = shader(UP, { map: null, dot_: vec(), power: 1 }, { blending: THREE.AdditiveBlending, transparent: true });
   const final = shader(FINAL, { map: null, glow: null, bloom: look.bloom, vignette: look.vignette, grain: look.grain, time: 0, aspect: 1, daze: 0, dark: 0, shake: new THREE.Vector4(0, 0, 0, 1) }, { toneMapped: true });
 
-  let level = QUALITY[quality] ? quality : 'high', q = QUALITY[level], W = 0, H = 0, targets = null, size = [0, 0, 1], frame = 0;
+  const valuesOf = (id, details) => id === 'custom' ? mix(details) : QUALITY[id];
+  let level = valuesOf(quality) ? quality : 'high', q = valuesOf(level, details), W = 0, H = 0, targets = null, size = [0, 0, 1], frame = 0;
   const target = (w, h, more) => new THREE.WebGLRenderTarget(Math.max(1, Math.round(w)), Math.max(1, Math.round(h)), { type: THREE.HalfFloatType, depthBuffer: false, ...more });
   const drawn = (w, h) => target(w, h, { depthBuffer: true, samples: q.samples, depthTexture: new THREE.DepthTexture(Math.round(w), Math.round(h), THREE.UnsignedIntType) });
   function free() {
@@ -208,7 +209,15 @@ export function createPicture(canvas, { quality = 'high', ...look } = {}) {
     shock: null,   // what shakes the finished picture: { x, y, roll, zoom, daze, dark }, see senses.js
     get quality() { return level; },
     get size() { return { w: W, h: H }; },
-    setQuality(id) { if (!QUALITY[id] || id === level) return; level = id; q = QUALITY[id]; if (size[0]) make(); picture.onQuality?.(id); },
+    // A level of quality.js, or 'custom' and its details
+    setQuality(id, details) {
+      const next = valuesOf(id, details);
+      if (!next || id === level && Object.keys(next).every(key => next[key] === q[key])) return;
+      level = id; q = next;
+      shadows.forget();
+      if (size[0]) make();
+      picture.onQuality?.(id);
+    },
     onQuality: null,
     resize(w, h, dpr = 1) { if (w === size[0] && h === size[1] && dpr === size[2]) return; size = [w, h, dpr]; make(); },
     // held = camera for the things in the hand, null = nothing is held, touching = the hands work on something in the world, so their shadow falls on it too
