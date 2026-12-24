@@ -1,13 +1,20 @@
 // Finished models with textures (glTF), for example from Blender. Units are metres, forward is -Z, up is +Y.
 // const pistol = await loadModel(new URL('./pistol.gltf.json', import.meta.url)); scene.add(pistol.root); pistol.part('slide').position.z = 0.03
 import * as THREE from 'three';
+import { fromSlim } from './slim.js';
 
 const files = new Map();
 // A published page gives .glb and .bin only to its owner and may not fetch data: addresses. So a model is best kept as <name>.gltf.json: ordinary glTF
 // with the geometry inside in base64 and pictures as PNG beside it. Here it is put together into a GLB in memory
+function bytes(base64) {
+  if (Uint8Array.fromBase64) return Uint8Array.fromBase64(base64);
+  const text = atob(base64), out = new Uint8Array(text.length);
+  for (let i = 0; i < out.length; i++) out[i] = text.charCodeAt(i);
+  return out;
+}
 function pack(gltf) {
-  const pad = n => (n + 3) & ~3, bin = Uint8Array.from(atob(gltf.buffers[0].uri.split(',')[1]), c => c.charCodeAt(0));
-  const text = new TextEncoder().encode(JSON.stringify({ ...gltf, buffers: [{ ...gltf.buffers[0], uri: undefined }] })), start = 20 + pad(text.length);
+  const pad = n => (n + 3) & ~3, bin = gltf.slim ? fromSlim(gltf, bytes(gltf.slim.data)) : bytes(gltf.buffers[0].uri.split(',')[1]);
+  const text = new TextEncoder().encode(JSON.stringify({ ...gltf, slim: undefined, buffers: [{ ...gltf.buffers[0], uri: undefined }] })), start = 20 + pad(text.length);
   const glb = new Uint8Array(start + 8 + pad(bin.length)), view = new DataView(glb.buffer);
   glb.fill(32, 20, start);   // JSON is padded by spaces
   glb.set(text, 20);
@@ -20,15 +27,15 @@ function pack(gltf) {
 async function open(from) {
   const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');   // only for games that need it
   const loader = new GLTFLoader();
-  // Textures inside a model are read as pictures, not fetched: a published page may not fetch blob: addresses either
-  loader.register(parser => { parser.textureLoader = new THREE.TextureLoader(parser.options.manager); return { name: 'pictures' }; });
+  // Pictures beside a model are decoded away from the page, so it does not stand still. Those inside a model are read as ordinary pictures, not fetched: a published page may not fetch blob: addresses either
+  loader.register(parser => { if (parser.json.images?.some(i => i.bufferView !== undefined)) parser.textureLoader = new THREE.TextureLoader(parser.options.manager); return { name: 'pictures' }; });
   if (from instanceof ArrayBuffer) return loader.parseAsync(from, '');
   const url = new URL(from, document.baseURI), r = await fetch(url);
   if (!r.ok) throw new Error(`${url} HTTP ${r.status}`);
   const base = new URL('.', url).href;
   if (!/\.json$/.test(url.pathname)) return loader.parseAsync(await r.arrayBuffer(), base);
   const gltf = await r.json();
-  return loader.parseAsync(gltf.buffers?.length === 1 && gltf.buffers[0].uri?.startsWith('data:') ? pack(gltf) : JSON.stringify(gltf), base);
+  return loader.parseAsync(gltf.slim || gltf.buffers?.length === 1 && gltf.buffers[0].uri?.startsWith('data:') ? pack(gltf) : JSON.stringify(gltf), base);
 }
 // from = address or the data of a file (ArrayBuffer). Every call gives a copy of its own, geometry and textures are shared.
 // Returns { root, part(name), parts: Map, clips }; an unknown part is an error, so a renamed one is found at once
