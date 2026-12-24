@@ -26,5 +26,6 @@ for (const f of files) {
 // Modules of the engine that the game imports by their own path, such as those its tests run in Node, stay files of their own with all they import
 const own = new Set(), importsOf = f => [...readFileSync(f.path, 'utf8').matchAll(/(?:from|import)\s*\(?\s*['"](\.[^'"]+)['"]/g)].map(m => join(dirname(f.as), m[1]).replaceAll('\\', '/')), keep = name => { const f = files.find(x => x.as === name); if (!f || own.has(f)) return; own.add(f); importsOf(f).forEach(keep); };
 for (const f of files) if (!f.as.startsWith('engine/') && f.as.endsWith('.js')) importsOf(f).filter(name => name.startsWith('engine/') && name !== 'engine/engine.js').forEach(keep);
+for (const [, name] of readFileSync(join(root, 'index.html'), 'utf8').matchAll(/<script src="(?:\.\/)?(engine\/[^"]+)"/g)) keep(name);   // plain scripts of the page
 for (const [as, from] of extra) copyFileSync(from, join(out, as));
 console.log(JSON.stringify([...files.filter(f => !f.as.startsWith('engine/') || own.has(f)), ...['engine.js', 'engine.css', ...extra.keys()].map(name => ({ as: 'engine/' + name, path: join(out, name) }))], null, 1));

@@ -3,6 +3,7 @@
 export { start } from './start.js';
 export { extend } from './extend.js';
 export { dev } from './lib/dev.js';
+export { loading } from './lib/loading.js';
 export { default as models } from './models/index.js';
 export { default as crates, OPEN as CRATE_OPEN, shiver } from './models/crates.js';
 export { typeOf, SETS, SLOTS, GROUPS } from './lib/types.js';
@@ -108,7 +109,7 @@ export { PARTS, createPuppets } from './3d/puppet.js';
 export { createRagdoll } from './3d/ragdoll.js';
 export { createFlow } from './3d/flow.js';
 export { MARKS3D, createMarks } from './3d/marks.js';
-export { createGunfire } from './3d/gunfire.js';
+export { createGunfire, spareLamps } from './3d/gunfire.js';
 export { createGlass, createMark, fitOptic } from './3d/optics.js';
 export { PARTICLE_SHAPES, createParticles3d } from './3d/particles.js';
 export { glide, spring } from './3d/spring.js';
