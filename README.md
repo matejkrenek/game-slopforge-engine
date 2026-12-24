@@ -23,7 +23,7 @@ Raise `version` in `package.json` on every change of the public interface and sa
 
 An artifact holds at most 512 files. A game that has more lists them with `node engine/tools/pack.mjs .`, which joins the engine into one script and one stylesheet (it needs npm for esbuild). When a game changes to it, the old files under `engine/` have to be removed from the artifact.
 
-`node tools/site.mjs <project> <new folder>` makes the same page for players, for a server of plain files such as GitHub Pages: the developer mode is off there and saved games stay in the browser. `tools/join.mjs` joins its code, the engine and libraries into a few small files in `code/`, named by their content, so a browser never mixes two versions. What the game loads by `import()` stays apart and is downloaded only when it is needed. Sounds, pictures and models lie where they were, so take their addresses from `new URL('./file.ogg', import.meta.url)`. A module that is loaded by an address put together in the code cannot be joined and is left as it is, the command lists such files. Fonts from Google come along, until the first view is open the page shows the name of the game on its `background`, and it loads again, twice at most, when its code does not come. The icon, `description` and `url` of `export/export.json` go to its head for browsers and links. All this needs npm. There is no database, so edits made in the editors have to come with the project: `extend({ edits: { tables: [documents] } })`, by the collections of Saved edits. Where there is a database, they are not used.
+`node tools/site.mjs <project> <new folder>` makes the same page for players, for a server of plain files such as GitHub Pages: the developer mode is off there and saved games stay in the browser. `tools/join.mjs` joins its code, the engine and libraries into a few small files in `code/`, named by their content, so a browser never mixes two versions. What the game loads by `import()` stays apart and is downloaded only when it is needed. Sounds, pictures and models lie where they were, so take their addresses from `new URL('./file.ogg', import.meta.url)`. A module that is loaded by an address put together in the code cannot be joined and is left as it is, the command lists such files. Fonts from Google come along, until the first view is open the page shows its loading page (below), and it loads again, twice at most, when its code does not come. The icon, `description` and `url` of `export/export.json` go to its head for browsers and links. All this needs npm. There is no database, so edits made in the editors have to come with the project: `extend({ edits: { tables: [documents] } })`, by the collections of Saved edits. Where there is a database, they are not used.
 
 ## Export
 In the editors it is the view **Export** at the bottom of the bar: choose formats and get files. Started by `npm start` it makes them right there. A published page cannot, so it leads to the workflow Export of the game on GitHub, `extend({ project: { repo: 'owner/name' } })` says where that is.
@@ -76,6 +76,18 @@ jobs:
 ## Developer mode
 Only in projects with `start({ play })`, the others always show their editors. On, the page has the bar with all views. Off, it is only the view `play`: no bar, no editors, nothing of them is loaded, and addresses of other views do nothing. It is on by default, off where `index.html` says `<html data-dev="off">`. The button Only game in the bar turns it off, Ctrl + Alt + D switches it anywhere, also in the middle of a game, `?dev` and `?dev=0` in the address too, and the browser remembers it. A game asks `dev.on` and `dev.watch(fn)` for its own tools (`lib/dev.js`).
 
+## Loading page
+What the player sees before the first screen belongs to the game, in its look. It is one element of `index.html`, with its style in the head, and the script of the engine right after it:
+```html
+<div id="loading" role="status" aria-label="Loading" data-more="60">…</div>
+<script src="engine/lib/loading-bar.js"></script>
+```
+- The script writes how far it is, 0 to 1, into the style `--done` of the element. A bar is then `transform:scaleX(var(--done))` with a transition
+- `data-more` = MB of models, pictures and sounds that come before the first screen, unpacked, without it only code is counted
+- Fonts and pictures of its own should be inside the page, others would come too late
+- The engine fades it out over the first view. A view that is not ready when it is shown keeps it longer by `loading.until(promise)` in its `show()`
+- When the code does not come, the `catch` of `index.html` writes it there. A game without the element gets a plain page with its name, only in the page for players
+
 ## Apps for Windows and Linux
 `desktop/` makes a program from a game with `start({ play })`: the page for players in a window of Electron. `npm ci --prefix engine/desktop` once, then
 - `node engine/desktop/build.mjs . --run` starts the game, `node engine/desktop/build.mjs . win32 linux` makes the apps in `node_modules/.desktop/`, both from any system
@@ -98,6 +110,7 @@ Neither is signed, so Windows warns about an unknown publisher until enough peop
 - `weapon/`: weapons as machines, see below
 - `3d/`: realistic 3D in first person, see below
 - `speech/`: voices that say any text, see Story: `speech` playing and the download, `voice-model` the model in a worker, `voices` what a voice is, `words` numbers and sentences, `characters` who has which
+- `studio/`: the logo of the studio before a game, see below: `logo` its place on the page, `scene` the timeline, camera, sparks and light, `letters` shapes of the letters, `metal` painted metals and the room mirrored in them, `hall` what stands around, `sounds`
 - `net/`: multiplayer straight between browsers, see below: `room` the connection, `clock` the shared time, `trail` smooth movement of the others
 - `export/`: exports of games: `export` the command, `settings` what a game says about itself, `tools` what formats share, `formats/` one file each
 - `demo/`: demo content of the standalone engine, `bugs.js` is a small 2D game, `room.js` a small first person scene, `duel.js` a game for two over the internet
@@ -250,6 +263,16 @@ stage.start();   // opens the screen `away`, a click on it locks the mouse and g
 - **Objects view** (`3d/weapons-view.js`): `extend({ weapons: [...] })` adds it. Every weapon, magazine, round or other thing is there on its own: turn it around, spread it apart, cut it open, pick a part, and with `mechanics` play how it works. `folder` sorts them into folders, such as Weapons and Magazines. Format in `3d/weapons.js`
 - **Surfaces and shapes in code**: `makeSurface({ metres, paint(p, x, y) })` computes colour, bumps, roughness and metal of a repeating surface, `rough` and `tiled` are its noises. `box(w, h, d, edge)` has rounded edges and `turned(profile)` is a part from a lathe, both with uv in metres. Sharp edges look artificial, round them a little
   - Surfaces take seconds. `await gradually(() => createMaterials())` computes those made inside a few rows at a time, so the page goes on. `const rest = pace(); ... await rest()` does the same for any long work in steps
+
+## Logo of the studio
+"RATOS PRESENTS" forged in 3D (`studio/`), 6.9 s long, for any game that wants it before its menu. It covers the game while that is loading, then waits for a key where the browser allows no sound without one, plays, and another key or click skips it. Any moment of the picture is drawn from its time alone and all of it is thrown away at the end.
+
+```js
+extend({ soundFolders: { 'Studio': studioSounds } });
+const logo = createStudioLogo(element, { sfx: stage.uiSounds, loading: 'Loading…', press: 'Press any key', font: "600 18px 'Barlow Condensed'" });
+await logo.play(loaded);   // loaded = a promise of the game behind. Do not let the game draw meanwhile
+logo.leave();              // fades away over whatever is there now. Before the end it only breaks the logo off
+```
 
 ## Downloads
 Sprites and Sounds have a Download button under the list, single things and folders also have it in their menus. Always the current state with saved edits.

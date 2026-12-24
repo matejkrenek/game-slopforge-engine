@@ -3,6 +3,7 @@
 export { start } from './start.js';
 export { extend } from './extend.js';
 export { dev } from './lib/dev.js';
+export { loading } from './lib/loading.js';
 export { default as models } from './models/index.js';
 export { default as crates, OPEN as CRATE_OPEN, shiver } from './models/crates.js';
 export { typeOf, SETS, SLOTS, GROUPS } from './lib/types.js';
@@ -47,6 +48,9 @@ export { WEAR } from './ui/dressing.js';
 export { createIcons } from './ui/icons.js';
 export { build, dispose } from './ui/render3d.js';
 export { INK, SKIN, SKINS, brackets, canvasOf, disc, drawPanel, drawText, glyph, glyph2, hash, keep, loadFonts, measure, mix, plot, rgb, skinOf, sprite, step, wrap } from './ui/pixels.js';
+// The logo of the studio before a game (studio/)
+export { createStudioLogo } from './studio/logo.js';
+export { studioSounds } from './studio/sounds.js';
 // 2D games (2d/)
 export { createStage2d } from './2d/stage.js';
 export { createPool, place } from './2d/pool.js';
