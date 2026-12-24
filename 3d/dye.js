@@ -35,6 +35,7 @@ export function dye(material, color, spots = null) {
     material.customProgramCacheKey = () => 'dye ' + key;
     material.needsUpdate = true;
   }
+  if (many) own.spots.value = pictureOf(spots);   // another piece has its spots elsewhere
   own.on.value = many ? 1 : 0;
   if (many) { material.color.set('#fff'); own.colors.value.forEach((c, i) => at(c, color[i])); }
 }
