@@ -201,8 +201,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
   // What the eyes know about the hands: where they are and how much the weapon is turned from where he looks
   const hands = { R: reach.R, L: reach.L, turned: 0 };
   function seen() {
-    v.set(0, 0, -1).applyQuaternion(arms.right.turn).applyQuaternion(arms.root.getWorldQuaternion(q));
-    hands.turned = v.angleTo(w.set(0, 0, -1).applyQuaternion(person.camera.quaternion));
+    hands.turned = person.sightLine().way.angleTo(w.set(0, 0, -1).applyQuaternion(person.camera.quaternion));
     return hands;
   }
   // Arms of one who fell hang on the joints of the puppet
