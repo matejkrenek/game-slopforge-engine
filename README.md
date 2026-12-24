@@ -23,7 +23,7 @@ Raise `version` in `package.json` on every change of the public interface and sa
 
 An artifact holds at most 512 files. A game that has more lists them with `node engine/tools/pack.mjs .`, which joins the engine into one script and one stylesheet (it needs npm for esbuild). When a game changes to it, the old files under `engine/` have to be removed from the artifact.
 
-`node tools/site.mjs <project> <new folder>` makes the same page for players, for a server of plain files such as GitHub Pages: the developer mode is off there and saved games stay in the browser. `tools/join.mjs` joins its code, the engine and libraries into a few small files in `code/`, named by their content, so a browser never mixes two versions. What the game loads by `import()` stays apart and is downloaded only when it is needed. Sounds, pictures and models lie where they were, so take their addresses from `new URL('./file.ogg', import.meta.url)`. A module that is loaded by an address put together in the code cannot be joined and is left as it is, the command lists such files. Fonts from Google come along, until the first view is open the page shows the name of the game on its `background`, and it loads again, twice at most, when its code does not come. The icon, `description` and `url` of `export/export.json` go to its head for browsers and links. All this needs npm. There is no database, so edits made in the editors have to come with the project: `extend({ edits: { tables: [documents] } })`, by the collections of Saved edits. Where there is a database, they are not used.
+`node tools/site.mjs <project> <new folder>` makes the same page for players, for a server of plain files such as GitHub Pages: the developer mode is off there and saved games stay in the browser. `tools/join.mjs` joins its code, the engine and libraries into a few small files in `code/`, named by their content, so a browser never mixes two versions. What the game loads by `import()` stays apart and is downloaded only when it is needed. Sounds, pictures and models lie where they were, so take their addresses from `new URL('./file.ogg', import.meta.url)`. A module that is loaded by an address put together in the code cannot be joined and is left as it is, the command lists such files. Fonts from Google come along, until the first view is open the page shows its loading page (below), and it loads again, twice at most, when its code does not come. The icon, `description` and `url` of `export/export.json` go to its head for browsers and links. All this needs npm. There is no database, so edits made in the editors have to come with the project: `extend({ edits: { tables: [documents] } })`, by the collections of Saved edits. Where there is a database, they are not used.
 
 ## Export
 In the editors it is the view **Export** at the bottom of the bar: choose formats and get files. Started by `npm start` it makes them right there. A published page cannot, so it leads to the workflow Export of the game on GitHub, `extend({ project: { repo: 'owner/name' } })` says where that is.
@@ -75,6 +75,18 @@ jobs:
 
 ## Developer mode
 Only in projects with `start({ play })`, the others always show their editors. On, the page has the bar with all views. Off, it is only the view `play`: no bar, no editors, nothing of them is loaded, and addresses of other views do nothing. It is on by default, off where `index.html` says `<html data-dev="off">`. The button Only game in the bar turns it off, Ctrl + Alt + D switches it anywhere, also in the middle of a game, `?dev` and `?dev=0` in the address too, and the browser remembers it. A game asks `dev.on` and `dev.watch(fn)` for its own tools (`lib/dev.js`).
+
+## Loading page
+What the player sees before the first screen belongs to the game, in its look. It is one element of `index.html`, with its style in the head, and the script of the engine right after it:
+```html
+<div id="loading" role="status" aria-label="Loading" data-more="60">…</div>
+<script src="engine/lib/loading-bar.js"></script>
+```
+- The script writes how far it is, 0 to 1, into the style `--done` of the element. A bar is then `transform:scaleX(var(--done))` with a transition
+- `data-more` = MB of models, pictures and sounds that come before the first screen, unpacked, without it only code is counted
+- Fonts and pictures of its own should be inside the page, others would come too late
+- The engine fades it out over the first view. A view that is not ready when it is shown keeps it longer by `loading.until(promise)` in its `show()`
+- When the code does not come, the `catch` of `index.html` writes it there. A game without the element gets a plain page with its name, only in the page for players
 
 ## Apps for Windows and Linux
 `desktop/` makes a program from a game with `start({ play })`: the page for players in a window of Electron. `npm ci --prefix engine/desktop` once, then
