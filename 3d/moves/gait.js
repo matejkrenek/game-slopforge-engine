@@ -6,7 +6,7 @@ export const soft = k => { k = max(0, min(1, k)); return k * k * (3 - 2 * k); },
 export const cycle = (phase, side) => { const u = phase / (2 * PI) + (side > 0 ? 0 : 0.5); return u - floor(u); };
 
 // How far one step goes at a speed in m/s, for somebody seen from the outside (person.js). Shorter than without a weapon and boots. In a crouch it is shorter too
-const PACE = [[0, 0.5], [1, 0.64], [2.3, 0.88], [3.5, 1.24], [5.6, 1.74], [7, 1.95]];
+const PACE = [[0, 0.5], [1, 0.6], [2.3, 0.78], [3.5, 1.24], [5.6, 1.74], [7, 1.95]];
 export function stepLength(speed, crouch = 0) {
   let i = 1;
   while (i < PACE.length - 1 && PACE[i][0] < speed) i++;
