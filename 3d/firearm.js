@@ -34,6 +34,8 @@ import { glide } from './spring.js';
 import { openSkin } from './skins.js';
 import { createMuzzleDevice } from './muzzle-device.js';
 
+const AT_ONCE = 1e4;   // mm/s, a finger that needs no time
+
 const ROUND = /^(case|primer|bullet|case_fired)$/, MM = 0.001, HELD_TIME = 0.06, BLEND = 0.35;
 const rnd = k => 1 + (Math.random() * 2 - 1) * k;
 
@@ -73,7 +75,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   let can = null, fitted = null, shot = null, front = null;   // the suppressor, compensator or brake, what is attached because of it, what it did to the last shot, the node where it ends
   // First of all listeners: what it makes of a shot belongs to the event, so everybody who hears or records it knows
   weapon.on(e => { if (e.name !== 'fire') return; shot = can?.shot() ?? null; if (shot) Object.assign(e, { sound: fitted.option.sound, also: fitted.option.also, first: shot.first, crack: shot.crack, quiet: shot.quiet, heard: can.heard(shot.first) }); });
-  let pulling = false, end = 0, sight = null, hot = null, posed = {};
+  let pulling = false, quick = false, end = 0, sight = null, hot = null, posed = {};
   const v = new THREE.Vector3(), w = new THREE.Vector3(), m4 = new THREE.Matrix4(), size = new THREE.Vector3(), q = new THREE.Quaternion(), tilt = new THREE.Quaternion(), angles = new THREE.Euler();
   const at = name => nodes[name].getWorldPosition(new THREE.Vector3()), turned = list => new THREE.Vector3(...list).applyQuaternion(q);
   const exit = () => front ? front.getWorldPosition(new THREE.Vector3()) : at(shooting.muzzle);
@@ -189,10 +191,11 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
       for (const o of objects) { clean.delete(o); limits.delete(o); const m = marks.get(o); if (m) { m.mesh.removeFromParent(); m.mesh.geometry.dispose(); m.mesh.material.dispose(); m.mesh.dispose(); marks.delete(o); } }
     },
     marksOn: object => marks.get(object)?.list ?? [],
-    // Finger on the trigger or off it. The shot comes when the weapon says so
-    trigger(on) {
+    // Finger on the trigger or off it. The shot comes when the weapon says so. now = without the way of the finger, for a shot that somebody has already fired elsewhere
+    trigger(on, now = false) {
       const T = mechanics.trigger, F = shooting.finger;
-      if (on) weapon.pull(T.travel, weapon.state.trigger.x < T.wall ? F.slack : F.press);
+      quick = now;
+      if (on) weapon.pull(T.travel, now ? AT_ONCE : weapon.state.trigger.x < T.wall ? F.slack : F.press);
       else if (pulling) weapon.free();
       pulling = on;
     },
@@ -232,7 +235,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
       can?.update(dt); gunfire.update(dt); recoil.update(dt); bullets.update(dt); bodies.update(dt);
       if (!isHeld()) { tell(); queue.length = 0; gunfire.draw(); pile(); return; }
       // In steps, so that the finger slows down at the wall whatever the frame rate
-      for (let left = dt; left > 1e-9; left -= 0.002) { if (pulling) firearm.trigger(true); weapon.update(Math.min(left, 0.002)); }
+      for (let left = dt; left > 1e-9; left -= 0.002) { if (pulling) firearm.trigger(true, quick); weapon.update(Math.min(left, 0.002)); }
       pose();
       gun.root.updateWorldMatrix(true, true);
       gun.root.getWorldQuaternion(q);
