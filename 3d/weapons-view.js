@@ -149,7 +149,7 @@ export function createWeaponsView(root, setSub) {
   function goOn(now) {
     const dt = went ? Math.min(0.05, (now - went) / 1000) * speed : 0;
     went = now;
-    live.update(dt);
+    live.update(dt, camera);
     say();
     // A jump back to the start takes the camera along too
     step.subVectors(live.at, stay).setY(0);
