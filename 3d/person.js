@@ -11,7 +11,7 @@ const matrix = new THREE.Matrix4(), box = new THREE.Box3(), ray = new THREE.Ray(
 
 // eye = height of the eyes, low = the same in a crouch, radius of the body, speed of walking, in a hurry, while aiming and in a crouch (m/s), leap = speed of the feet off the ground in a jump (m/s, 2.9 is 43 cm high), fov of the view and of the thing in the hand (degrees, vertical),
 // slip = a slide out of a run: { push: how many times quicker than the run it starts, drag: how quickly it slows down (m/s2), least: it ends at this speed, steer: how much the controls turn it (rad/s), down: how much lower than a crouch the eyes are (m), roll: how the head rolls to the left (rad), wide: degrees added to fov, rest: s before the next one }
-// zoom = how many times closer the view is while aiming, sense = radians per pixel of the mouse, stride = length of a step as felt from the inside (somebody seen from the outside takes those of moves/gait.js), tilt = how far the head goes to the side and down (m) and how much it rolls while leaning, sway = breathing and unsteady hands, 0 to turn off, outside = nobody looks through these eyes, somebody else sees the person (figure.js), so the thing in the hand really is where it is
+// zoom = how many times closer the view is while aiming, sense = radians per pixel of the mouse, stride = length of a step as felt from the inside (somebody seen from the outside takes those of moves/gait.js), tilt = how far the head goes to the side and down (m) and how much it rolls while leaning, sway = breathing and unsteady hands, 0 to turn off, outside = nobody looks through these eyes, somebody else sees the person (figure.js), so the thing in the hand really is where it is, and the head goes with the steps by moves/ and not here
 export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, radius = 0.28, speed = 1.7, runSpeed = 5, aimSpeed = 0.8, lowSpeed = 1, leap = 2.9, fov = 62, heldFov = 46, zoom = 1.35, sense = 0.0021, stride = 0.74, tilt = [0.34, 0.06, 0.24], sway = 1, slip = {}, outside = false } = {}) {
   slip = { push: 1.2, drag: 5, least: 1.8, steer: 0.9, down: 0.26, roll: 0.085, wide: 7, rest: 0.4, ...slip };
   const walls = [], lagX = spring(190, 19), lagY = spring(190, 19), dip = spring(150, 13), knees = spring(130, 15), squat = spring(110, 18), camera = new THREE.PerspectiveCamera(fov, 1, 0.04, 200), heldCamera = new THREE.PerspectiveCamera(heldFov, 1, 0.01, 6);
@@ -264,7 +264,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     return max(0, min(1, (need - d) / 0.3));
   }
   function place() {
-    const free = 1 - aimSeen, w = person.sway * (pose?.steady ?? 1), walk = moving * (1 + haste * 0.7) * mix(1, 0.3, aimSeen), up = abs(sin(phase)), side = cos(phase);
+    const free = 1 - aimSeen, w = person.sway * (pose?.steady ?? 1), walk = outside ? 0 : moving * (1 + haste * 0.7) * mix(1, 0.3, aimSeen), up = abs(sin(phase)), side = cos(phase);
     const breath = sin(time * 1.5) * w, slow = (sin(time * 0.83 + 1) + sin(time * 1.37) * 0.6 + sin(time * 2.9) * 0.18) * w, other = (sin(time * 0.71) + sin(time * 1.13 + 2) * 0.7 + sin(time * 3.3) * 0.15) * w;
     // The ground is felt in a slide, the more the quicker it is
     const fast = min(1, person.speed / runSpeed), rough = sliding && !air ? (sin(time * 61) + sin(time * 97 + 1) * 0.7) * slid.x * fast * w * mix(1, 0.3, aimSeen) : 0;

@@ -2,9 +2,10 @@
 import { stand } from './stand.js';
 import { walk } from './walk.js';
 import { run } from './run.js';
+import { rush } from './rush.js';
 import { crouch } from './crouch.js';
 import { lean } from './lean.js';
 import { jump } from './jump.js';
 import { slide } from './slide.js';
 
-export const MOVES = [stand, walk, run, crouch, lean, jump, slide];
+export const MOVES = [stand, walk, run, rush, crouch, lean, jump, slide];

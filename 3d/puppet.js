@@ -57,7 +57,7 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
       look: 0,          // radians the head is turned up
       reach: 0,         // 0 to 1: arms stretched out in front, for one that is nearly there
       sunk: 0,          // metres under the floor, to hide one that lies there
-      // How a person stands: { eyes: Vector3 where the eyes are in the world, pitch: how far up they look, lean: -1 left to 1 right, crouch, slide, aim, carry: 0 to 1, air: true off the ground, vy (m/s) and above (m over what is under the feet) meanwhile,
+      // How a person stands: { eyes: Vector3 where the eyes are in the world, pitch: how far up they look, lean: -1 left to 1 right, crouch, slide, aim, carry: 0 to 1, grip: m the right wrist is in front of the eyes, air: true off the ground, vy (m/s) and above (m over what is under the feet) meanwhile,
       // gait: from person.js, arms: null or { R: { elbow, wrist, palm }, L } in the world, before `shift` }. The body hangs under the eyes, the legs reach the ground from there, see moves/body.js
       posture: null,
       shift: new THREE.Matrix4(),   // how the body moves the hands and the weapon of somebody with a posture, in the world, on top of where the person has them

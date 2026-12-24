@@ -7,9 +7,10 @@
 //   pose(p, b)  p is the posture (pose.js) as the moves before left it. It changes what it wants, the result is mixed in by the weight
 // b = what the person does now:
 //   dt, time, sides = [['R', 1], ['L', -1]], size = { hip, upper, lower, ankle, eyes, thigh, drop: how far the joint of a leg is to the side of the pelvis and over it }, own = the body of the player: nobody sees it but its shadow, `eyes` and `hands` of the pose are left out
-//   speed m/s, vx, vz the same with its direction seen from the figure (-vz = ahead), gx, gz only the direction (the last one when it stands), gust = { x, z } m/s how much quicker it goes than a moment ago, minus = it brakes, spin rad/s to the left
+//   speed m/s, vx, vz the same with its direction seen from the figure (-vz = ahead), gx, gz only the direction (the last one when it stands, it turns smoothly), gust = { x, z } m/s how much quicker it goes than a moment ago, minus = it brakes, spin rad/s to the left
 //   phase, long = steps, see gait.js: 2 PI are two, `long` metres each. moving 0 to 1, haste 0 walking to 1 running. skip = radians added to the phase of the person for this figure, a move may set it, it goes back to a whole step by itself
 //   crouch, slide, lean, pitch, aim, carry (1 = the weapon is lowered in a hurry) as in person.js, onward = wants to run, also in a slide
+//   grip = m the right wrist is in front of the eyes, a rifle is held further than a pistol
 //   which foot is in the air: cycle(b.phase, o) of gait.js says for each one how far it is since it landed
 //   air 0 to 1, flying (true), airTime s since the feet left the ground, vy m/s, high = metres above where it jumped, over = above what is under the feet, landed = s since the last landing, fell = its speed in m/s
 //   hips = where the pelvis was in the last frame, feet = { R, L } where the ankles were
@@ -33,7 +34,7 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
   const feet = Object.fromEntries(SIDES.map(([s]) => [s, { x: 0, z: 0, y: 0, yaw: 0, held: false, step: -1, fx: 0, fz: 0, fyaw: 0, ox: 0, oz: 0, oyaw: 0 }]));   // held at x, z; step = how long it steps from fx, fz; ox, oz = how far from its place it was when it began to swing
   const b = {
     dt: 0, time: 0, sides: SIDES, size: { hip, upper, lower, ankle, eyes, thigh: at.thigh_R.x, drop: at.thigh_R.y }, own: false, speed: 0, vx: 0, vz: 0, gx: 0, gz: -1, gust: { x: 0, z: 0 }, spin: 0, phase: 0, long: 0.74, moving: 0, haste: 0, skip: 0,
-    crouch: 0, slide: 0, lean: 0, pitch: 0, aim: 0, carry: 0, onward: false, air: 0, flying: false, airTime: 0, vy: 0, high: 0, over: 0, landed: 9, fell: 0, hips: { x: 0, y: hip, z: 0 }, feet: { R: { x: 0, y: 0, z: 0 }, L: { x: 0, y: 0, z: 0 } }
+    crouch: 0, slide: 0, lean: 0, pitch: 0, aim: 0, carry: 0, grip: 0.4, onward: false, air: 0, flying: false, airTime: 0, vy: 0, high: 0, over: 0, landed: 9, fell: 0, hips: { x: 0, y: hip, z: 0 }, feet: { R: { x: 0, y: 0, z: 0 }, L: { x: 0, y: 0, z: 0 } }
   };
   let fresh = true, before = 0, facing = 0, lx = 0, lz = 0, lastY = 0, from = 0, ax = 0, az = 0, going = 0;   // speed a moment ago in the world, where the figure was
 
@@ -44,13 +45,13 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
     for (const move of moves) move.clear?.();
   }
   function read(dt, one) {
-    const { crouch = 0, slide = 0, lean = 0, pitch = 0, aim = 0, carry = 0, air = false, onward = false, gait } = one.posture, k = one.scale, ease = x => 1 - exp(-dt * x), s = sin(one.yaw), c = cos(one.yaw), { x, y, z } = one.position;
+    const { crouch = 0, slide = 0, lean = 0, pitch = 0, aim = 0, carry = 0, air = false, grip = 0.4, onward = false, gait } = one.posture, k = one.scale, ease = x => 1 - exp(-dt * x), s = sin(one.yaw), c = cos(one.yaw), { x, y, z } = one.position;
     if (hypot(x - ax, z - az) > FAR && !fresh) clear();
     if (fresh) { facing = one.yaw; before = gait.phase; lx = one.vx; lz = one.vz; lastY = y; }
     ax = x; az = z;
     b.dt = dt; b.time += dt; b.own = one.steady;
     b.speed = one.speed / k; b.vx = (one.vx * c - one.vz * s) / k; b.vz = (one.vx * s + one.vz * c) / k;
-    if (b.speed > 0.05) { b.gx = b.vx / b.speed; b.gz = b.vz / b.speed; }
+    if (b.speed > 0.05) { const turn = b.moving < 0.1 ? 1 : ease(18); b.gx += (b.vx / b.speed - b.gx) * turn; b.gz += (b.vz / b.speed - b.gz) * turn; }
     lx += (one.vx - lx) * ease(5); lz += (one.vz - lz) * ease(5);
     b.gust.x = ((one.vx - lx) * c - (one.vz - lz) * s) / k; b.gust.z = ((one.vx - lx) * s + (one.vz - lz) * c) / k;
     b.spin += (clamp(wrap(one.yaw - facing) / dt, -12, 12) - b.spin) * ease(9); facing = one.yaw;
@@ -64,6 +65,7 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
     b.moving = max(steps, going);
     b.haste += (clamp((b.speed - 2.4) / 1.9, 0, 1) - b.haste) * ease(8);
     Object.assign(b, { crouch: clamp(crouch, 0, 1), slide, lean, pitch, aim, carry, onward });
+    b.grip += (grip - b.grip) * (fresh ? 1 : ease(10));
     if (air && !b.flying) { b.airTime = 0; from = lastY; b.vy = 0; }
     if (air) { b.vy = one.posture.vy ?? clamp((y - lastY) / dt, -12, 12); b.airTime += dt; b.high = y - from; b.over = (one.posture.above ?? max(0, b.high)) / k; b.fell = max(0, -b.vy); } else { if (b.flying) b.landed = 0; else b.landed += dt; b.vy = b.high = b.over = 0; }
     b.flying = air; lastY = y; b.air += ((air ? 1 : 0) - b.air) * ease(14);
@@ -104,6 +106,11 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
       const ease = exp(-dt * 14);
       f.ox *= ease; f.oz *= ease; f.oyaw *= ease;
       x += f.ox; z += f.oz; yaw += f.oyaw;
+    }
+    // A leg is only so quick, also when the move under it changes at once
+    if (!fresh) {
+      const far = hypot(x - f.x, z - f.z), most = (2.2 * b.speed + 3.5) * k * dt;
+      if (far > most) { x = f.x + (x - f.x) * most / far; z = f.z + (z - f.z) * most / far; if (f.step < 0 && !f.held) { f.ox = x - tx; f.oz = z - tz; } }
     }
     f.x = x; f.z = z; f.yaw = yaw;
     const dx = (x - one.position.x) / k, dz = (z - one.position.z) / k;
