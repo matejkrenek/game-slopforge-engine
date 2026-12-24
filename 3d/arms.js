@@ -4,13 +4,14 @@
 // `at` is the wrist and `turn` the hand in the space of arms.root: an unturned hand has its fingers to -Z and its back up. Metres; fingers in degrees added to the resting hand:
 // three joints from the knuckle to the tip, more = closed, spread = to the thumb, roll = around the finger. The same numbers mean the same shape on both hands.
 //   await arms.wear(url) puts on other gloves: a model with the same skeleton, its meshes come instead of those with the same name, the rest stays. Nothing = back to what the model has
+//   await arms.dress('sleeve', url) puts on another piece beside the gloves: only the mesh of that name from a model whose bones are called as those here, they may stand elsewhere. { model, map } = with another picture of colours. null = the first one
 //   arms.paint('skin', '#c08a6a') colours the meshes of that name on both arms, also those of gloves put on later. null = as they were made. A name that is not worn is no error.
 //   The meshes have to be light and grey for it, see dye.js. arms.paint('sleeve', [four colours], url of the spots) is camouflage
 // outside: true = arms of somebody who is seen: the shoulders stay where they are and the wrists bend as they must (figure.js)
 // The model has bones upper, fore, twist (lower forearm, turns with the hand), hand and thumb1 to little3. In each +Y runs along it and +Z is the back of the finger or hand.
 import * as THREE from 'three';
 import { copyOf, dressed, flesh } from './fabric.js';
-import { loadModel } from './models.js';
+import { loadModel, loadPicture, pieceOf } from './models.js';
 import { glide } from './spring.js';
 import { dye } from './dye.js';
 
@@ -183,8 +184,8 @@ export async function createArms(url, { shoulder = [0.19, -0.2, 0.18], elbow = [
   mirrored(files[1].root);
   const [right, left] = files.map((f, i) => { const g = new THREE.Group(); g.add(f.root); root.add(g); return createArm(f.root, i ? 'left' : 'right', { shoulder: [shoulder[0] * (i ? -1 : 1), shoulder[1], shoulder[2]], elbow: [elbow[0] * (i ? -1 : 1), elbow[1], elbow[2]], wrist, outside }); });
   // Other gloves hang on the same bones. A later call wins even when its model loads sooner
-  const own = [right, left].map(a => a.meshes), sets = new Map();
-  let wanted = 0;
+  const own = [right, left].map(a => a.meshes), place = own.map(list => list[0].parent), sets = new Map(), pieces = new Map(), turns = new Map();
+  let wanted = 0, gloves = [[], []];
   // Colours by the name of a mesh. Materials are shared by everybody with the same model, so a painted mesh has one of its own
   const paints = new Map(), plain = new WeakMap();
   function painted() {
@@ -197,15 +198,16 @@ export async function createArms(url, { shoulder = [0.19, -0.2, 0.18], elbow = [
     }
   }
   function paint(name, color, spots = null) { paints.set(name, { color, spots }); painted(); }
-  async function dressed(url) {
+  async function dressed(url, only, map) {
     const models = await Promise.all([loadModel(url), loadModel(url)]);
     for (const f of models) materialsOf(f.root);
     mirrored(models[1].root);
     return [right, left].map((arm, i) => {
       const list = [];
       models[i].root.updateMatrixWorld(true);
-      models[i].root.traverse(o => { if (o.isSkinnedMesh) list.push(o); });
+      models[i].root.traverse(o => { if (o.isSkinnedMesh && (!only || o.name === only)) list.push(o); });
       for (const o of list) {
+        if (map) { o.material = o.material.clone(); o.material.map = map; }
         const { bones, boneInverses } = o.skeleton;
         o.bind(new THREE.Skeleton(bones.map(b => arm.bones[b.name]), boneInverses), o.bindMatrix);
         o.frustumCulled = false; o.material.side = THREE.DoubleSide;
@@ -218,14 +220,33 @@ export async function createArms(url, { shoulder = [0.19, -0.2, 0.18], elbow = [
     if (url && !sets.has(url)) { const set = dressed(url); sets.set(url, set); set.catch(() => sets.delete(url)); }
     const set = url ? await sets.get(url) : [[], []];
     if (turn !== wanted) return false;
-    [right, left].forEach((arm, i) => {
-      const place = own[i][0].parent ?? arm.meshes[0].parent, names = new Set(set[i].map(o => o.name));
-      for (const o of arm.meshes) o.removeFromParent();
-      arm.meshes = [...own[i].filter(o => !names.has(o.name)), ...set[i]];
-      for (const o of arm.meshes) place.add(o);
-    });
-    painted();
+    gloves = set;
+    put();
     return true;
   }
-  return { root, right, left, wear, paint };
+  // Pieces win over gloves, gloves over what the model has
+  function put() {
+    [right, left].forEach((arm, i) => {
+      const list = [];
+      for (const layer of [...[...pieces.values()].map(set => set[i]), gloves[i], own[i]]) { const names = new Set(list.map(o => o.name)); list.push(...layer.filter(o => !names.has(o.name))); }
+      for (const o of arm.meshes) o.removeFromParent();
+      arm.meshes = list;
+      for (const o of arm.meshes) place[i].add(o);
+    });
+    painted();
+  }
+  async function dress(name, piece, color, spots) {
+    const turn = (turns.get(name) ?? 0) + 1, { model, map } = pieceOf(piece), key = `${name} ${model} ${map ?? ''}`;
+    turns.set(name, turn);
+    if (model && !sets.has(key)) { const set = Promise.resolve(map && loadPicture(map)).then(picture => dressed(model, name, picture)); sets.set(key, set); set.catch(() => sets.delete(key)); }
+    const set = model && await sets.get(key);
+    if (turns.get(name) !== turn) return false;
+    if (set) pieces.set(name, set); else pieces.delete(name);
+    if (color !== undefined) paints.set(name, { color, spots });
+    put();
+    arms.onDress?.();
+    return true;
+  }
+  const arms = { root, right, left, wear, dress, paint, onDress: null };   // onDress() = there are new meshes after dress()
+  return arms;
 }

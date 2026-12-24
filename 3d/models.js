@@ -70,3 +70,20 @@ export async function loadModel(from, { shadows = true, sharp = 8 } = {}) {
   });
   return { root, parts, clips: gltf.animations, part(name) { const o = parts.get(name); if (!o) throw new Error(`The model has no part "${name}", it has: ${[...parts.keys()].join(', ')}`); return o; } };
 }
+
+// A picture of colours for a model, decoded away from the page. Shared by everybody who asks for it
+const pictures = new Map();
+export function loadPicture(url, { sharp = 8 } = {}) {
+  const key = String(url);
+  if (!pictures.has(key)) {
+    const picture = new THREE.ImageBitmapLoader().setOptions({ premultiplyAlpha: 'none', colorSpaceConversion: 'none' }).loadAsync(key).then(image => {
+      const t = new THREE.Texture(image);
+      t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = sharp; t.needsUpdate = true;
+      return t;
+    });
+    pictures.set(key, picture); picture.catch(() => pictures.delete(key));
+  }
+  return pictures.get(key);
+}
+// What somebody puts on: the address of a model, or { model, map } = the same shape with another picture of colours
+export const pieceOf = piece => piece?.model ? piece : { model: piece };

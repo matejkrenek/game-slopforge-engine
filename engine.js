@@ -119,7 +119,7 @@ export { glide, spring } from './3d/spring.js';
 export { createIdle } from './3d/idle.js';
 export { createPlace } from './3d/places.js';
 export { lightFromScene } from './3d/surroundings.js';
-export { loadModel } from './3d/models.js';
+export { loadModel, loadPicture } from './3d/models.js';
 export { breath, gradually, makeSurface, pace, rough, tiled } from './3d/surfaces.js';
 export { box, turned } from './3d/shapes.js';
 // Multiplayer straight between browsers (net/)
