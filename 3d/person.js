@@ -23,7 +23,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
   let item = null, pose = null, vx = 0, vz = 0, aim = 0, aimSeen = 0, tuck = 0, phase = 0, moving = 0, haste = 0, lean = 0, leanSpeed = 0, room = 1, time = 0, foot = 0, carry = 0, work = 0, bent = 0, focus = null, wx = 0, wz = 0, side3 = 0, ahead = 0, vy = 0, leaping = 0, air = 0, hurried = false, wish = false, rise = 0, sliding = false, slideWish = false, slideRest = 0, fell = 0, vault = null, caught = 0;
   const slid = glide(0.3);
   slid.set(0);
-  const over = { t: 0, w: glide(0.2), side: glide(0.22), to: {} };   // the vault: s since its beginning, how far the hands and the head are in it
+  const over = { t: 0, much: 1, w: glide(0.2), side: glide(0.22), to: {} };   // the vault: s since its beginning, how far the hands and the head are in it, much = 1, less when it goes backwards: then the weapon and the eyes stay on what is in front
   over.w.set(0); over.side.set(0);
   camera.rotation.order = 'YXZ';
 
@@ -77,13 +77,14 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     onSlide: null,                      // (speed) a slide begins
     onSlideEnd: null,                   // () and ends
     // Over a thing in the way with a hand on it, or up onto it, see vault.js: a jump towards it does it, out of a walk, a run, a crouch and a slide, and in the air it is enough to come to it. The key of crouching meanwhile = a slide or a crouch right after it
+    // Whoever walks backwards goes over it backwards, onto it with the hips first, and may go on aiming and shooting
     // null, or { plan, t: s since its beginning, u: metres gone, left: s to the end }
     get vault() { return vault; },
     get vaulting() { return over.w.x; },   // how far the hands and the head are in it, 0 to 1
     onVault: null,                      // (plan) it begins
     onVaultEnd: null,                   // (plan) the feet are on the ground
-    // Whether there is something to go over that way: a unit vector in the world, `after` = from so many metres further that way, reached in a run. The same plan the jump would take, null = nothing
-    overThere(dx, dz, after = 0) { const { x, y, z } = person.position; return vaults && !vault && !person.focus ? findVault(walls, { x: x + dx * after, y, z: z + dz * after, dx, dz, speed: after ? runSpeed : max(0, vx * dx + vz * dz), eye: person.eye, low, radius, onward: true }) : null; },
+    // Whether there is something to go over that way: a unit vector in the world, `after` = from so many metres further that way, reached in a run, back = backwards. The same plan the jump would take, null = nothing
+    overThere(dx, dz, after = 0, back = false) { const { x, y, z } = person.position; return vaults && !vault && !person.focus ? findVault(walls, { x: x + dx * after, y, z: z + dz * after, dx, dz, speed: after ? runSpeed : max(0, vx * dx + vz * dz), eye: person.eye, low, radius, onward: true, back }) : null; },
     // Jumps as soon as the feet are on the ground, also out of a slide. From a crouch it stands up instead
     jump() { if (vault) leaping = 0.12; else if (vaults && !air && !person.focus && canVault()) return; else if (sliding) { person.crouching = false; leaping = 0.12; } else if (person.crouching) person.crouching = false; else if (!person.focus) leaping = 0.12; },
     get aim() { return aimSeen; },      // 0 at the hip, 1 looking over the sights
@@ -197,6 +198,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     leanSpeed += ((person.leaning * room - lean) * 256 - leanSpeed * 32) * dt;
     lean += leanSpeed * dt;
     // Aiming, and a wall in front that pushes the hand back
+    if (vault) over.much += ((vault.plan.back ? 0.35 : 1) - over.much) * (1 - exp(-dt * 25));
     over.w.time = vault ? 0.2 : 0.26; over.w.step(vault && vault.left > 0.1 ? 1 : 0, dt); over.side.step(vault && vault.plan.kind !== 'climb' && vault.t > vault.plan.at.near * 0.4 && vault.left > 0.16 ? 1 : 0, dt);
     const near = vault ? 0 : reach();
     tuck += (near - tuck) * (1 - exp(-dt * 10));
@@ -210,15 +212,16 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     lagX.step(dt); lagY.step(dt);
   }
   // --- Over a thing: the way is known from the beginning, nothing stops it
-  // Only towards where the controls and the eyes go
+  // Only towards where the controls go, and that is where the eyes look or right behind the back
   function canVault(v = person.speed) {
     const s = sin(person.yaw), c = cos(person.yaw), long = Math.hypot(wx, wz);
     let dx = wx * c + wz * s, dz = -wx * s + wz * c;
     if (sliding) { dx = vx; dz = vz; } else if (long < 0.3) return false;
     const d = Math.hypot(dx, dz);
     dx /= d; dz /= d;
-    if (-dx * s - dz * c < 0.5) return false;
-    const plan = findVault(walls, { ...person.position, dx, dz, speed: air ? max(v, 1.5) : max(0, vx * dx + vz * dz), eye: person.eye, low, radius, onward: true });
+    const facing = -dx * s - dz * c, back = facing < 0;
+    if (abs(facing) < 0.5) return false;
+    const plan = findVault(walls, { ...person.position, dx, dz, speed: air ? max(v, 1.5) : max(0, vx * dx + vz * dz), eye: person.eye, low, radius, onward: true, back });
     if (plan) startVault(plan);
     return !!plan;
   }
@@ -231,8 +234,8 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
   }
   // The same for somebody who is led. They stand in the same place among the same walls, so it is the same plan
   function followVault(led) {
-    const v = Math.hypot(led.vx, led.vz), dx = v > 0.2 ? led.vx / v : -sin(person.yaw), dz = v > 0.2 ? led.vz / v : -cos(person.yaw), from = { x: led.x, y: led.y, z: led.z, dx, dz };
-    const plan = findVault(walls, { ...from, speed: v, eye: person.eye, low, radius, onward: true }) ?? { ...from, kind: 'step', near: 0.4, far: 0.9, top: led.y + 0.9, land: 1.5, floor: 0, time: 0.7, speed: v, out: v, peak: led.y + 0.3, hand: true, at: { near: 0.25, far: 0.5 } };
+    const v = Math.hypot(led.vx, led.vz), dx = v > 0.2 ? led.vx / v : -sin(person.yaw), dz = v > 0.2 ? led.vz / v : -cos(person.yaw), back = -dx * sin(person.yaw) - dz * cos(person.yaw) < 0, from = { x: led.x, y: led.y, z: led.z, dx, dz, back };
+    const plan = findVault(walls, { ...from, speed: v, eye: person.eye, low, radius, onward: true }) ?? { ...from, kind: back ? 'sit' : 'step', sits: back, near: 0.4, far: 0.9, top: led.y + 0.9, land: 1.5, floor: 0, time: 0.7, speed: v, out: v, peak: led.y + 0.3, hand: true, at: { near: 0.25, far: 0.5 } };
     startVault(plan);
   }
   function measure() { const { plan, t } = vault; vault.u = placeAt(plan, t, over.at ??= {}).u; vault.left = plan.time - t; }
@@ -334,7 +337,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     const fast = min(1, person.speed / runSpeed), rough = sliding && !air ? (sin(time * 61) + sin(time * 97 + 1) * 0.7) * slid.x * fast * w * mix(1, 0.3, aimSeen) : 0;
     headAt(camera.position).add(way.set(side * 0.009 * walk * cos(person.yaw), breath * 0.0015 - (1 - up) * 0.022 * walk + max(-0.2, knees.x) + rough * 0.0035, -side * 0.009 * walk * sin(person.yaw)));
     const kick = person.kick, head = kick?.head ?? ORIGIN;
-    camera.rotation.set(person.pitch + breath * 0.0008 + head[0] - over.w.x * 0.1 * mix(1, 0.25, aimSeen), person.yaw + head[1], side * 0.0022 * walk - lean * tilt[2] + slid.x * slip.roll * mix(1, 0.4, aimSeen) + over.side.x * 0.1 * mix(1, 0.4, aimSeen) + rough * 0.0025 + head[2]);
+    camera.rotation.set(person.pitch + breath * 0.0008 + head[0] - over.w.x * over.much * 0.1 * mix(1, 0.25, aimSeen), person.yaw + head[1], side * 0.0022 * walk - lean * tilt[2] + slid.x * slip.roll * mix(1, 0.4, aimSeen) + over.side.x * over.much * 0.1 * mix(1, 0.4, aimSeen) + rough * 0.0025 + head[2]);
     const b = focus ? soft(bent) : 0;
     if (b) {
       camera.position.lerp(way.set(...focus.eye).add(hit.set(0, breath * 0.0012, 0)), b);
@@ -354,7 +357,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     hand.position.copy(camera.position);
     hand.quaternion.copy(camera.quaternion);
     if (!item) return;
-    const { hip, turn, sight, relief, walk: slowly, run: quickly, slide: lowered, vault: close, work: raised } = pose, lx = max(-0.12, min(0.12, lagX.x)), ly = max(-0.12, min(0.12, lagY.x)), loose = mix(0.25, 1, free), t = soft(tuck), r = soft(carry) * free, h = soft(work), l = slid.x * free * (1 - h), o = over.w.x * free * (1 - h), on = moving * free * (1 - r) * (1 - h);
+    const { hip, turn, sight, relief, walk: slowly, run: quickly, slide: lowered, vault: close, work: raised } = pose, lx = max(-0.12, min(0.12, lagX.x)), ly = max(-0.12, min(0.12, lagY.x)), loose = mix(0.25, 1, free), t = soft(tuck), r = soft(carry) * free, h = soft(work), l = slid.x * free * (1 - h), o = over.w.x * over.much * free * (1 - h), on = moving * free * (1 - r) * (1 - h);
     // Steps: the hands draw a lying eight, a little behind the feet, and dip when a foot lands
     const swing = mix(slowly.swing, quickly.swing, r) * moving * mix(1, 0.12, aimSeen), wave = cos(phase - 0.55), eight = sin(2 * phase - 0.9), drop = dip.x * mix(1, 0.12, aimSeen) * mix(slowly.swing, quickly.swing, r);
     const by = (of, i) => slowly[of][i] * on + quickly[of][i] * r + lowered[of][i] * l + close[of][i] * o + raised[of][i] * h;
