@@ -27,6 +27,41 @@ An artifact holds at most 512 files. A game that has more lists them with `node 
 
 `node tools/itch.mjs <project> <new file.zip>` packs that page for itch.io (kind of project HTML): libraries from the CDN are inside, the developer mode is off for good and saved games are kept under `name` of the project's `package.json`, which must not change after a release. It checks the limits of itch.io.
 
+## Export
+One command makes a game for players in any format, in `dist/<format>/` of the game (git and publishing pass it over):
+- `node engine/export/export.mjs .` lists the formats, their options and what the game still lacks for them
+- `node engine/export/export.mjs . web desktop` makes those two, `all` everything that is ready
+
+Works on Windows and Linux with Node 22 or newer and npm, what else is needed installs itself. A format that fails does not stop the others, the command then ends with an error.
+
+**The game** needs `start({ play })` (see Developer mode), otherwise players would get the editors, and three numbers in `version` of `package.json`. Everything else is optional, in `export/export.json`: `name` (from `<title>` if missing; also the folder of saved games of the app, never change it after a release), `program` the name of files (from `name`), `description`, `url` where the game is played, `company`, `copyright`, `background` the colour before the first picture, and what belongs to one format under its name, such as `steam: { app, depots: { win32, linux } }`. `export/icon.png` is 256 x 256, without it the icon of the engine is used. The folder is never published on the web.
+
+**A new format** is one file, `export/formats/<id>.mjs`:
+```js
+export default {
+  about: 'One line for the list',
+  options: { branch: 'what --branch=… does' },                        // optional
+  lacks: ({ root, game, options }) => game.steam ? '' : 'what is missing',   // optional, asked before anything is made
+  async make({ root, game, options, out, file, site, apps, packages, zip, run, temp }) { zip(site(), file('web.zip')); }
+};
+```
+- `root` the folder of the game, `game` its settings with `id` (`name` of `package.json`), `version` and `icon` (a path), `options` from the command (`true` without a value)
+- `out` an empty folder, whatever is left there, files or folders, is the result. `file('web.zip')` is `out/<program>-<version>-web.zip`
+- `site({ home })` a new folder with the page for players, without the internet and the developer mode. With `home: true` saved games are kept under `game.id`, for servers where pages of others share the storage of the browser
+- `await apps(['win32', 'linux'])` folders with the unpacked program by platform, made once for all formats: copy them, never change them
+- `packages('desktop')` installs npm packages of a folder of the engine, `zip(folder, file)`, `run(program, [arguments])`, `temp()` a path for a new folder that is thrown away at the end
+
+Exporting only makes files. Sending them somewhere is a command of its own.
+
+**On GitHub** the workflow `.github/workflows/export.yml` of the engine does the same and offers the results for download. A game calls it from a workflow started by hand:
+```yaml
+jobs:
+  export:
+    uses: matejkrenek/game-slopforge-engine/.github/workflows/export.yml@main
+    with: { formats: web desktop }
+    secrets: inherit
+```
+
 ## Developer mode
 Only in projects with `start({ play })`, the others always show their editors. On, the page has the bar with all views. Off, it is only the view `play`: no bar, no editors, nothing of them is loaded, and addresses of other views do nothing. It is on by default, off where `index.html` says `<html data-dev="off">`. The button Only game in the bar turns it off, Ctrl + Alt + D switches it anywhere, also in the middle of a game, `?dev` and `?dev=0` in the address too, and the browser remembers it. A game asks `dev.on` and `dev.watch(fn)` for its own tools (`lib/dev.js`).
 
@@ -35,7 +70,7 @@ Only in projects with `start({ play })`, the others always show their editors. O
 - `node engine/desktop/build.mjs . --run` starts the game, `node engine/desktop/build.mjs . win32 linux` makes the apps in `node_modules/.desktop/`, both from any system
 - `node engine/desktop/steam.mjs . --branch=beta` writes the scripts for Steam and with `STEAM_USER` sends them there
 
-The game has `desktop/desktop.json`: `name` (also the folder of saved games, never change it after a release), `program` the name of the file, `company`, `copyright`, `background` the colour before the first picture, `steam: { app, depots: { win32, linux } }`, and `desktop/icon.png`, 256 x 256. The folder `desktop/` is never published on the web.
+What the game says about itself is in `export/export.json` and `export/icon.png`, see Export.
 
 `main.mjs` is the program, `preload.cjs` gives the page `window.desktop`, which the engine offers as `desktop` (null in a browser): `desktop.quit()`, the whole screen (used by `fullscreen`) and files for `openStore`, so saved games are plain JSON files with a backup. `tools/offline.mjs` lays libraries from the CDN next to the page, so the app never needs the internet, and turns the developer mode off for good (`data-dev="locked"`). `--smoke=<picture>` starts the app, takes a picture after 20 seconds and ends with 0 when there was no error.
 
@@ -47,6 +82,7 @@ The game has `desktop/desktop.json`: `name` (also the folder of saved games, nev
 - `3d/`: realistic 3D in first person, see below
 - `speech/`: voices that say any text, see Story: `speech` playing and the download, `voice-model` the model in a worker, `voices` what a voice is, `words` numbers and sentences, `characters` who has which
 - `net/`: multiplayer straight between browsers, see below: `room` the connection, `clock` the shared time, `trail` smooth movement of the others
+- `export/`: exports of games: `export` the command, `settings` what a game says about itself, `tools` what formats share, `formats/` one file each
 - `demo/`: demo content of the standalone engine, `bugs.js` is a small 2D game, `room.js` a small first person scene, `duel.js` a game for two over the internet
 
 Look of the models: `lib/pixel.js` converts the materials of every model by itself (banded shading, texels, outlines, low resolution). Details below about 0.03 units disappear.

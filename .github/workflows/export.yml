@@ -1,0 +1,61 @@
+# Exports a game on GitHub and offers the files for download. Games call it from their own workflow, see Export in README.md
+name: Export
+
+on:
+  workflow_call:
+    inputs:
+      formats:
+        description: Formats with spaces between them, as in export/formats/
+        type: string
+        required: true
+      options:
+        description: Options of the formats, such as --branch=beta
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      formats: ${{ steps.list.outputs.formats }}
+    steps:
+      - id: list
+        env:
+          FORMATS: ${{ inputs.formats }}
+        run: |
+          list=$(jq -cn --arg f "$FORMATS" '$f | [splits(" +") | select(. != "")]')
+          test "$list" != '[]' || { echo '::error::Choose at least one format'; exit 1; }
+          echo "formats=$list" >> "$GITHUB_OUTPUT"
+
+  make:
+    needs: plan
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        format: ${{ fromJSON(needs.plan.outputs.formats) }}
+    name: ${{ matrix.format }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+          token: ${{ secrets.ENGINE_TOKEN || github.token }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - env:
+          FORMAT: ${{ matrix.format }}
+          OPTIONS: ${{ inputs.options }}
+        run: node engine/export/export.mjs . "$FORMAT" $OPTIONS   # options are words of their own
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.format }}
+          path: dist/${{ matrix.format }}
+          include-hidden-files: true
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
