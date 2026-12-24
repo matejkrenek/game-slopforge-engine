@@ -104,8 +104,20 @@ varying vec2 vUv;
 uniform sampler2D map, glow;
 uniform float bloom, vignette, grain, time, aspect, daze, dark;
 uniform vec4 shake;   // right, up in shares of the height, roll, zoom
+uniform vec4 scope;   // how far the eye is in a scope, tangent of half of the angle of view, where its shadow is, see glass in person.js
+const float LENS = 0.462;   // radius of the picture in a scope, shares of the height
+// Lines of the scope: a thin cross with thick ends, a mark on it every 'gap', each second one longer. p in shares of the height, px = one pixel, so that they are as thick at any size
+float lines(vec2 p, float gap, float px) {
+  vec2 along = abs(p) / gap, off = abs(p.yx), n = floor(along + 0.5), ends = step(7.0, along);
+  vec2 line = 1.0 - smoothstep(vec2(0.55), vec2(1.55), off / px / mix(vec2(1.0), vec2(3.6), ends));
+  vec2 high = gap * mix(vec2(0.13), vec2(0.22), step(mod(n, 2.0), vec2(0.5)));
+  vec2 mark = (1.0 - smoothstep(vec2(0.55), vec2(1.55), abs(along - n) * gap / px)) * (1.0 - smoothstep(high, high + px, off)) * step(0.5, n) * (1.0 - ends);
+  vec2 all_ = max(line * smoothstep(0.24, 0.30, along), mark);   // free in the middle
+  return max(all_.x, all_.y);
+}
 void main() {
-  vec2 q = vUv - 0.5, uv = vUv;
+  vec2 q = vUv - 0.5, uv = vUv, lens = vec2(q.x * aspect, q.y);
+  if (scope.x >= 0.5 && dot(lens, lens) > LENS * LENS * 1.03) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }   // the inside of the tube
   if (shake != vec4(0.0, 0.0, 0.0, 1.0)) {
     vec2 p = vec2(q.x * aspect, q.y) / shake.w;
     float s = sin(shake.z), k = cos(shake.z);
@@ -126,12 +138,25 @@ void main() {
   c = mix(c, texture2D(glow, uv).rgb, bloom);
   c *= 1.0 - vignette * smoothstep(0.15, 0.75, dot(q, q) * 1.6);
   c *= 1.0 - dark * smoothstep(0.05, 0.5, dot(q, q));
+  float eye = scope.x * 2.0 - 1.0;
+  if (scope.x >= 0.5) {   // the nearer the eye comes, the more of the picture it sees
+    float wide = 0.12 + 0.47 * eye;
+    c *= (1.0 - smoothstep(wide - 0.12, wide, length(lens - scope.zw * (1.6 - eye)))) * (1.0 - 0.45 * smoothstep(0.30, LENS, length(lens)));
+  } else if (scope.x > 0.0) c *= smoothstep(0.1, 1.0, -eye);
   gl_FragColor = vec4(c, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy + fract(time * 7.13) * 61.0, vec2(0.06711056, 0.00583715)))) - 0.5;
   gl_FragColor.rgb += n * (grain * (1.0 - gl_FragColor.g) + 1.0 / 255.0);
+  if (scope.x >= 0.5) {
+    float px = fwidth(vUv.y), r = length(lens);
+    gl_FragColor.rgb *= 1.0 - lines(lens, 0.0025 / scope.y, px);   // 0.0025: marks lie 5 mrad apart, half a metre at a hundred
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.95, 0.10, 0.06), (1.0 - smoothstep(1.4, 2.4, r / px)) * smoothstep(0.2, 0.8, eye));   // the shining point in the middle
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.035, 0.038, 0.045) * (0.6 + 0.4 * lens.y / LENS), smoothstep(LENS - 2.0 * px, LENS, r));   // the rim of the tube
+  }
 }`;
+
+const NO_SHADOW = [0, 0];
 
 // look: exposure, bloom (0 to 1), ao (0 to 1), aoReach [metres in the world, in the hand], vignette, grain, tone (a tone mapping of three.js)
 export function createPicture(canvas, { quality = 'high', details, ...look } = {}) {
@@ -156,10 +181,11 @@ export function createPicture(canvas, { quality = 'high', details, ...look } = {
   const far = shader(FAR, { worldDepth: null, heldDepth: null, worldLens: lens(), heldLens: lens() }), ao = shader(AO, { distances: null, worldLens: lens(), heldLens: lens(), dot_: vec(), reach: new THREE.Vector2(...look.aoReach) }, { defines: { SAMPLES: 16 } });
   const blur = shader(BLUR, { map: null, way: vec() }), join = shader(JOIN, { world: null, held: null, corners: white, ao: look.ao });
   const down = shader(DOWN, { map: null, dot_: vec(), first: 0 }), up = shader(UP, { map: null, dot_: vec(), power: 1 }, { blending: THREE.AdditiveBlending, transparent: true });
-  const final = shader(FINAL, { map: null, glow: null, bloom: look.bloom, vignette: look.vignette, grain: look.grain, time: 0, aspect: 1, daze: 0, dark: 0, shake: new THREE.Vector4(0, 0, 0, 1) }, { toneMapped: true });
+  const final = shader(FINAL, { map: null, glow: null, bloom: look.bloom, vignette: look.vignette, grain: look.grain, time: 0, aspect: 1, daze: 0, dark: 0, shake: new THREE.Vector4(0, 0, 0, 1), scope: new THREE.Vector4(0, 1, 0, 0) }, { toneMapped: true });
 
   const valuesOf = (id, details) => id === 'custom' ? mix(details) : QUALITY[id];
-  let level = valuesOf(quality) ? quality : 'high', q = valuesOf(level, details), W = 0, H = 0, targets = null, size = [0, 0, 1], frame = 0;
+  let level = valuesOf(quality) ? quality : 'high', q = valuesOf(level, details), W = 0, H = 0, targets = null, size = [0, 0, 1], frame = 0, blank = null;   // blank = the empty picture of the hand, while nothing is in it
+  const nothing = new THREE.Scene();
   const target = (w, h, more) => new THREE.WebGLRenderTarget(Math.max(1, Math.round(w)), Math.max(1, Math.round(h)), { type: THREE.HalfFloatType, depthBuffer: false, ...more });
   const drawn = (w, h) => target(w, h, { depthBuffer: true, samples: q.samples, depthTexture: new THREE.DepthTexture(Math.round(w), Math.round(h), THREE.UnsignedIntType) });
   function free() {
@@ -208,6 +234,7 @@ export function createPicture(canvas, { quality = 'high', details, ...look } = {
     shadows, renderer, look, canvas,
     shade: false,  // the player has a body: it casts a shadow into the world, and the arms and the thing in the hand with it
     shock: null,   // what shakes the finished picture: { x, y, roll, zoom, daze, dark }, see senses.js
+    scope: null,   // the eye is in a scope: { open, angle, shadow: [right, up] }, see `glass` in person.js
     get quality() { return level; },
     get size() { return { w: W, h: H }; },
     // A level of quality.js, or 'custom' and its details
@@ -238,8 +265,10 @@ export function createPicture(canvas, { quality = 'high', details, ...look } = {
       const back = scene.background;
       renderer.setRenderTarget(hand);
       renderer.setClearColor(0, 0);
-      renderer.clear();
+      if (!held && blank !== hand) { renderer.render(nothing, camera); blank = hand; }   // clear() alone would leave the last thing in the smoothed picture
       if (held) {
+        renderer.clear();
+        blank = null;
         // Lights are seen by layers too. userData.held = share of a light that reaches the things in the hand, when they stand in its way themselves
         const dimmed = [], fresh = scene.matrixWorldAutoUpdate;
         lights.forEach(o => { o.layers.enable(HELD); if (o.userData.held !== undefined) { dimmed.push([o, o.intensity]); o.intensity *= o.userData.held; } });
@@ -270,6 +299,8 @@ export function createPicture(canvas, { quality = 'high', details, ...look } = {
       renderer.autoClear = true;
       const { x = 0, y = 0, roll = 0, zoom = 1, daze = 0, dark = 0 } = picture.shock ?? {};
       final.uniforms.shake.value.set(x, y, roll, zoom);
+      const { open = 0, angle = 1, shadow = NO_SHADOW } = picture.scope ?? {};
+      final.uniforms.scope.value.set(open, angle, ...shadow);
       pass(final, null, { aspect: W / H, daze, dark, map: joined.texture, glow: glow[0].texture, bloom: look.bloom / glow.length * 2, vignette: look.vignette, grain: look.grain, time: frame++ % 64 / 64 });
     },
     // Prepares all materials ahead, so that nothing hitches when it is first seen: how it looks, its shadow and what draws the finished picture. Best before the thing is in the scene, see stage.bring()

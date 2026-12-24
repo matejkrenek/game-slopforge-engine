@@ -6,7 +6,7 @@ import { glide, spring } from './spring.js';
 import { swell } from './strikes.js';
 import { findVault, placeAt, timeAt } from './vault.js';
 
-const G = 9.81, STEP = 0.12;   // STEP = how high an edge is only stepped over
+const G = 9.81, STEP = 0.12, SCOPE = 0.6;   // STEP = how high an edge is only stepped over, SCOPE = how far aiming is when the eye comes to the scope
 const { sin, cos, abs, min, max, exp, PI } = Math, ORIGIN = [0, 0, 0], STILL = { x: 0, y: 0 };
 const mix = (a, b, k) => a + (b - a) * k, soft = k => k * k * (3 - 2 * k);
 const matrix = new THREE.Matrix4(), box = new THREE.Box3(), ray = new THREE.Ray(), hit = new THREE.Vector3(), way = new THREE.Vector3(), pivot = new THREE.Vector3(), kicked = new THREE.Quaternion(), angles = new THREE.Euler();
@@ -14,14 +14,14 @@ const matrix = new THREE.Matrix4(), box = new THREE.Box3(), ray = new THREE.Ray(
 // eye = height of the eyes, low = the same in a crouch, radius of the body, speed of walking, in a hurry, while aiming and in a crouch (m/s), leap = speed of the feet off the ground in a jump (m/s, 2.9 is 43 cm high), fov of the view and of the thing in the hand (degrees, vertical),
 // slip = a slide out of a run: { push: how many times quicker than the run it starts, drag: how quickly it slows down (m/s2), least: it ends at this speed, steer: how much the controls turn it (rad/s), down: how much lower than a crouch the eyes are (m), roll: how the head rolls to the left (rad), wide: degrees added to fov, rest: s before the next one }
 // vaults = jumping goes over things that are in the way, see vault.js
-// zoom = how many times closer the view is while aiming, sense = radians per pixel of the mouse, stride = length of a step as felt from the inside (somebody seen from the outside takes those of moves/gait.js), tilt = how far the head goes to the side and down (m) and how much it rolls while leaning, sway = breathing and unsteady hands, 0 to turn off, outside = nobody looks through these eyes, somebody else sees the person (figure.js), so the thing in the hand really is where it is, and the head goes with the steps by moves/ and not here
-export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, radius = 0.28, speed = 1.7, runSpeed = 5, aimSpeed = 0.8, lowSpeed = 1, leap = 2.9, fov = 62, heldFov = 46, zoom = 1.35, sense = 0.0021, stride = 0.74, tilt = [0.34, 0.06, 0.24], sway = 1, slip = {}, vaults = true, outside = false } = {}) {
+// zoom = how many times closer the view is while aiming, scopes = a thing with a scope (see hold) shows the picture in it while aiming, sense = radians per pixel of the mouse, stride = length of a step as felt from the inside (somebody seen from the outside takes those of moves/gait.js), tilt = how far the head goes to the side and down (m) and how much it rolls while leaning, sway = breathing and unsteady hands, 0 to turn off, outside = nobody looks through these eyes, somebody else sees the person (figure.js), so the thing in the hand really is where it is, and the head goes with the steps by moves/ and not here
+export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, radius = 0.28, speed = 1.7, runSpeed = 5, aimSpeed = 0.8, lowSpeed = 1, leap = 2.9, fov = 62, heldFov = 46, zoom = 1.35, sense = 0.0021, stride = 0.74, tilt = [0.34, 0.06, 0.24], sway = 1, slip = {}, vaults = true, outside = false, scopes = !outside } = {}) {
   slip = { push: 1.2, drag: 5, least: 1.8, steer: 0.9, down: 0.26, roll: 0.085, wide: 7, rest: 0.4, ...slip };
   const walls = [], lagX = spring(190, 19), lagY = spring(190, 19), dip = spring(150, 13), knees = spring(130, 15), squat = spring(110, 18), camera = new THREE.PerspectiveCamera(fov, 1, 0.04, 200), heldCamera = new THREE.PerspectiveCamera(heldFov, 1, 0.01, 6);
   heldCamera.layers.set(1);
-  const hand = new THREE.Group();   // moves with the eyes, the thing in the hand is in it
+  const hand = new THREE.Group(), shadow = [0, 0];   // moves with the eyes, the thing in the hand is in it
   const tilted = [0, 0, 0].map(() => spring(130, 15)), shifted = { at: [0, 0, 0].map(() => glide(0.3)), turn: [0, 0, 0].map(() => glide(0.3)) }, shift = { at: ORIGIN, turn: ORIGIN };
-  let item = null, pose = null, vx = 0, vz = 0, aim = 0, aimSeen = 0, tuck = 0, phase = 0, moving = 0, haste = 0, lean = 0, leanSpeed = 0, room = 1, time = 0, foot = 0, carry = 0, work = 0, bent = 0, focus = null, wx = 0, wz = 0, side3 = 0, ahead = 0, vy = 0, leaping = 0, air = 0, hurried = false, wish = false, rise = 0, sliding = false, slideWish = false, slideRest = 0, fell = 0, vault = null, caught = 0, blow = null, blows = 0, thrown = 0, reeling = 0, guard = 0;   // blow = the strike that goes on, thrown = s without control, reeling = how much that is seen
+  let item = null, pose = null, vx = 0, vz = 0, aim = 0, aimSeen = 0, tuck = 0, phase = 0, moving = 0, haste = 0, lean = 0, leanSpeed = 0, room = 1, time = 0, foot = 0, carry = 0, work = 0, bent = 0, focus = null, wx = 0, wz = 0, side3 = 0, ahead = 0, vy = 0, leaping = 0, air = 0, hurried = false, wish = false, rise = 0, sliding = false, slideWish = false, slideRest = 0, fell = 0, vault = null, caught = 0, blow = null, blows = 0, thrown = 0, reeling = 0, guard = 0, power = 0;   // blow = the strike that goes on, thrown = s without control, reeling = how much that is seen
   let slammed = false;
   const slid = glide(0.3);
   slid.set(0);
@@ -114,6 +114,13 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     // Jumps as soon as the feet are on the ground, also out of a slide. From a crouch it stands up instead
     jump() { if (thrown > 0 || blow && !air) return; if (vault) leaping = 0.12; else if (vaults && !air && !person.focus && canVault()) return; else if (sliding) { person.crouching = false; leaping = 0.12; } else if (person.crouching) person.crouching = false; else if (!person.focus) leaping = 0.12; },
     get aim() { return aimSeen; },      // 0 at the hip, 1 looking over the sights
+    // How far the eye is in the scope: up to 0.5 it gets dark while the scope comes to it, then the picture in it opens, 1 = all of it. From 0.5 the view goes exactly where the thing points and what is in the hand is not drawn
+    get scoped() { return scopes && item && pose.scope ? max(0, min(1, (aim - SCOPE) / (1 - SCOPE))) : 0; },
+    get power() { return pose?.scope ? pose.scope.zooms[min(power, pose.scope.zooms.length - 1)] : person.zoom; },   // how many times closer the view is while aiming with this thing
+    // More of it or less in a scope: by = 1 or -1. true = it changed
+    magnify(by) { const most = (pose?.scope?.zooms.length ?? 1) - 1, was = min(power, most); power = max(0, min(most, was + by)); return power !== was; },
+    // For picture.scope, null = the eye is not in it. angle = tangent of half of the angle of view, shadow = [right, up] where the dark edge comes from when the eye is not right behind it
+    get glass() { const open = person.scoped; return open ? { open, angle: Math.tan(camera.fov * PI / 360), shadow } : null; },
     get speed() { return Math.hypot(vx, vz); },
     leaning: 0,                         // where the player wants to lean: -1 left, 0 straight, 1 right. Hurrying straightens the body
     get lean() { return lean; },        // how far it is now, a wall at the side stops it
@@ -137,11 +144,12 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     // Puts a thing to the hand, null = empty. The thing points to -Z, up is +Y.
     // hip = where it is from the eyes, turn = its angles there, sight = the point of its rear sight, relief = distance of the sight from the eye while aiming, length = how far it reaches in front of its origin, wrist = the point around which a kick turns it,
     // heavy = 1 as usual, more = it stays behind the eyes more and comes up to them later. steady = share of the sway that is left
+    // scope = { zooms: [how many times closer it shows things, more of them = the player can choose, see magnify] }, `sight` is then the middle of its rear lens and `relief` how far the eye is behind it
     // walk, run, slide, vault, work = how it is carried on the way, in a slide, over a thing and while hands work on it: { at: [right, up, back] added to hip, turn: [up, left, roll] added to turn, swing: how much steps move it }
-    hold(object, { hip = [0.13, -0.15, -0.38], turn = [0.02, 0.06, 0], sight = ORIGIN, relief = 0.42, length = 0.2, wrist = ORIGIN, heavy = 1, steady = 1, walk = {}, run = {}, slide = {}, vault = {}, work = {} } = {}) {
+    hold(object, { hip = [0.13, -0.15, -0.38], turn = [0.02, 0.06, 0], sight = ORIGIN, relief = 0.42, length = 0.2, wrist = ORIGIN, heavy = 1, steady = 1, scope = null, walk = {}, run = {}, slide = {}, vault = {}, work = {} } = {}) {
       if (item) hand.remove(item);
       item = object;
-      pose = { hip, turn, sight, relief, length, wrist, heavy, steady, walk: { at: ORIGIN, turn: ORIGIN, swing: 1, ...walk }, run: { at: [-0.045, 0.012, 0.03], turn: [-0.34, 0.5, 0.2], swing: 2.2, ...run }, slide: { at: [-0.02, 0.03, 0.03], turn: [0.05, 0.05, 0.42], ...slide }, vault: { at: [0.02, 0.035, 0.05], turn: [0.2, 0.1, 0.3], ...vault }, work: { at: [-0.06, 0.1, -0.03], turn: [0.32, 0.16, -0.6], swing: 1, ...work } };
+      pose = { hip, turn, sight, relief, length, wrist, heavy, steady, scope, walk: { at: ORIGIN, turn: ORIGIN, swing: 1, ...walk }, run: { at: [-0.045, 0.012, 0.03], turn: [-0.34, 0.5, 0.2], swing: 2.2, ...run }, slide: { at: [-0.02, 0.03, 0.03], turn: [0.05, 0.05, 0.42], ...slide }, vault: { at: [0.02, 0.035, 0.05], turn: [0.2, 0.1, 0.3], ...vault }, work: { at: [-0.06, 0.1, -0.03], turn: [0.32, 0.16, -0.6], swing: 1, ...work } };
       if (item) hand.add(item);
     },
     // Where the thing in the hand points: { from, way } in the world. While aiming it is exactly what is seen over the sights
@@ -168,7 +176,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     resize(aspect) { camera.aspect = heldCamera.aspect = aspect; place(); },
     place
   };
-  const turning = () => person.sense * mix(1, 1 / person.zoom, aimSeen);
+  const turning = () => person.sense * (person.scoped >= 0.5 ? 1 / person.power : mix(1, 1 / person.zoom, aimSeen));
 
   function step(dt, move, aiming, run) {
     time += dt;
@@ -427,6 +435,16 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
       item.position.lerp(way.copy(at).sub(hand.position).applyQuaternion(kicked), s);
       item.quaternion.slerp(kicked.multiply(turn), s);
     }
+    if (person.scoped >= 0.5) lookThrough();
+  }
+  // The view turns with the thing in the hand, so what is in the middle of the scope is where it points. The dark edge comes from the side when it runs away from the eye
+  function lookThrough() {
+    const { x, y } = item.quaternion, far = v => max(-0.3, min(0.3, v * 6));
+    shadow[0] = far(-y); shadow[1] = far(x);
+    camera.quaternion.multiply(item.quaternion);
+    camera.fov = Math.atan(Math.tan(person.fov * PI / 360) / person.power) * 360 / PI;
+    heldCamera.fov = camera.fov; heldCamera.quaternion.copy(camera.quaternion);
+    for (const c of [camera, heldCamera]) { c.updateProjectionMatrix(); c.updateMatrixWorld(); }
   }
   return person;
 }
