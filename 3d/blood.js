@@ -5,6 +5,8 @@
 import * as THREE from 'three';
 import { createParticles3d } from './particles.js';
 import { rough } from './surfaces.js';
+import { crosses, packBoxes } from './boxes.js';
+import { quicken } from './triangles.js';
 
 const { abs, min, max, sqrt, exp, hypot, PI } = Math, GRAVITY = 9.81;
 const MIST = [0.17, 0.006, 0.005], FINE = [0.13, 0.004, 0.003];   // light, as in particles.js
@@ -95,20 +97,8 @@ export function createBlood(scene, { floor = 0, most = 700, amount = 1, random =
   beads.count = 0; beads.frustumCulled = false; beads.castShadow = false; beads.receiveShadow = true; beads.raycast = () => {};
   scene.add(beads);
   const drops = [], landing = [], wounds = [], puddles = [], runs = [], ray = new THREE.Raycaster(), v = new THREE.Vector3(), w = new THREE.Vector3(), m = new THREE.Matrix4(), q = new THREE.Quaternion(), size = new THREE.Vector3();
-  let things = [], walls = [], time = 0;
+  let things = [], walls = packBoxes([]), time = 0;
 
-  // Does the way from a to b touch a box
-  function touches({ min: lo, max: hi }, a, b) {
-    let from = 0, to = 1;
-    for (const k of ['x', 'y', 'z']) {
-      const d = b[k] - a[k];
-      if (Math.abs(d) < 1e-9) { if (a[k] < lo[k] || a[k] > hi[k]) return false; continue; }
-      const s = (lo[k] - a[k]) / d, e = (hi[k] - a[k]) / d;
-      from = max(from, min(s, e)); to = min(to, max(s, e));
-      if (from > to) return false;
-    }
-    return true;
-  }
   // The first surface on a way: { point, normal } or null
   function meet(from, dir, far) {
     ray.set(from, dir); ray.near = 0; ray.far = far;
@@ -189,7 +179,7 @@ export function createBlood(scene, { floor = 0, most = 700, amount = 1, random =
     follow(figure) { const before = figure.onHit; figure.onHit = e => { before?.(e); hit(figure, e); }; return figure; },
     hit,
     // Another place: what it falls on there. Everything that was somewhere is gone
-    surround({ things: meshes = [], walls: boxes = [] }) { blood.clear(); things = meshes; walls = boxes; },
+    surround({ things: meshes = [], walls: boxes = [] }) { blood.clear(); things = meshes; for (const o of meshes) quicken(o); walls = packBoxes(boxes); },
     update(dt) {
       if (dt <= 0) { particles.draw(); return; }
       time += dt;
@@ -198,7 +188,7 @@ export function createBlood(scene, { floor = 0, most = 700, amount = 1, random =
         const d = drops[i], from = w.copy(d.p), keep = exp(-dt * 0.5);
         d.age += dt; d.v.multiplyScalar(keep); d.v.y -= GRAVITY * dt;
         d.p.addScaledVector(d.v, dt);
-        const down = d.p.y <= floor + 0.04, near = down || walls.some(b => touches(b, from, d.p));
+        const down = d.p.y <= floor + 0.04, near = down || crosses(walls, from.x, from.y, from.z, d.p.x, d.p.y, d.p.z);
         if (near) {
           const speed = d.v.length(), dir = d.v.clone().divideScalar(speed), back = 0.05, look = { wait: 0, from: from.clone().addScaledVector(dir, -back), dir, far: speed * dt + back + (down ? 0.3 : 0), r: d.r, speed };
           if (down || landing.length < 40) landing.push(down ? look : Object.assign(look, { drop: d }));

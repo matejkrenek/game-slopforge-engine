@@ -39,6 +39,16 @@ const AT_ONCE = 1e4;   // mm/s, a finger that needs no time
 const ROUND = /^(case|primer|bullet|case_fired)$/, MM = 0.001, HELD_TIME = 0.06, BLEND = 0.35;
 const rnd = k => 1 + (Math.random() * 2 - 1) * k;
 
+// Springs, rounds and everything else that is inside of a larger part: their shadows would not be told from that of the larger one, so the world does without them, see shadows.js
+function hide(root) {
+  const boxes = [], to = new THREE.Matrix4();
+  root.updateMatrixWorld(true);
+  const back = root.matrixWorld.clone().invert();
+  root.traverse(o => { if (!o.isMesh || !o.castShadow) return; if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); const box = o.geometry.boundingBox.clone().applyMatrix4(to.multiplyMatrices(back, o.matrixWorld)); boxes.push([o, box, box.getSize(new THREE.Vector3())]); });
+  const large = ({ x, y, z }) => x * y * z;
+  for (const [o, box, size] of boxes) if (boxes.some(([p, around, its]) => p !== o && large(its) > 2 * large(size) && around.containsBox(box))) o.userData.inner = true;
+}
+
 export async function createFirearm(stage, { model, round, mechanics, shooting, hands: worn = null }, { most = 200, fire = {}, held = true } = {}) {
   const { scene, person, outside = false } = stage, C = shooting.case, weapon = createPistol(mechanics);
   const [gun, one, arms] = await Promise.all([loadModel(model), loadModel(round), worn && createArms(worn.model, { ...worn, outside })]), nodes = Object.fromEntries(gun.parts), rounds = [];
@@ -64,7 +74,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   });
   // Cases and whole rounds on the ground, each kind drawn at once. The second set is for the moment when they still fly past the weapon
   const piles = Object.fromEntries([['case', ['case_fired']], ['live', ['case', 'primer', 'bullet']]].map(([kind, names]) => [kind, [0, HELD].map(layer => names.map(n => {
-    const src = one.part(n), found = src.isMesh ? src : src.getObjectByProperty('isMesh', true), m = new THREE.InstancedMesh(found.geometry, found.material, most);
+    const src = one.part(n), found = src.isMesh ? src : src.getObjectByProperty('isMesh', true), m = new THREE.InstancedMesh(found.geometry, found.material.clone(), most);
     m.count = 0; m.frustumCulled = false; m.castShadow = m.receiveShadow = true; m.raycast = () => {};
     m.layers.set(layer);
     scene.add(m);
@@ -72,6 +82,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   }))]));
   function pick(names) { const g = new THREE.Group(); for (const n of names) g.add(one.part(n).clone(true)); g.traverse(o => { o.visible = true; }); return g; }
 
+  hide(gun.root);
   const attached = new Map();   // slot: { option, object }
   let can = null, fitted = null, shot = null, front = null;   // the suppressor, compensator or brake, what is attached because of it, what it did to the last shot, the node where it ends
   // First of all listeners: what it makes of a shot belongs to the event, so everybody who hears or records it knows

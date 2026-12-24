@@ -2,6 +2,7 @@
 //   const bullets = createBallistics({ onHit(hit) {} }); bullets.target(mesh, 'paper', { through: 0.98 });
 //   bullets.fire(aimed(from, sightLine, { speed: 332, zero: 10 }), 332); bullets.update(dt);
 import * as THREE from 'three';
+import { quicken } from './triangles.js';
 
 export const GRAVITY = 9.81;
 const ray = new THREE.Raycaster(), step = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
@@ -19,7 +20,7 @@ export function createBallistics({ drag = 0.0029, reach = 200, onHit = () => {},
   const bullets = {
     live,
     // through = share of the speed left behind it, 0 = it stops the bullet
-    target(object, surface, { through = 0, onHit: own = null } = {}) { targets.push(object); info.set(object, { surface, through, onHit: own }); return object; },
+    target(object, surface, { through = 0, onHit: own = null } = {}) { quicken(object); targets.push(object); info.set(object, { surface, through, onHit: own }); return object; },
     forget(objects) { const gone = new Set(objects); for (const o of gone) info.delete(o); targets.splice(0, Infinity, ...targets.filter(o => !gone.has(o))); },   // they are no targets any more
     set look(o) { look = o; },
     // The first thing on the way from one place to another, null = nothing

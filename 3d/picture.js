@@ -4,6 +4,9 @@
 import * as THREE from 'three';
 import { QUALITY } from './quality.js';
 import { breath } from './surfaces.js';
+import { createShadows } from './shadows.js';
+import { createDepth } from './depth.js';
+import './lights.js';
 
 export const HELD = 1;   // layer of things in the hand, see hold() in stage.js
 export const SHADE = 2;  // layer of things that only cast a shadow, no camera sees them: the body of the player, see figure.js
@@ -11,25 +14,30 @@ export const SHADE = 2;  // layer of things that only cast a shadow, no camera s
 const VERTEX = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 const shader = (fragmentShader, uniforms, more) => new THREE.ShaderMaterial({ vertexShader: VERTEX, fragmentShader, uniforms: Object.fromEntries(Object.entries(uniforms).map(([k, value]) => [k, { value }])), depthTest: false, depthWrite: false, blending: THREE.NoBlending, toneMapped: false, ...more });
 
-// Distance and position of a pixel from the depth, for the world and for the hand (w = 1)
-const DEPTH = `
+// Distances in metres at half of the size, x = the world, y = the hand, NONE = nothing there. Shading of the corners looks all around every pixel: in the large depth of the graphics card
+// each look would be into another part of the memory, here neighbours lie together and nothing has to be computed again
+const NONE = '1e5', FAR = `
 varying vec2 vUv;
 uniform highp sampler2D worldDepth, heldDepth;
 uniform vec4 worldLens, heldLens;   // x, y = half of the view at distance 1, z = near, w = far
-float metres(float d, vec4 lens) { return lens.z * lens.w / (lens.w - d * (lens.w - lens.z)); }
-vec3 place(vec2 uv, float hand) {
-  vec4 lens = hand > 0.5 ? heldLens : worldLens;
-  float d = metres(hand > 0.5 ? texture2D(heldDepth, uv).x : texture2D(worldDepth, uv).x, lens);
-  return vec3((uv * 2.0 - 1.0) * lens.xy * d, -d);
-}`;
+float metres(float d, vec4 lens) { return d >= 1.0 ? ${NONE} : lens.z * lens.w / (lens.w - d * (lens.w - lens.z)); }
+void main() { gl_FragColor = vec4(metres(texture2D(worldDepth, vUv).x, worldLens), metres(texture2D(heldDepth, vUv).x, heldLens), 0.0, 1.0); }`;
 
 // Shaded corners: how much of the space around a point is filled. r = light 0 to 1, g = distance (negative in the hand) for the blur
-const AO = `${DEPTH}
+const AO = `
+varying vec2 vUv;
+uniform highp sampler2D distances;
+uniform vec4 worldLens, heldLens;
 uniform vec2 dot_;
 uniform vec2 reach;   // metres, in the world and in the hand
+vec3 place(vec2 uv, float hand) {
+  vec2 d = texture2D(distances, uv).xy;
+  return hand > 0.5 ? vec3((uv * 2.0 - 1.0) * heldLens.xy * d.y, -d.y) : vec3((uv * 2.0 - 1.0) * worldLens.xy * d.x, -d.x);
+}
 void main() {
-  float hand = texture2D(heldDepth, vUv).x < 1.0 ? 1.0 : 0.0;
-  if (hand < 0.5 && texture2D(worldDepth, vUv).x >= 1.0) { gl_FragColor = vec4(1.0, 1e4, 0.0, 1.0); return; }
+  vec2 here = texture2D(distances, vUv).xy;
+  float hand = here.y < ${NONE} ? 1.0 : 0.0;
+  if (hand < 0.5 && here.x >= ${NONE}) { gl_FragColor = vec4(1.0, 1e4, 0.0, 1.0); return; }
   vec3 p = place(vUv, hand);
   vec3 r = place(vUv + vec2(dot_.x, 0.0), hand) - p, l = p - place(vUv - vec2(dot_.x, 0.0), hand);
   vec3 u = place(vUv + vec2(0.0, dot_.y), hand) - p, d = p - place(vUv - vec2(0.0, dot_.y), hand);
@@ -133,14 +141,7 @@ export function createPicture(canvas, { quality = 'high', ...look } = {}) {
   renderer.shadowMap.type = THREE.PCFShadowMap;   // the one whose softness follows light.shadow.radius
   renderer.shadowMap.autoUpdate = false;          // once a frame, see render()
   // The player casts no shadow on the world, only on what is in the hands: the world and the hands have shadow maps of their own, drawn one after the other
-  let casting = 1, near = null;   // layers that cast now, near = only lamps that reach this camera
-  const lamps = renderer.shadowMap.render, spot = new THREE.Vector3();
-  renderer.shadowMap.render = (lights, scene, camera) => {
-    const { mask } = camera.layers;
-    camera.layers.mask = casting;
-    lamps.call(renderer.shadowMap, near ? lights.filter(l => l.isDirectionalLight || spot.setFromMatrixPosition(l.matrixWorld).distanceTo(near.position) < l.shadow.camera.far + 1) : lights, scene, camera);
-    camera.layers.mask = mask;
-  };
+  const shadows = createShadows(renderer), depth = createDepth(renderer), lights = [];
   renderer.toneMapping = look.tone;
   renderer.info.autoReset = false;
 
@@ -151,7 +152,7 @@ export function createPicture(canvas, { quality = 'high', ...look } = {}) {
   const white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
   white.needsUpdate = true;
   const lens = () => new THREE.Vector4(), vec = () => new THREE.Vector2();
-  const ao = shader(AO, { worldDepth: null, heldDepth: null, worldLens: lens(), heldLens: lens(), dot_: vec(), reach: new THREE.Vector2(...look.aoReach) }, { defines: { SAMPLES: 16 } });
+  const far = shader(FAR, { worldDepth: null, heldDepth: null, worldLens: lens(), heldLens: lens() }), ao = shader(AO, { distances: null, worldLens: lens(), heldLens: lens(), dot_: vec(), reach: new THREE.Vector2(...look.aoReach) }, { defines: { SAMPLES: 16 } });
   const blur = shader(BLUR, { map: null, way: vec() }), join = shader(JOIN, { world: null, held: null, corners: white, ao: look.ao });
   const down = shader(DOWN, { map: null, dot_: vec(), first: 0 }), up = shader(UP, { map: null, dot_: vec(), power: 1 }, { blending: THREE.AdditiveBlending, transparent: true });
   const final = shader(FINAL, { map: null, glow: null, bloom: look.bloom, vignette: look.vignette, grain: look.grain, time: 0, aspect: 1, daze: 0, dark: 0, shake: new THREE.Vector4(0, 0, 0, 1) }, { toneMapped: true });
@@ -161,7 +162,8 @@ export function createPicture(canvas, { quality = 'high', ...look } = {}) {
   const drawn = (w, h) => target(w, h, { depthBuffer: true, samples: q.samples, depthTexture: new THREE.DepthTexture(Math.round(w), Math.round(h), THREE.UnsignedIntType) });
   function free() {
     if (!targets) return;
-    const { world, held, joined, corners, glow } = targets;
+    const { world, held, joined, distances, corners, glow } = targets;
+    distances?.dispose();
     for (const t of [world, held]) t.depthTexture.dispose();
     for (const t of [world, held, joined, ...corners, ...glow]) t.dispose();
     targets = null;
@@ -174,7 +176,8 @@ export function createPicture(canvas, { quality = 'high', ...look } = {}) {
     renderer.setSize(W, H, false);
     targets = {
       world: drawn(W, H), held: drawn(W, H), joined: target(W, H),
-      corners: q.ao ? [0, 1].map(() => target(W / 2, H / 2, { minFilter: THREE.LinearFilter })) : [],
+      distances: q.ao ? target(W / 2, H / 2, { format: THREE.RGFormat, type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }) : null,
+      corners: q.ao ? [0, 1].map(() => target(W / 2, H / 2, { format: THREE.RGFormat })) : [],
       glow: Array.from({ length: q.bloom }, (_, i) => target(W / 2 ** (i + 1), H / 2 ** (i + 1)))
     };
     if (q.ao && ao.defines.SAMPLES !== q.ao) { ao.defines.SAMPLES = q.ao; ao.needsUpdate = true; }
@@ -186,18 +189,21 @@ export function createPicture(canvas, { quality = 'high', ...look } = {}) {
     renderer.render(sheet, flat);
   };
   const setLens = (v, c) => { const y = Math.tan(c.getEffectiveFOV() * Math.PI / 360); v.set(y * c.aspect, y, c.near, c.far); };
-  const sized = (scene, side) => scene.traverse(o => {
-    const s = o.isLight && o.shadow;
+  const sized = (scene, side) => { lights.length = 0; depth.clear(); scene.traverse(o => {
+    if (o.isMesh) depth.gather(o);
+    if (!o.isLight) return;
+    lights.push(o);
+    const s = o.shadow;
     if (!s) return;
     const n = Math.max(256, Math.round(side * (o.userData.detail ?? 0.5)));   // light.userData.detail = share of the largest shadow map
     if (s.mapSize.x === n) return;
     s.mapSize.set(n, n);
     s.map?.dispose();
     s.map = null;
-  });
+  }); };
 
   const picture = {
-    renderer, look, canvas,
+    shadows, renderer, look, canvas,
     shade: false,  // the player has a body: it casts a shadow into the world, and the arms and the thing in the hand with it
     shock: null,   // what shakes the finished picture: { x, y, roll, zoom, daze, dark }, see senses.js
     get quality() { return level; },
@@ -208,39 +214,41 @@ export function createPicture(canvas, { quality = 'high', ...look } = {}) {
     // held = camera for the things in the hand, null = nothing is held, touching = the hands work on something in the world, so their shadow falls on it too
     render(scene, camera, held = null, touching = false) {
       if (!targets) return;
-      const { world, held: hand, joined, corners, glow } = targets;
+      const { world, held: hand, joined, distances, corners, glow } = targets;
       renderer.info.reset();
       sized(scene, q.shadow);
       renderer.toneMappingExposure = look.exposure;
-      casting = picture.shade ? 1 | 1 << HELD | 1 << SHADE : touching ? 1 | 1 << HELD : 1; near = null;
-      renderer.shadowMap.needsUpdate = true;
+      shadows.world(scene, picture.shade ? 1 | 1 << HELD | 1 << SHADE : touching ? 1 | 1 << HELD : 1, picture.plain ? null : () => depth.draw(camera));
       renderer.setRenderTarget(world);
       renderer.setClearColor(0, 1);
       renderer.clear();
+      renderer.autoClearDepth = false;   // the largest things are in it already
       renderer.render(scene, camera);
+      renderer.autoClearDepth = true;
       const back = scene.background;
       renderer.setRenderTarget(hand);
       renderer.setClearColor(0, 0);
       renderer.clear();
       if (held) {
         // Lights are seen by layers too. userData.held = share of a light that reaches the things in the hand, when they stand in its way themselves
-        const dimmed = [];
-        scene.traverse(o => { if (!o.isLight) return; o.layers.enable(HELD); if (o.userData.held !== undefined) { dimmed.push([o, o.intensity]); o.intensity *= o.userData.held; } });
+        const dimmed = [], fresh = scene.matrixWorldAutoUpdate;
+        lights.forEach(o => { o.layers.enable(HELD); if (o.userData.held !== undefined) { dimmed.push([o, o.intensity]); o.intensity *= o.userData.held; } });
         scene.background = null;
-        if (!touching) { casting = 1 | 1 << HELD; near = held; renderer.shadowMap.needsUpdate = true; }
+        if (!touching) shadows.hand(1 | 1 << HELD, 1 << HELD | 1 << SHADE, held);
+        scene.matrixWorldAutoUpdate = false;   // nothing moved since the world was drawn
         renderer.render(scene, held);
-        renderer.shadowMap.needsUpdate = false;
-        casting = 1; near = null;
+        scene.matrixWorldAutoUpdate = fresh;
         scene.background = back;
         for (const [light, full] of dimmed) light.intensity = full;
       }
+      shadows.done();
       if (q.ao && look.ao) {
         ao.uniforms.reach.value.set(...look.aoReach);
-        setLens(ao.uniforms.worldLens.value, camera);
-        setLens(ao.uniforms.heldLens.value, held ?? camera);
+        for (const { uniforms } of [far, ao]) { setLens(uniforms.worldLens.value, camera); setLens(uniforms.heldLens.value, held ?? camera); }
         const w = corners[0].width, h = corners[0].height;
         ao.uniforms.dot_.value.set(1 / w, 1 / h);
-        pass(ao, corners[0], { worldDepth: world.depthTexture, heldDepth: hand.depthTexture });
+        pass(far, distances, { worldDepth: world.depthTexture, heldDepth: hand.depthTexture });
+        pass(ao, corners[0], { distances: distances.texture });
         blur.uniforms.way.value.set(1 / w, 0); pass(blur, corners[1], { map: corners[0].texture });
         blur.uniforms.way.value.set(0, 1 / h); pass(blur, corners[0], { map: corners[1].texture });
       }
@@ -270,7 +278,7 @@ export function createPicture(canvas, { quality = 'high', ...look } = {}) {
       let n = 0;
       for (const t of found) { renderer.initTexture(t); if (++n % 2 === 0) await breath(); }
     },
-    dispose() { free(); for (const m of [ao, blur, join, down, up, final]) m.dispose(); full.geometry.dispose(); white.dispose(); renderer.dispose(); }
+    dispose() { free(); shadows.dispose(); depth.dispose(); for (const m of [far, ao, blur, join, down, up, final]) m.dispose(); full.geometry.dispose(); white.dispose(); renderer.dispose(); }
   };
   return picture;
 }
