@@ -6,7 +6,7 @@
 //   every frame: actor.person.update(dt, move, aim, run); figure.pose(dt, gun.hands.arms); gun.update(dt); figure.draw();
 //   player.target(mesh, 'foam', { marks: 0, onHit }) for figure.targets;  figure.hit(part, way, power, { at, normal }); figure.fall({ part, way, power, at, normal }); figure.rise();
 //   figure.wear('mask', url, '#334') puts on another piece instead of the mesh `mask`, see wear() below
-//   figure.onHit = ({ part, at, normal, way, power, deadly, limp }) => ... after every blow, also into one who lies there (limp). at, normal = Vector3 in the world on the parts that bullets hit, null = nobody knows; deadly = he falls because of it
+//   figure.onHit = ({ part, at, normal, way, power, deadly, limp, blunt }) => ... after every blow, also into one who lies there (limp). blunt = no bullet but a kick or a push, given to hit() and fall(): it hurts and does not bleed. at, normal = Vector3 in the world on the parts that bullets hit, null = nobody knows; deadly = he falls because of it
 // The player can have the same body: createFigure(stage, { own: true, ... }). Who looks down sees it from the neck to the shoes, without the arms, those are the ones of first person. Its whole shadow falls into the world with those of the real arms
 //   and the weapon, and figure.targets are where bullets of others hit the player. It never moves the arms of first person: figure.pose(dt, gun.hands.arms); gun.update(dt); figure.draw(dt); show(false) hides it with its shadow
 // model = a skinned body without hands on a skeleton with the usual names of HumanIK and Mixamo: Hips > Spine > Spine1 > Spine2 > Neck > Head, Spine2 > RightShoulder > RightArm > RightForeArm > RightForeArmRoll > RightHand,
@@ -232,7 +232,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
       if (!limp) {
         const { position, yaw, camera } = person, { vx, vz } = person.gait;
         one.position.copy(position); one.yaw = yaw; one.vx = vx; one.vz = vz;
-        Object.assign(posture, { pitch: person.pitch, lean: person.lean, crouch: person.crouch, slide: person.slide ?? 0, aim: person.aim, carry: person.carry, air: person.airborne, vy: person.vy, above: person.above, onward: person.onward, vault: person.vault, gait: person.gait });
+        Object.assign(posture, { pitch: person.pitch, lean: person.lean, crouch: person.crouch, slide: person.slide ?? 0, aim: person.aim, carry: person.carry, air: person.airborne, vy: person.vy, above: person.above, onward: person.onward, vault: person.vault, strike: person.striking, thrown: person.reeling, gait: person.gait });
         posture.eyes.copy(camera.position);
         one.posture = posture;
       }
@@ -273,12 +273,12 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
       rig.set(one, arms, limp, own);
       if (own) glance();
     },
-    hit(part, way, power = 1, { at = null, normal = null } = {}) { one.hit(part, way, power, at); if (!limp) eyes?.flinch(1); figure.onHit?.({ part, at, normal, way, power, deadly: false, limp }); },
+    hit(part, way, power = 1, { at = null, normal = null, blunt = false } = {}) { one.hit(part, way, power, at); if (!limp) eyes?.flinch(1); figure.onHit?.({ part, at, normal, way, power, deadly: false, limp, blunt }); },
     fall(how = {}) {
       if (limp) return;
       limp = true; one.fall(how); eyes?.close();
-      const { part = 'chest', way = null, power = 1, at = null, normal = null } = how;
-      if (way) figure.onHit?.({ part, at, normal, way, power, deadly: true, limp: false });
+      const { part = 'chest', way = null, power = 1, at = null, normal = null, blunt = false } = how;
+      if (way) figure.onHit?.({ part, at, normal, way, power, deadly: true, limp: false, blunt });
     },
     // On his feet again, where the person is now
     rise() {
@@ -292,11 +292,14 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
   };
   // The own body costs nothing in a picture where none of it is
   const view = new THREE.Frustum(), ball = new THREE.Sphere(), near = ['Hips', 'Spine2', ...['Right', 'Left'].flatMap(s => ['UpLeg', 'Leg', 'Foot'].map(n => s + n))].map(n => rig.bones[n]);
+  const trunk = it => it.seen.geometry.index.count < (it.mesh.geometry.index ?? it.mesh.geometry.attributes.position).count;   // only what has arms or a head lost something
   function glance() {
     const { camera } = person, on = !limp && person.bent < 0.01;   // bent over a table the eyes are not where the neck is
     view.setFromProjectionMatrix(m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     const seen = on && near.some(bone => { ball.center.setFromMatrixPosition(bone.matrixWorld); ball.radius = 0.32; return view.intersectsSphere(ball); });
-    for (const it of worn.values()) it.seen.visible = seen;
+    // In a spin the body goes around and the eyes do not: its trunk would come right before them, so only the legs are seen
+    const around = !!posture.strike?.kind.around && posture.strike.t < posture.strike.kind.time - 0.08;
+    for (const it of worn.values()) it.seen.visible = seen && !(around && trunk(it));
   }
   const PICTURES = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap'];
   function put(it, name, geometry, material) {
