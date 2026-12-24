@@ -1,6 +1,6 @@
 {
   "name": "slopforge-desktop",
-  "description": "Tools that make an app for Windows and Linux from a game: build.mjs, steam.mjs",
+  "description": "Tools that make an app for Windows and Linux from a game: build.mjs. steam.mjs prepares it for Steam",
   "private": true,
   "type": "module",
   "devDependencies": {

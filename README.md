@@ -23,9 +23,7 @@ Raise `version` in `package.json` on every change of the public interface and sa
 
 An artifact holds at most 512 files. A game that has more lists them with `node engine/tools/pack.mjs .`, which joins the engine into one script and one stylesheet (it needs npm for esbuild). When a game changes to it, the old files under `engine/` have to be removed from the artifact.
 
-`node tools/site.mjs <project> <new folder>` makes the same page for players, for a server of plain files such as GitHub Pages: the developer mode is off there and saved games stay in the browser. It names all modules of the page in its head, so that a browser loads them together, and lays libraries from the CDN next to it (needs npm). There is no database, so edits made in the editors have to come with the project: `extend({ edits: { tables: [documents] } })`, by the collections of Saved edits. Where there is a database, they are not used.
-
-`node tools/itch.mjs <project> <new file.zip>` packs that page for itch.io (kind of project HTML): libraries from the CDN and fonts from Google are inside, the developer mode is off for good and saved games are kept under `name` of the project's `package.json`, which must not change after a release. It checks the limits of itch.io.
+`node tools/site.mjs <project> <new folder>` makes the same page for players, for a server of plain files such as GitHub Pages: the developer mode is off there and saved games stay in the browser. `tools/join.mjs` joins its code, the engine and libraries into a few small files in `code/`, named by their content, so a browser never mixes two versions. What the game loads by `import()` stays apart and is downloaded only when it is needed. Sounds, pictures and models lie where they were, so take their addresses from `new URL('./file.ogg', import.meta.url)`. A module that is loaded by an address put together in the code cannot be joined and is left as it is, the command lists such files. Fonts from Google come along, until the first view is open the page shows the name of the game on its `background`, and it loads again, twice at most, when its code does not come. The icon, `description` and `url` of `export/export.json` go to its head for browsers and links. All this needs npm. There is no database, so edits made in the editors have to come with the project: `extend({ edits: { tables: [documents] } })`, by the collections of Saved edits. Where there is a database, they are not used.
 
 ## Export
 One command makes a game for players in any format, in `dist/<format>/` of the game (git and publishing pass it over):
@@ -53,6 +51,8 @@ export default {
 
 Exporting only makes files. Sending them somewhere is a command of its own.
 
+**itch.io** gets a .zip for the kind of project HTML and `ITCH.md`, which says how to upload it. Limits of itch.io are checked. Saved games are kept under `name` of the project's `package.json`, which must not change after a release.
+
 **On GitHub** the workflow `.github/workflows/export.yml` of the engine does the same and offers the results for download. A game calls it from a workflow started by hand:
 ```yaml
 jobs:
@@ -62,13 +62,21 @@ jobs:
     secrets: inherit
 ```
 
+**Steam** (`steam`, made by `desktop/steam.mjs`) is a folder that can be copied anywhere: the files of every depot, the script of the build, `upload.sh` and `upload.bat` for steamcmd, and `STEAM.md`, what to set in Steamworks for this very game (depots, launch options, saved games). `--branch=beta` sends the build to that branch, with `--preview` uploading only tries it out. Without ids in `steam` of `export/export.json` it has the files and `STEAM.md`. Send the Linux app from Linux or WSL, Windows does not know which files are programs. From GitHub it is sent by `.github/workflows/steam.yml`, which first tries the Linux app. It needs the secrets `STEAM_USER`, an account that may only upload builds, and `STEAM_CONFIG`, the file `config/config.vdf` of a steamcmd where that account has signed in, in base64. Only a person can make a build public, in Steamworks. A game calls it from a workflow started by hand:
+```yaml
+jobs:
+  steam:
+    uses: matejkrenek/game-slopforge-engine/.github/workflows/steam.yml@main
+    with: { branch: beta }
+    secrets: inherit
+```
+
 ## Developer mode
 Only in projects with `start({ play })`, the others always show their editors. On, the page has the bar with all views. Off, it is only the view `play`: no bar, no editors, nothing of them is loaded, and addresses of other views do nothing. It is on by default, off where `index.html` says `<html data-dev="off">`. The button Only game in the bar turns it off, Ctrl + Alt + D switches it anywhere, also in the middle of a game, `?dev` and `?dev=0` in the address too, and the browser remembers it. A game asks `dev.on` and `dev.watch(fn)` for its own tools (`lib/dev.js`).
 
 ## Apps for Windows and Linux
 `desktop/` makes a program from a game with `start({ play })`: the page for players in a window of Electron. `npm ci --prefix engine/desktop` once, then
 - `node engine/desktop/build.mjs . --run` starts the game, `node engine/desktop/build.mjs . win32 linux` makes the apps in `node_modules/.desktop/`, both from any system
-- `node engine/desktop/steam.mjs .` makes the folder `node_modules/.desktop/steam` from those apps, which can be copied anywhere: the files of every depot, the script of the build, `upload.sh` and `upload.bat` for steamcmd, and `STEAM.md`, what to set in Steamworks for this very game (depots, launch options, saved games). `--branch=beta` sends the build to that branch, `--preview` only tries it, `STEAM_USER` uploads it right away. Without ids of Steam it makes the files and `STEAM.md`. Other tools call `steam()` from the same file
 
 What the game says about itself is in `export/export.json` and `export/icon.png`, see Export.
 
