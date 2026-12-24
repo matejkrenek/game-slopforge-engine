@@ -98,6 +98,7 @@ Neither is signed, so Windows warns about an unknown publisher until enough peop
 - `weapon/`: weapons as machines, see below
 - `3d/`: realistic 3D in first person, see below
 - `speech/`: voices that say any text, see Story: `speech` playing and the download, `voice-model` the model in a worker, `voices` what a voice is, `words` numbers and sentences, `characters` who has which
+- `studio/`: the logo of the studio before a game, see below: `logo` its place on the page, `scene` the timeline, camera, sparks and light, `letters` shapes of the letters, `metal` painted metals and the room mirrored in them, `hall` what stands around, `sounds`
 - `net/`: multiplayer straight between browsers, see below: `room` the connection, `clock` the shared time, `trail` smooth movement of the others
 - `export/`: exports of games: `export` the command, `settings` what a game says about itself, `tools` what formats share, `formats/` one file each
 - `demo/`: demo content of the standalone engine, `bugs.js` is a small 2D game, `room.js` a small first person scene, `duel.js` a game for two over the internet
@@ -249,6 +250,16 @@ stage.start();   // opens the screen `away`, a click on it locks the mouse and g
 - **Objects view** (`3d/weapons-view.js`): `extend({ weapons: [...] })` adds it. Every weapon, magazine, round or other thing is there on its own: turn it around, spread it apart, cut it open, pick a part, and with `mechanics` play how it works. `folder` sorts them into folders, such as Weapons and Magazines. Format in `3d/weapons.js`
 - **Surfaces and shapes in code**: `makeSurface({ metres, paint(p, x, y) })` computes colour, bumps, roughness and metal of a repeating surface, `rough` and `tiled` are its noises. `box(w, h, d, edge)` has rounded edges and `turned(profile)` is a part from a lathe, both with uv in metres. Sharp edges look artificial, round them a little
   - Surfaces take seconds. `await gradually(() => createMaterials())` computes those made inside a few rows at a time, so the page goes on. `const rest = pace(); ... await rest()` does the same for any long work in steps
+
+## Logo of the studio
+"RATOS PRESENTS" forged in 3D (`studio/`), 6.9 s long, for any game that wants it before its menu. It covers the game while that is loading, then waits for a key where the browser allows no sound without one, plays, and another key or click skips it. Any moment of the picture is drawn from its time alone and all of it is thrown away at the end.
+
+```js
+extend({ soundFolders: { 'Studio': studioSounds } });
+const logo = createStudioLogo(element, { sfx: stage.uiSounds, loading: 'Loading…', press: 'Press any key', font: "600 18px 'Barlow Condensed'" });
+await logo.play(loaded);   // loaded = a promise of the game behind. Do not let the game draw meanwhile
+logo.leave();              // fades away over whatever is there now. Before the end it only breaks the logo off
+```
 
 ## Downloads
 Sprites and Sounds have a Download button under the list, single things and folders also have it in their menus. Always the current state with saved edits.
