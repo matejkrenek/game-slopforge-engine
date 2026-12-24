@@ -5,6 +5,7 @@ import { dirname, join, posix, relative, resolve, sep } from 'node:path';
 
 const OUT = 'code';   // all joined files lie in this one folder, so ../ is always the page
 const WORKER = /new URL\(\s*(['"])(\.[^'"]+\.js)\1\s*,\s*import\.meta\.url\s*\)/g;   // a module that runs on its own: a worker or a worklet
+const LATER = /\bimport\(\s*(['"])([^'"]+)\1\s*\)/g;   // code that is loaded only when it is wanted
 const PICTURES = ['woff2', 'woff', 'ttf', 'png', 'jpg', 'jpeg', 'webp', 'svg', 'gif'];
 
 // site = folder with a finished page, whose libraries are already next to it. Returns { page: new text of index.html, ahead: files to load with the page, kept: modules left as they were, joined: modules that are inside }
@@ -54,6 +55,12 @@ export function joinCode(site, page) {
     made.inputs.forEach(f => joined.add(f));
   }
   for (const [path, parts] of waiting) writeFileSync(path, parts.map(p => p.file ? `new URL('./${posix.basename(workers.get(p.file))}', import.meta.url)` : p).join(''));
+
+  // By the time it is wanted a newer version may be out and the file gone: the page knows what to do then (laterCode in site.mjs)
+  for (const path of scripts) {
+    const text = readFileSync(path, 'utf8'), asked = text.replace(LATER, all => `(globalThis.laterCode??(f=>f()))(()=>${all})`);
+    if (asked !== text) writeFileSync(path, asked);
+  }
 
   // What the page itself starts
   const START = /(import\(\s*|<script type="module" src=)(['"])(?:\.\/)?([^'":]+\.js)\2/g, entries = [...new Set([...page.matchAll(START)].map(m => posix.normalize(m[3])))];
