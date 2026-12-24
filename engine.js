@@ -109,7 +109,7 @@ export { PARTS, createPuppets } from './3d/puppet.js';
 export { createRagdoll } from './3d/ragdoll.js';
 export { createFlow } from './3d/flow.js';
 export { MARKS3D, createMarks } from './3d/marks.js';
-export { createGunfire } from './3d/gunfire.js';
+export { createGunfire, spareLamps } from './3d/gunfire.js';
 export { createGlass, createMark, fitOptic } from './3d/optics.js';
 export { PARTICLE_SHAPES, createParticles3d } from './3d/particles.js';
 export { glide, spring } from './3d/spring.js';
