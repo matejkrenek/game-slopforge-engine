@@ -8,9 +8,14 @@ export function createFlow({ min: lo, max: hi, cell = 0.35, radius = 0.3, solids
   const W = ceil((hi[0] - lo[0]) / cell), H = ceil((hi[1] - lo[1]) / cell), shut = new Uint8Array(W * H), far = new Float32Array(W * H), queue = [[], [], []];
   const middle = i => [lo[0] + (i % W + 0.5) * cell, lo[1] + (floor(i / W) + 0.5) * cell];
   const cx = x => max(0, min(W - 1, floor((x - lo[0]) / cell))), cz = z => max(0, min(H - 1, floor((z - lo[1]) / cell)));
-  const boxes = solids.filter(b => b.max.y > step && b.min.y < head);
-  const gap = (x, z) => boxes.reduce((d, b) => min(d, hypot(max(b.min.x - x, 0, x - b.max.x), max(b.min.z - z, 0, z - b.max.z))), Infinity);
-  for (let i = 0; i < W * H; i++) shut[i] = gap(...middle(i)) < radius ? 1 : 0;
+  // Only cells near a box are asked about it: a large map has ten thousands of cells and hundreds of boxes
+  for (const b of solids) {
+    if (b.max.y <= step || b.min.y >= head || b.max.x + radius < lo[0] || b.min.x - radius > hi[0] || b.max.z + radius < lo[1] || b.min.z - radius > hi[1]) continue;
+    for (let j = cz(b.min.z - radius), last = cz(b.max.z + radius); j <= last; j++) for (let i = cx(b.min.x - radius), end = cx(b.max.x + radius); i <= end; i++) {
+      const [x, z] = middle(j * W + i);
+      if (hypot(max(b.min.x - x, 0, x - b.max.x), max(b.min.z - z, 0, z - b.max.z)) < radius) shut[j * W + i] = 1;
+    }
+  }
   let goal = null, at = -1;
   // The nearest open cell, for someone pressed to a wall
   function open(x, z) {
