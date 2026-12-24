@@ -90,6 +90,7 @@ export { createStage3d } from './3d/stage.js';
 export { createPicture } from './3d/picture.js';
 export { DETAILS, graphics, QUALITY } from './3d/quality.js';
 export { createPerson } from './3d/person.js';
+export { KICKS, swell, whomStrikes } from './3d/strikes.js';
 export { VAULT, findVault, handOn } from './3d/vault.js';
 export { createFirearm } from './3d/firearm.js';
 export { createArms, FINGERS } from './3d/arms.js';

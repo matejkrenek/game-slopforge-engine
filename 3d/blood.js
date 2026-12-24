@@ -176,7 +176,7 @@ export function createBlood(scene, { floor = 0, most = 700, amount = 1, random =
 
   const blood = {
     particles, get count() { return spots.count; }, get pools() { return puddles.length; },
-    follow(figure) { const before = figure.onHit; figure.onHit = e => { before?.(e); hit(figure, e); }; return figure; },
+    follow(figure) { const before = figure.onHit; figure.onHit = e => { before?.(e); if (!e.blunt) hit(figure, e); }; return figure; },
     hit,
     // Another place: what it falls on there. Everything that was somewhere is gone
     surround({ things: meshes = [], walls: boxes = [] }) { blood.clear(); things = meshes; for (const o of meshes) quicken(o); walls = packBoxes(boxes); },
