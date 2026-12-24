@@ -57,7 +57,7 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
     const gone = gait.phase - before; before = gait.phase;
     if (gone > 1e-4 && gone < 1) b.long += (min(2.2, b.speed * dt * PI / gone) - b.long) * ease(10);   // how far a step takes it, so that feet do not slide
     b.skip = wrap(b.skip) * exp(-dt * 2 * b.moving);
-    b.phase = gait.phase + b.skip; b.moving = gait.moving;
+    b.phase = gait.phase + b.skip; b.moving = min(1, gait.moving * 2.2);   // slow steps, aiming or in a crouch, are whole steps too
     b.haste += (clamp((b.speed - 2.4) / 1.9, 0, 1) - b.haste) * ease(8);
     Object.assign(b, { crouch: clamp(crouch, 0, 1), slide, lean, pitch, aim, carry, onward });
     if (air && !b.flying) { b.airTime = 0; from = lastY; b.vy = 0; }
