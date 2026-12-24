@@ -1,6 +1,7 @@
 // One light grey cloth in any colour, or in camouflage of four colours.
 //   dye(material, '#334')                                    multiplies the picture of the material
 //   dye(material, ['#a98', '#564', '#432', '#111'], url)     spots of four colours: the picture at url has black where the first one is, red, green and blue where the second, the third and the fourth are, on the same places as the colours of the material
+//   dye(material, null)                                      only the picture, for one that has its own colours
 // WHITE = how light the cloth in the pictures is. A colour given here comes out as it is, not darker
 import * as THREE from 'three';
 
@@ -18,7 +19,7 @@ function pictureOf(url) {
 
 export function dye(material, color, spots = null) {
   const many = Array.isArray(color), at = (to, c) => to.set(c).multiplyScalar(1 / WHITE);
-  if (!many) { at(material.color, color); if (!dyed.has(material)) return; }
+  if (!many) { if (color === null) material.color.set('#fff'); else at(material.color, color); if (!dyed.has(material)) return; }
   if (many && !spots) throw new Error('Camouflage needs the picture of its spots');
   let own = dyed.get(material);
   if (!own) {
