@@ -195,7 +195,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
       if (!limp) {
         const { position, yaw, camera } = person, { vx, vz } = person.gait;
         one.position.copy(position); one.yaw = yaw; one.vx = vx; one.vz = vz;
-        Object.assign(posture, { pitch: person.pitch, lean: person.lean, crouch: person.crouch, slide: person.slide ?? 0, aim: person.aim, carry: person.carry, air: person.airborne, onward: person.onward, gait: person.gait });
+        Object.assign(posture, { pitch: person.pitch, lean: person.lean, crouch: person.crouch, slide: person.slide ?? 0, aim: person.aim, carry: person.carry, air: person.airborne, vy: person.vy, above: person.above, onward: person.onward, gait: person.gait });
         posture.eyes.copy(camera.position);
         one.posture = posture;
       }

@@ -6,13 +6,13 @@
 //   weight(b)   0 to 1, how much of it there is now. 0 = pose() is not called
 //   pose(p, b)  p is the posture (pose.js) as the moves before left it. It changes what it wants, the result is mixed in by the weight
 // b = what the person does now:
-//   dt, time, sides = [['R', 1], ['L', -1]], size = { hip, upper, lower, ankle, eyes }, own = the body of the player: nobody sees it but its shadow, `eyes` and `hands` of the pose are left out
+//   dt, time, sides = [['R', 1], ['L', -1]], size = { hip, upper, lower, ankle, eyes, thigh, drop: how far the joint of a leg is to the side of the pelvis and over it }, own = the body of the player: nobody sees it but its shadow, `eyes` and `hands` of the pose are left out
 //   speed m/s, vx, vz the same with its direction seen from the figure (-vz = ahead), gx, gz only the direction (the last one when it stands, it turns smoothly), gust = { x, z } m/s how much quicker it goes than a moment ago, minus = it brakes, spin rad/s to the left
 //   phase, long = steps, see gait.js: 2 PI are two, `long` metres each. moving 0 to 1, haste 0 walking to 1 running. skip = radians added to the phase of the person for this figure, a move may set it, it goes back to a whole step by itself
 //   crouch, slide, lean, pitch, aim, carry (1 = the weapon is lowered in a hurry) as in person.js, onward = wants to run, also in a slide
 //   grip = m the right wrist is in front of the eyes, a rifle is held further than a pistol
 //   which foot is in the air: cycle(b.phase, o) of gait.js says for each one how far it is since it landed
-//   air 0 to 1, flying (true), airTime s since the feet left the ground, vy m/s, high = metres above where it jumped, landed = s since the last landing, fell = its speed in m/s
+//   air 0 to 1, flying (true), airTime s since the feet left the ground, vy m/s, high = metres above where it jumped, over = above what is under the feet, landed = s since the last landing, fell = its speed in m/s
 //   hips = where the pelvis was in the last frame, feet = { R, L } where the ankles were
 //
 // Every foot with down = 1 is held where it stands in the world until it swings again, or until its place is further than `slack` or turned more than TURN away: then it steps there, one foot at a time
@@ -33,14 +33,14 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
   const pose = createPose(), next = createPose(), moves = MOVES.map(make => make()), dip = spring(260, 30);
   const feet = Object.fromEntries(SIDES.map(([s]) => [s, { x: 0, z: 0, y: 0, yaw: 0, held: false, step: -1, fx: 0, fz: 0, fyaw: 0, ox: 0, oz: 0, oyaw: 0 }]));   // held at x, z; step = how long it steps from fx, fz; ox, oz = how far from its place it was when it began to swing
   const b = {
-    dt: 0, time: 0, sides: SIDES, size: { hip, upper, lower, ankle, eyes }, own: false, speed: 0, vx: 0, vz: 0, gx: 0, gz: -1, gust: { x: 0, z: 0 }, spin: 0, phase: 0, long: 0.74, moving: 0, haste: 0, skip: 0,
-    crouch: 0, slide: 0, lean: 0, pitch: 0, aim: 0, carry: 0, grip: 0.4, onward: false, air: 0, flying: false, airTime: 0, vy: 0, high: 0, landed: 9, fell: 0, hips: { x: 0, y: hip, z: 0 }, feet: { R: { x: 0, y: 0, z: 0 }, L: { x: 0, y: 0, z: 0 } }
+    dt: 0, time: 0, sides: SIDES, size: { hip, upper, lower, ankle, eyes, thigh: at.thigh_R.x, drop: at.thigh_R.y }, own: false, speed: 0, vx: 0, vz: 0, gx: 0, gz: -1, gust: { x: 0, z: 0 }, spin: 0, phase: 0, long: 0.74, moving: 0, haste: 0, skip: 0,
+    crouch: 0, slide: 0, lean: 0, pitch: 0, aim: 0, carry: 0, grip: 0.4, onward: false, air: 0, flying: false, airTime: 0, vy: 0, high: 0, over: 0, landed: 9, fell: 0, hips: { x: 0, y: hip, z: 0 }, feet: { R: { x: 0, y: 0, z: 0 }, L: { x: 0, y: 0, z: 0 } }
   };
-  let fresh = true, before = 0, facing = 0, lx = 0, lz = 0, lastY = 0, from = 0, ax = 0, az = 0;   // speed a moment ago in the world, where the figure was
+  let fresh = true, before = 0, facing = 0, lx = 0, lz = 0, lastY = 0, from = 0, ax = 0, az = 0, going = 0;   // speed a moment ago in the world, where the figure was
 
   function clear() {
-    fresh = true; dip.x = dip.v = 0;
-    Object.assign(b, { moving: 0, haste: 0, skip: 0, spin: 0, air: 0, flying: false, airTime: 0, vy: 0, high: 0, landed: 9, fell: 0, time: 0 });
+    fresh = true; dip.x = dip.v = going = 0;
+    Object.assign(b, { moving: 0, haste: 0, skip: 0, spin: 0, air: 0, flying: false, airTime: 0, vy: 0, high: 0, over: 0, landed: 9, fell: 0, time: 0 });
     for (const f of Object.values(feet)) { f.held = false; f.step = -1; f.ox = f.oz = f.oyaw = 0; }
     for (const move of moves) move.clear?.();
   }
@@ -58,12 +58,16 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
     const gone = gait.phase - before; before = gait.phase;
     if (gone > 1e-4 && gone < 1) b.long += (min(2.2, b.speed * dt * PI / gone) - b.long) * ease(10);   // how far a step takes it, so that feet do not slide
     b.skip = wrap(b.skip) * exp(-dt * 2 * b.moving);
-    b.phase = gait.phase + b.skip; b.moving = min(1, gait.moving * 2.2);   // slow steps, aiming or in a crouch, are whole steps too
+    b.phase = gait.phase + b.skip;
+    // Slow steps, aiming or in a crouch, are whole steps too. Whoever lands out of a run runs on at once, though the gait begins again only slowly
+    const steps = min(1, gait.moving * 2.2);
+    if (air) going = max(going, steps); else going *= exp(-dt * (b.speed > 1 ? 3 : 20));
+    b.moving = max(steps, going);
     b.haste += (clamp((b.speed - 2.4) / 1.9, 0, 1) - b.haste) * ease(8);
     Object.assign(b, { crouch: clamp(crouch, 0, 1), slide, lean, pitch, aim, carry, onward });
     b.grip += (grip - b.grip) * (fresh ? 1 : ease(10));
     if (air && !b.flying) { b.airTime = 0; from = lastY; b.vy = 0; }
-    if (air) { b.vy = clamp((y - lastY) / dt, -12, 12); b.airTime += dt; b.high = y - from; b.fell = max(0, -b.vy); } else { if (b.flying) b.landed = 0; else b.landed += dt; b.vy = b.high = 0; }
+    if (air) { b.vy = one.posture.vy ?? clamp((y - lastY) / dt, -12, 12); b.airTime += dt; b.high = y - from; b.over = (one.posture.above ?? max(0, b.high)) / k; b.fell = max(0, -b.vy); } else { if (b.flying) b.landed = 0; else b.landed += dt; b.vy = b.high = b.over = 0; }
     b.flying = air; lastY = y; b.air += ((air ? 1 : 0) - b.air) * ease(14);
   }
   // The trunk from the pelvis up. The head looks where the person looks, as far as the neck lets it
