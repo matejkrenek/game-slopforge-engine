@@ -4,6 +4,7 @@
 // `at` is the wrist and `turn` the hand in the space of arms.root: an unturned hand has its fingers to -Z and its back up. Metres; fingers in degrees added to the resting hand:
 // three joints from the knuckle to the tip, more = closed, spread = to the thumb, roll = around the finger. The same numbers mean the same shape on both hands.
 //   await arms.wear(url) puts on other gloves: a model with the same skeleton, its meshes come instead of those with the same name, the rest stays. Nothing = back to what the model has
+//   arms.paint('skin', '#c08a6a') colours the meshes of that name on both arms, also those of gloves put on later. null = as they were made. A name that is not worn is no error
 // outside: true = arms of somebody who is seen: the shoulders stay where they are and the wrists bend as they must (figure.js)
 // The model has bones upper, fore, twist (lower forearm, turns with the hand), hand and thumb1 to little3. In each +Y runs along it and +Z is the back of the finger or hand.
 import * as THREE from 'three';
@@ -168,6 +169,17 @@ export async function createArms(url, { shoulder = [0.19, -0.2, 0.18], elbow = [
   // Other gloves hang on the same bones. A later call wins even when its model loads sooner
   const own = [right, left].map(a => a.meshes), sets = new Map();
   let wanted = 0;
+  // Colours by the name of a mesh. Materials are shared by everybody with the same model, so a painted mesh has one of its own
+  const paints = new Map(), plain = new WeakMap();
+  function painted() {
+    for (const arm of [right, left]) for (const o of arm.meshes) {
+      const color = paints.get(o.name);
+      if (color === undefined) continue;
+      if (!plain.has(o)) { plain.set(o, o.material); o.material = o.material.clone(); }
+      if (color === null) o.material.color.copy(plain.get(o).color); else o.material.color.set(color);
+    }
+  }
+  function paint(name, color) { paints.set(name, color); painted(); }
   async function dressed(url) {
     const models = await Promise.all([loadModel(url), loadModel(url)]);
     mirrored(models[1].root);
@@ -194,7 +206,8 @@ export async function createArms(url, { shoulder = [0.19, -0.2, 0.18], elbow = [
       arm.meshes = [...own[i].filter(o => !names.has(o.name)), ...set[i]];
       for (const o of arm.meshes) place.add(o);
     });
+    painted();
     return true;
   }
-  return { root, right, left, wear };
+  return { root, right, left, wear, paint };
 }
