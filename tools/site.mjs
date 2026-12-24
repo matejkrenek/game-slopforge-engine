@@ -44,6 +44,7 @@ function withLoading(page) {
   let tried = 2;
   try { tried = Number(sessionStorage.getItem('loading')) || 0; sessionStorage.setItem('loading', tried + 1); } catch {}
   if (tried < 2) return new Promise(() => setTimeout(() => location.reload(), 1500 * (tried + 1)));
+  try { sessionStorage.removeItem('loading'); } catch {}   // the player may try again
   document.querySelector('#loading[data-plain]')?.remove();
   throw e;
 });`;
