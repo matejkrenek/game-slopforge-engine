@@ -6,8 +6,8 @@
 //   hands      how both hands with the weapon are moved and turned around the middle of the chest, on top of first person. Only from the outside too
 //   R, L       a foot: x, z = the ankle of a flat foot, y = how high the lowest point of the sole is, pitch = the toes up (rolls over the heel) or the heel up (rolls over the ball), yaw, roll,
 //              down = 1 it carries weight and stays where it is in the world, 0 it swings, slack = metres it may be from its place before it takes a step there,
-//              out = where the knee goes to the side (0 = over the toes, positive = outwards), kneel = 1 the knee is put on the ground, also when the ankle has to move a little for it, pivot = 0: x, y, z are the ankle itself and the foot only turns around it
-const turned = () => ({ pitch: 0, yaw: 0, roll: 0 }), placed = () => ({ x: 0, y: 0, z: 0, ...turned() }), foot = () => ({ ...placed(), down: 1, slack: 0.12, out: 0, kneel: 0, pivot: 1 });
+//              out = where the knee goes to the side (0 = over the toes, positive = outwards), up = how much it looks up, for a foot that comes as high as the hip, kneel = 1 the knee is put on the ground, also when the ankle has to move a little for it, pivot = 0: x, y, z are the ankle itself and the foot only turns around it
+const turned = () => ({ pitch: 0, yaw: 0, roll: 0 }), placed = () => ({ x: 0, y: 0, z: 0, ...turned() }), foot = () => ({ ...placed(), down: 1, slack: 0.12, out: 0, up: 0, kneel: 0, pivot: 1 });
 export const createPose = () => ({ eyes: { x: 0, y: 0, z: 0 }, pelvis: turned(), chest: turned(), head: turned(), hands: placed(), R: foot(), L: foot() });
 const EMPTY = createPose(), PLACES = Object.keys(EMPTY).map(k => [k, Object.keys(EMPTY[k])]);
 export function copyPose(to, from) { for (const [k, keys] of PLACES) { const a = to[k], b = from[k]; for (const n of keys) a[n] = b[n]; } return to; }
