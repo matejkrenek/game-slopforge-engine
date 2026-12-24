@@ -29,9 +29,12 @@ export function createDepth(renderer) {
   const list = [], near = new Float64Array(1024), order = [], frustum = new THREE.Frustum(), both = new THREE.Matrix4(), sphere = new THREE.Sphere(), byDistance = (a, b) => near[a] - near[b];
   let count = 0;
   const hides = m => m.isMeshStandardMaterial && !m.transparent && (!m.alphaTest || m.map && !m.map.channel && !m.alphaToCoverage) && !m.alphaMap && !m.displacementMap && m.depthWrite && m.depthTest && m.visible && !(m.polygonOffset && m.polygonOffsetFactor < 0);
+  const fits = object => object.isMesh && !object.isSkinnedMesh && !object.isInstancedMesh && !object.morphTargetInfluences?.length && object.layers.mask & 1 && !Array.isArray(object.material) && hides(object.material);
   return {
+    // Materials that will be needed for these meshes, see ready.js
+    pairs(meshes) { return meshes.filter(fits).map(o => [o, o.material.alphaTest ? cutout(o.material) : materials[o.material.side]]); },
     clear() { count = 0; },
-    gather(object) { if (object.isMesh && !object.isSkinnedMesh && !object.isInstancedMesh && !object.morphTargetInfluences?.length && object.layers.mask & 1 && !Array.isArray(object.material) && hides(object.material)) list[count++] = object; },
+    gather(object) { if (fits(object)) list[count++] = object; },
     draw(camera) {
       list.length = count;
       frustum.setFromProjectionMatrix(both.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));

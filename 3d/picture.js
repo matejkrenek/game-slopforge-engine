@@ -3,7 +3,7 @@
 // const picture = createPicture(canvas, { exposure: 1 }); picture.resize(w, h); picture.render(scene, camera, heldCamera)
 import * as THREE from 'three';
 import { QUALITY, mix } from './quality.js';
-import { breath } from './surfaces.js';
+import { createReady } from './ready.js';
 import { createShadows } from './shadows.js';
 import { createDepth } from './depth.js';
 import './lights.js';
@@ -141,7 +141,8 @@ export function createPicture(canvas, { quality = 'high', details, ...look } = {
   renderer.shadowMap.type = THREE.PCFShadowMap;   // the one whose softness follows light.shadow.radius
   renderer.shadowMap.autoUpdate = false;          // once a frame, see render()
   // The player casts no shadow on the world, only on what is in the hands: the world and the hands have shadow maps of their own, drawn one after the other
-  const shadows = createShadows(renderer), depth = createDepth(renderer), lights = [];
+  const shadows = createShadows(renderer), depth = createDepth(renderer), ready = createReady(renderer), lights = [];
+  let passed = false;   // materials of the finished picture are prepared
   renderer.toneMapping = look.tone;
   renderer.info.autoReset = false;
 
@@ -271,25 +272,48 @@ export function createPicture(canvas, { quality = 'high', details, ...look } = {
       final.uniforms.shake.value.set(x, y, roll, zoom);
       pass(final, null, { aspect: W / H, daze, dark, map: joined.texture, glow: glow[0].texture, bloom: look.bloom / glow.length * 2, vignette: look.vignette, grain: look.grain, time: frame++ % 64 / 64 });
     },
-    // Prepares all materials ahead, so that nothing hitches when it is first seen
-    // Programs of materials depend on what they are drawn to, so it has to be a target as in render()
+    // Prepares all materials ahead, so that nothing hitches when it is first seen: how it looks, its shadow and what draws the finished picture. Best before the thing is in the scene, see stage.bring()
     // whole = the scene with the lights, when only a part of it is new
     async compile(scene, camera, whole = null) {
-      const before = renderer.getRenderTarget();
-      if (targets) renderer.setRenderTarget(targets.world);
-      const ready = renderer.compileAsync(scene, camera, whole);
-      renderer.setRenderTarget(before);
-      await ready;
+      const meshes = [], seen = new Map(), pairs = [];
+      const take = o => { if (o.isMesh || o.isPoints || o.isLine || o.isSprite) meshes.push(o); };
+      for (const root of [scene].flat()) root.traverse(take);
+      if (!whole) for (const root of picture.waiting) root.traverse(take);
+      const add = (mesh, material) => {
+        // One mesh of each kind is enough for a material
+        const kind = (mesh.isSkinnedMesh ? 1 : 0) + (mesh.isInstancedMesh ? mesh.instanceColor ? 4 : 2 : 0) + (mesh.geometry?.attributes.tangent ? 8 : 0) + (mesh.geometry?.morphAttributes.position ? 16 : 0), known = seen.get(material) ?? 0;
+        if (known & 1 << kind) return;
+        seen.set(material, known | 1 << kind); pairs.push([mesh, material]);
+      };
+      for (const o of meshes) for (const m of [o.material ?? []].flat()) add(o, m);
+      for (const [o, m] of [...shadows.pairs(meshes), ...depth.pairs(meshes)]) add(o, m);
+      // three.js asks every mesh with bones for its middle, to sort by, and that goes through all of its points
+      for (const o of meshes) if (o.isSkinnedMesh && !o.frustumCulled && !o.boundingSphere) await ready.piece(() => o.computeBoundingSphere());
+      const from = whole ?? scene, to = targets?.world ?? null;
+      await ready.programs(pairs, camera, from, to);
+      if (passed || !to) return;
+      passed = true;
+      await ready.programs([[shadows.sheet, shadows.sheet.material], ...[far, ao, blur, join, down, up].map(m => [full, m])], flat, sheet, to);
+      await ready.programs([[full, final]], flat, sheet, null);
     },
-    // One picture goes to the graphics card and the page draws before the next one
-    async ready(texture) { if (renderer.properties.get(texture).__version === texture.version) return; renderer.initTexture(texture); await breath(); },
-    // Pictures of materials go to the graphics card, a few between two pictures of the page
+    // Things added to a scene that is being drawn: they are seen only when nothing about them makes the picture wait. Before that the scene is not lit and all of it is prepared at once
+    async bring(objects, scene, camera) {
+      if (!scene.environment) return;
+      const hidden = objects.filter(o => o.visible);
+      for (const o of hidden) o.visible = false;
+      try { await picture.compile(objects, camera, scene); await picture.upload(objects); } finally { for (const o of hidden) o.visible = true; }
+    },
+    waiting: new Set(),   // roots of things that are not in the scene yet, they are prepared with all of it
+    // A picture that will be needed goes to the graphics card
+    ready: texture => ready.textures([texture]),
+    // Pictures of all materials go to the graphics card
     async upload(scene) {
-      const found = new Set();
-      scene.traverse(o => { for (const m of [o.material ?? []].flat()) for (const t of Object.values(m)) if (t?.isTexture && !t.isRenderTargetTexture && t.version && renderer.properties.get(t).__version !== t.version) found.add(t); });
-      let n = 0;
-      for (const t of found) { renderer.initTexture(t); if (++n % 2 === 0) await breath(); }
+      const found = new Set(), roots = scene.isScene ? [scene, ...picture.waiting] : [scene].flat();
+      for (const root of roots) root.traverse(o => { for (const m of [o.material ?? []].flat()) for (const t of Object.values(m)) if (t?.isTexture && !t.isRenderTargetTexture && t.version) found.add(t); });
+      await ready.textures(found);
     },
+    // Programs for a material on its own, see surroundings.js
+    programs: (pairs, camera, scene, target) => ready.programs(pairs, camera, scene, target),
     dispose() { free(); shadows.dispose(); depth.dispose(); for (const m of [far, ao, blur, join, down, up, final]) m.dispose(); full.geometry.dispose(); white.dispose(); renderer.dispose(); }
   };
   return picture;

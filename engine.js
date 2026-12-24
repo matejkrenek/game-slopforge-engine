@@ -122,7 +122,7 @@ export { createPlace } from './3d/places.js';
 export { lightFromScene } from './3d/surroundings.js';
 export { loadModel, loadPicture } from './3d/models.js';
 export { loadDrafts, preparePiece, warmPiece } from './3d/pieces.js';
-export { breath, gradually, makeSurface, pace, rough, tiled } from './3d/surfaces.js';
+export { breath, gradually, later, makeSurface, pace, rough, tiled } from './3d/surfaces.js';
 export { box, turned } from './3d/shapes.js';
 // Multiplayer straight between browsers (net/)
 export { RoomError, createRoom, invitation, inviteLink, joinRoom } from './net/room.js';

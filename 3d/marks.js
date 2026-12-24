@@ -1,7 +1,7 @@
 // Marks that stay on surfaces: holes in paper, pits in rubber, concrete, wood and metal, drawn in code. They can be counted.
 //   const marks = createMarks('paper'); target.add(marks.mesh); marks.add(point, normal);   in the coordinates of what they are on
 import * as THREE from 'three';
-import { rough } from './surfaces.js';
+import { later, rough } from './surfaces.js';
 
 const KINDS = 4, SIZE = 128, textures = new Map();
 const soft = (a, b, v) => { const k = Math.max(0, Math.min(1, (v - a) / (b - a))); return k * k * (3 - 2 * k); };
@@ -32,13 +32,20 @@ export const MARKS3D = {
 function textureOf(kind) {
   if (textures.has(kind)) return textures.get(kind);
   const { size, pixel } = MARKS3D[kind], data = new Uint8Array(SIZE * KINDS * SIZE * 4), around = rough('hole-' + kind, 9, 9, 3), fine = rough('fibre-' + kind, 20, 20, 2);
-  for (let j = 0; j < SIZE; j++) for (let i = 0; i < SIZE * KINDS; i++) {
-    const cell = Math.floor(i / SIZE), x = ((i % SIZE + 0.5) / SIZE * 2 - 1) * size, y = ((j + 0.5) / SIZE * 2 - 1) * size, r = Math.hypot(x, y), u = Math.atan2(y, x) / (Math.PI * 2) + 0.5;
-    const c = pixel(r, around(u, 0.1 + cell * 0.23), fine(i / SIZE / KINDS, j / SIZE)), fade = soft(size, size * 0.85, r);
-    for (let k = 0; k < 4; k++) data[(j * SIZE * KINDS + i) * 4 + k] = Math.max(0, Math.min(1, c[k] * (k === 3 ? fade : 1))) * 255;
-  }
   const t = new THREE.DataTexture(data, SIZE * KINDS, SIZE);
   t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
+  // Transparent until it is done, it takes a moment
+  later(function* () {
+    for (let j = 0; j < SIZE; j++) {
+      for (let i = 0; i < SIZE * KINDS; i++) {
+        const cell = Math.floor(i / SIZE), x = ((i % SIZE + 0.5) / SIZE * 2 - 1) * size, y = ((j + 0.5) / SIZE * 2 - 1) * size, r = Math.hypot(x, y), u = Math.atan2(y, x) / (Math.PI * 2) + 0.5;
+        const c = pixel(r, around(u, 0.1 + cell * 0.23), fine(i / SIZE / KINDS, j / SIZE)), fade = soft(size, size * 0.85, r);
+        for (let k = 0; k < 4; k++) data[(j * SIZE * KINDS + i) * 4 + k] = Math.max(0, Math.min(1, c[k] * (k === 3 ? fade : 1))) * 255;
+      }
+      yield;
+    }
+    t.needsUpdate = true;
+  }());
   textures.set(kind, t);
   return t;
 }

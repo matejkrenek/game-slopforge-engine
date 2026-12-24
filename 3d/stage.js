@@ -20,7 +20,7 @@ import { HELD, createPicture } from './picture.js';
 import { createPerson } from './person.js';
 import { createSenses } from './senses.js';
 import { createWatch, graphics, QUALITY } from './quality.js';
-import { darkness, lightFromScene, lightGradually } from './surroundings.js';
+import { darkness, lightFromScene, lightGradually, readyForLight } from './surroundings.js';
 
 const isScreen = d => d?.id === 'theme' ? !!SKINS[d.skin] : typeof d?.name === 'string' && Array.isArray(d.els) && d.els.every(e => ELEMENTS[e?.type] && /^[lcr][tcb]$/.test(e.a) && [e.x, e.y, e.w, e.h].every(Number.isFinite));
 const LOCK_REST = 1300;   // a browser refuses to take the mouse again right after Esc
@@ -211,6 +211,7 @@ export function createStage3d(host, options = {}) {
   // Everything is prepared before it is drawn for the first time and the page goes on meanwhile: programs of materials, their pictures, light of the surroundings
   const eyes = () => here?.light ?? options.light ?? [person.position.x, person.position.y + person.eye, person.position.z];
   async function light() {
+    await readyForLight(picture);
     scene.environment = darkness(picture.renderer);
     await picture.compile(scene, person.camera);
     await picture.upload(scene);
@@ -269,6 +270,8 @@ export function createStage3d(host, options = {}) {
     get place() { return here; },
     // After things were added to a running stage: their programs and pictures are made ready before they are seen, the page goes on meanwhile
     async settle() { await picture.compile(scene, person.camera); await picture.upload(scene); },
+    // Things that come while the player looks at the scene: added when they can be drawn at once
+    async bring(...objects) { scene.add(...objects); await picture.bring(objects, scene, person.camera); },
     still: false,   // true = the world is not drawn, for example when something else covers it
     get arriving() { return !!busy; },   // the picture stands still, a place is being prepared
     // Another place instead of this one, see places.js. Bullets and cases have to be told too, see firearm.js, forget(). Not twice at once

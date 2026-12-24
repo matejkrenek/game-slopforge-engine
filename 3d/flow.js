@@ -5,7 +5,7 @@
 const { min, max, floor, ceil, hypot, SQRT2 } = Math;
 
 export function createFlow({ min: lo, max: hi, cell = 0.35, radius = 0.3, solids = [], step = 0.25, head = 1.8 }) {
-  const W = ceil((hi[0] - lo[0]) / cell), H = ceil((hi[1] - lo[1]) / cell), shut = new Uint8Array(W * H), far = new Float32Array(W * H), queue = [];
+  const W = ceil((hi[0] - lo[0]) / cell), H = ceil((hi[1] - lo[1]) / cell), shut = new Uint8Array(W * H), far = new Float32Array(W * H), queue = [[], [], []];
   const middle = i => [lo[0] + (i % W + 0.5) * cell, lo[1] + (floor(i / W) + 0.5) * cell];
   const cx = x => max(0, min(W - 1, floor((x - lo[0]) / cell))), cz = z => max(0, min(H - 1, floor((z - lo[1]) / cell)));
   const boxes = solids.filter(b => b.max.y > step && b.min.y < head);
@@ -42,17 +42,25 @@ export function createFlow({ min: lo, max: hi, cell = 0.35, radius = 0.3, solids
       at = start;
       far.fill(Infinity);
       if (start < 0) return;
-      // Dijkstra with buckets: steps are 1 or 1.41, so whole numbers of cells are fine enough to sort by
-      far[start] = 0; queue.length = 0; (queue[0] = []).push(start);
-      for (let d = 0; d < queue.length; d++) for (const i of queue[d] ?? []) {
-        if (floor(far[i]) < d) continue;
-        const x = i % W, z = floor(i / W);
-        for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
-          const u = x + dx, v = z + dz, k = v * W + u;
-          if (!(dx || dz) || u < 0 || v < 0 || u >= W || v >= H || shut[k] || dx && dz && (shut[z * W + u] || shut[v * W + x])) continue;   // not over a corner
-          const e = far[i] + (dx && dz ? SQRT2 : 1);
-          if (e < far[k] - 1e-4) { far[k] = e; (queue[floor(e)] ??= []).push(k); }
+      // Dijkstra with buckets: steps are 1 or 1.41, so whole numbers of cells are fine enough to sort by and nothing goes further than two buckets ahead
+      far[start] = 0;
+      for (const list of queue) list.length = 0;
+      queue[0].push(start);
+      for (let d = 0, left = 1; left; d++) {
+        const now = queue[d % 3];
+        for (let n = 0; n < now.length; n++) {
+          const i = now[n], here = far[i];
+          if (here < d) continue;   // it was reached by a shorter way
+          const x = i % W, z = (i - x) / W;
+          for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+            const u = x + dx, v = z + dz, k = v * W + u;
+            if (!(dx || dz) || u < 0 || v < 0 || u >= W || v >= H || shut[k] || dx && dz && (shut[z * W + u] || shut[v * W + x])) continue;   // not over a corner
+            const e = here + (dx && dz ? SQRT2 : 1);
+            if (e < far[k] - 1e-4) { far[k] = e; queue[floor(e) % 3].push(k); }
+          }
         }
+        now.length = 0;
+        left = queue[0].length + queue[1].length + queue[2].length;
       }
     },
     // How far it is along the way, metres

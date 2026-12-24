@@ -31,7 +31,9 @@ export function createShadows(renderer) {
   const maps = renderer.shadowMap, whole = maps.render, known = new WeakMap(), lamps = new Map(), list = createList(), picked = [], eye = { layers: new THREE.Layers() };
   const root = { visible: true, layers: { test: () => false }, children: picked };   // stands for the scene, so that nothing but the picked things is gone through
   const sphere = new THREE.Sphere(), v = new THREE.Vector3(), old = new THREE.Vector4();
-  const [skinned, instanced, coloured] = [0, 1, 2].map(() => new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }));
+  // three.js gives it pictures of what casts. A solid thing needs none of them, and with them its program would be another one than the one that was prepared
+  const solid = () => { const m = make(); for (const [k, value] of [['map', null], ['alphaMap', null], ['displacementMap', null], ['alphaTest', 0]]) Object.defineProperty(m, k, { get: () => value, set() {} }); return m; };
+  const make = () => new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), kinds = { still: solid(), skinned: solid(), instanced: solid(), coloured: solid() }, cut = new Map(), ours = new WeakSet(Object.values(kinds));
   let mode = null, scene = null, layers = 1, held = 0, picture = 0, standing = 0;   // standing = raised whenever what stands still is not the same
   eye.layers.set(PICK);
 
@@ -44,6 +46,24 @@ export function createShadows(renderer) {
   sheet.frustumCulled = false;
   let ready = false;
 
+  // What it casts its shadow with. three.js has one material for everything and looks for its program again whenever a skinned or instanced thing comes after another one, so each kind has its own.
+  // What is cut out of a picture has one for each of its materials
+  function depthOf(object) {
+    const { material } = object, now = object.customDepthMaterial;
+    if (now && !ours.has(now)) return now;
+    if (Array.isArray(material)) return object.customDepthMaterial = object.isSkinnedMesh ? kinds.skinned : object.isInstancedMesh ? object.instanceColor ? kinds.coloured : kinds.instanced : undefined;
+    const kind = object.isSkinnedMesh ? 'skinned' : object.isInstancedMesh ? object.instanceColor ? 'coloured' : 'instanced' : 'still';
+    if (!(material.alphaTest > 0 && (material.map || material.alphaMap)) && !material.displacementMap) return now === kinds[kind] ? now : object.customDepthMaterial = kinds[kind];
+    let own = cut.get(material);
+    if (!own) {
+      cut.set(material, own = {});
+      material.addEventListener('dispose', function over() { material.removeEventListener('dispose', over); cut.delete(material); for (const k in own) own[k].dispose(); });
+    }
+    let m = own[kind];
+    if (!m) { ours.add(m = own[kind] = make()); for (const k of ['map', 'alphaMap', 'alphaTest', 'displacementMap']) m[k] = material[k]; }
+    return object.customDepthMaterial = m;
+  }
+
   // --- What casts and whether it changed
   function look(object, above) {
     if (!object.visible) return;
@@ -54,8 +74,7 @@ export function createShadows(renderer) {
   function note(object, above) {
     const i = list.add(object, above), { geometry } = object, at = i * 4, { place } = list, world = object.matrixWorld.elements;
     list.layers[i] = object.layers.mask;
-    // three.js has one material for the shadows of everything and looks for its program again whenever a skinned or instanced thing comes after another one
-    if ((object.isSkinnedMesh || object.isInstancedMesh) && !object.customDepthMaterial) object.customDepthMaterial = object.isSkinnedMesh ? skinned : object.instanceColor ? coloured : instanced;
+    depthOf(object);
     let k = known.get(object);
     if (!k) known.set(object, k = { matrix: new Float64Array(16), rest: 0, need: REST, seen: -1, form: 0, drawn: 0, version: 0, count: 0, still: false, turn: 0, x: 0, y: 0, z: 0, r: 0 });
     let same = k.seen === picture - 1 && !object.isSkinnedMesh && k.form === geometry.id && k.drawn === geometry.drawRange.count && k.version === (object.isInstancedMesh ? object.instanceMatrix.version : geometry.attributes.position.version) && k.count === (object.count ?? 0);
@@ -245,8 +264,11 @@ export function createShadows(renderer) {
     hand(mask, own, camera) { mode = 'hand'; layers = mask; held = own; then = null; near = camera; maps.needsUpdate = true; },
     // All maps whole again in the next picture, for tests
     forget() { for (const lamp of lamps.values()) { lamp.map = null; lamp.standing = -1; lamp.sign = ''; } },
+    // Materials that will be needed for these meshes, see ready.js
+    pairs(meshes) { return meshes.filter(o => o.castShadow).map(o => [o, depthOf(o)]).filter(([, m]) => m); },
+    sheet,
     done() { mode = null; near = then = null; maps.needsUpdate = false; },
-    dispose() { for (const { still } of lamps.values()) still?.dispose(); lamps.clear(); sheet.geometry.dispose(); sheet.material.dispose(); for (const m of [skinned, instanced, coloured]) m.dispose(); maps.render = whole; }
+    dispose() { for (const { still } of lamps.values()) still?.dispose(); lamps.clear(); sheet.geometry.dispose(); sheet.material.dispose(); for (const m of Object.values(kinds)) m.dispose(); for (const own of cut.values()) for (const k in own) own[k].dispose(); cut.clear(); maps.render = whole; }
   };
   return shadows;
 }

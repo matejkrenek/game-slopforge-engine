@@ -3,7 +3,13 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 // Box with rounded edges. Nothing real has perfectly sharp ones, and the light on an edge is what makes it look real. edge 0 = a plain box, enough for walls
+const boxes = new Map();   // places have many of the same size and rounding one takes a while, a copy does not
 export function box(w, h, d, edge = 0.004, steps = 2) {
+  const key = [w, h, d, edge, steps].join();
+  if (!boxes.has(key)) boxes.set(key, build(w, h, d, edge, steps));
+  return boxes.get(key).clone();
+}
+function build(w, h, d, edge, steps) {
   const geo = edge ? new RoundedBoxGeometry(w, h, d, steps, edge) : new THREE.BoxGeometry(w, h, d).toNonIndexed();
   const p = geo.attributes.position, uv = geo.attributes.uv, side = p.count / 6;
   for (let i = 0; i < p.count; i++) {
@@ -11,7 +17,7 @@ export function box(w, h, d, edge = 0.004, steps = 2) {
     if (s < 2) uv.setXY(i, s ? z : -z, y); else if (s < 4) uv.setXY(i, x, s === 2 ? -z : z); else uv.setXY(i, s === 4 ? x : -x, y);
   }
   geo.clearGroups();
-  return geo;
+  return new THREE.BufferGeometry().copy(geo);
 }
 // Turned part, like from a lathe, along Z. profile = [[z, radius], ...]; a corner is sharp but with a small bevel
 export function turned(profile, { bevel = 0.0006, seg = 64 } = {}) {

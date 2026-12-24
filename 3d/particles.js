@@ -4,7 +4,7 @@
 // Colours are light, not paint: smoke is up to 1 in the light of `particles.light`, a flame that dazzles has 10 and more
 import * as THREE from 'three';
 import { HELD } from './picture.js';
-import { rough } from './surfaces.js';
+import { later, rough } from './surfaces.js';
 
 const CELLS = 4, SIZE = 256;   // the picture has 4 x 4 shapes
 export const PARTICLE_SHAPES = { smoke: [0, 1, 2, 3], flame: [4, 5, 6, 7], star: [8, 9, 10, 11], scrap: [12, 13], dot: [14], spark: [15] };
@@ -24,13 +24,20 @@ function shapes() {
     // two torn scraps, a dot and a spark
     (r, a, x, y, i) => i < 2 ? soft(0.62, 0.58, r + (rays(a / (Math.PI * 2) + 0.5, 0.4 + i * 0.3) - 0.5) * 0.7) : i === 2 ? soft(1, 0, r) ** 1.5 : soft(1, 0, Math.abs(x) * 1.6) ** 2 * soft(1, 0.2, Math.abs(y))
   ];
-  for (let j = 0; j < all; j++) for (let k = 0; k < all; k++) {
-    const x = (k % SIZE + 0.5) / SIZE * 2 - 1, y = (j % SIZE + 0.5) / SIZE * 2 - 1;
-    data[j * all + k] = Math.max(0, Math.min(1, draw[Math.floor(j / SIZE)](Math.hypot(x, y), Math.atan2(y, x), x, y, Math.floor(k / SIZE)))) * 255;
-  }
   picture = new THREE.DataTexture(data, all, all, THREE.RedFormat);
   picture.minFilter = THREE.LinearFilter; picture.magFilter = THREE.LinearFilter;
   picture.needsUpdate = true;
+  // Empty until it is done, it takes a moment
+  later(function* () {
+    for (let j = 0; j < all; j++) {
+      for (let k = 0; k < all; k++) {
+        const x = (k % SIZE + 0.5) / SIZE * 2 - 1, y = (j % SIZE + 0.5) / SIZE * 2 - 1;
+        data[j * all + k] = Math.max(0, Math.min(1, draw[Math.floor(j / SIZE)](Math.hypot(x, y), Math.atan2(y, x), x, y, Math.floor(k / SIZE)))) * 255;
+      }
+      yield;
+    }
+    picture.needsUpdate = true;
+  }());
   return picture;
 }
 
@@ -100,6 +107,7 @@ export function createParticles3d(scene, { most = 1500, light = [0.8, 0.76, 0.7]
     p.turn += p.spin * dt;
   }
   return {
+    meshes: sheets.map(s => s.mesh),
     get count() { return live.length; },
     light: uniforms.light.value,
     // A flash lights the smoke around it: place and colour, null = dark
