@@ -2,13 +2,15 @@
 //   const doll = createRagdoll({ points: [{ at: [x, y, z], r: 0.05, w: 1 }], sticks: [[0, 1]], limits: [[0, 2, shortest, longest]] }, { solids });
 //   doll.push(1, [x, y, z]); doll.update(dt);
 // sticks: [a, b, length (as it is at the start), radius of what is around its middle, so that a limb does not go through an edge]. tone: [[a, b, strength 0 to 1, seconds in which it is gone]]: muscles that still keep two points as far apart as they were
+// stiff: [[points, rate, rate at the start, seconds in which the start is gone]], 1/s: how fast these points stop moving against each other, as joints with flesh around them do. Falling and tumbling as a whole is not braked
 // Metres and seconds. r = radius of what is around the point, w = how easily it moves (1 / weight), v = its speed at the start
-const STEP = 1 / 120, ROUNDS = 8, { min, max, hypot, sqrt } = Math;
+const STEP = 1 / 360, ROUNDS = 3, GRIP = 0.05, STOP = 0.95, FAST = 9 * STEP, { min, max, hypot, sqrt, exp } = Math;   // STOP = how softly joints reach their limits: 1 = they are only put back, 0 = they bounce
 
 // bend(points) = more rules of the figure, such as knees that bend only forward, runs in every round
-export function createRagdoll({ points, sticks, limits = [], tone = [] }, { solids = [], floor = 0, gravity = 9.81, bend = () => {}, onHit = () => {} } = {}) {
+export function createRagdoll({ points, sticks, limits = [], tone = [], stiff = [] }, { solids = [], floor = 0, gravity = 9.81, bend = () => {}, onHit = () => {} } = {}) {
   const P = points.map(({ at, r = 0.05, w = 1, v = [0, 0, 0] }) => ({ x: at[0], y: at[1], z: at[2], ox: at[0] - v[0] * STEP, oy: at[1] - v[1] * STEP, oz: at[2] - v[2] * STEP, r, w, quiet: 0 }));
-  const between = (a, b) => hypot(P[a].x - P[b].x, P[a].y - P[b].y, P[a].z - P[b].z), S = sticks.map(([a, b, l, r = 0]) => ({ a, b, l: l ?? between(a, b), r, on: true })), M = tone.map(([a, b, k, fade]) => ({ a, b, k, fade, l: between(a, b) }));
+  const between = (a, b) => hypot(P[a].x - P[b].x, P[a].y - P[b].y, P[a].z - P[b].z), S = sticks.map(([a, b, l, r = 0]) => ({ a, b, l: l ?? between(a, b), r, on: true })), M = tone.map(([a, b, k, fade]) => ({ a, b, k, fade, l: between(a, b) })), G = stiff.map(([of, rate, first = rate, fade = 1]) => ({ of: of.map(i => P[i]), rate, first, fade }));
+  const L = limits.map(([a, b, lo, hi = Infinity]) => ({ a, b, lo, hi, now: min(lo, between(a, b)) }));   // one that starts more folded opens slowly
   let left = 0, calm = 0, age = 0, time = 0, near = [];   // near = solids that it can touch now
   function pull(a, b, l) {
     let dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
@@ -16,12 +18,33 @@ export function createRagdoll({ points, sticks, limits = [], tone = [] }, { soli
     dx *= k; dy *= k; dz *= k;
     a.x += dx * a.w; a.y += dy * a.w; a.z += dz * a.w; b.x -= dx * b.w; b.y -= dy * b.w; b.z -= dz * b.w;
   }
+  // Takes away a share of every movement that is not the one of a solid body: joints do not swing freely
+  function settle({ of, rate, first, fade }) {
+    const k = 1 - exp(-STEP * (rate + (first - rate) * max(0, 1 - time / fade)));
+    let all = 0, x = 0, y = 0, z = 0, vx = 0, vy = 0, vz = 0;
+    for (const p of of) { const m = 1 / p.w; all += m; x += p.x * m; y += p.y * m; z += p.z * m; vx += (p.x - p.ox) * m; vy += (p.y - p.oy) * m; vz += (p.z - p.oz) * m; }
+    x /= all; y /= all; z /= all; vx /= all; vy /= all; vz /= all;
+    let lx = 0, ly = 0, lz = 0, xx = 1e-6, yy = 1e-6, zz = 1e-6, xy = 0, xz = 0, yz = 0;   // how much it turns and how heavy it is to turn
+    for (const p of of) {
+      const m = 1 / p.w, a = p.x - x, b = p.y - y, c = p.z - z, u = p.x - p.ox - vx, v = p.y - p.oy - vy, w = p.z - p.oz - vz;
+      lx += m * (b * w - c * v); ly += m * (c * u - a * w); lz += m * (a * v - b * u);
+      xx += m * (b * b + c * c); yy += m * (a * a + c * c); zz += m * (a * a + b * b); xy -= m * a * b; xz -= m * a * c; yz -= m * b * c;
+    }
+    const A = yy * zz - yz * yz, B = xz * yz - xy * zz, C = xy * yz - xz * yy, D = xx * zz - xz * xz, E = xy * xz - xx * yz, F = xx * yy - xy * xy, det = xx * A + xy * B + xz * C;
+    if (!(det > 1e-12)) return;
+    const wx = (A * lx + B * ly + C * lz) / det, wy = (B * lx + D * ly + E * lz) / det, wz = (C * lx + E * ly + F * lz) / det;
+    for (const p of of) {
+      const a = p.x - x, b = p.y - y, c = p.z - z;
+      p.ox += (p.x - p.ox - vx - (wy * c - wz * b)) * k; p.oy += (p.y - p.oy - vy - (wz * a - wx * c)) * k; p.oz += (p.z - p.oz - vz - (wx * b - wy * a)) * k;
+    }
+  }
   // A point against a surface with the normal n: out of it, and the surface brakes it
-  function touch(p, i, nx, ny, nz, deep) {
+  function touch(p, i, nx, ny, nz, deep, quiet = false) {
     const vx = p.x - p.ox, vy = p.y - p.oy, vz = p.z - p.oz, into = -(vx * nx + vy * ny + vz * nz);
     p.x += nx * deep; p.y += ny * deep; p.z += nz * deep;
-    if (into > 0 && into / STEP > 0.9 && p.quiet <= 0) { p.quiet = 0.18; onHit(i, into / STEP, [p.x, p.y, p.z]); }
-    const k = 0.22;
+    if (!quiet && into > 0 && into / STEP > 0.9 && p.quiet <= 0) { p.quiet = 0.18; onHit(i, into / STEP, [p.x, p.y, p.z]); }
+    const extra = max(0, deep - max(0, into)), k = GRIP;   // one that was deep inside is put out, not shot out
+    p.ox += nx * extra; p.oy += ny * extra; p.oz += nz * extra;
     p.ox += (vx + nx * into) * k; p.oy += (vy + ny * into) * k; p.oz += (vz + nz * into) * k;
   }
   // The nearest way out of a box for a ball, null = it does not touch it
@@ -40,30 +63,33 @@ export function createRagdoll({ points, sticks, limits = [], tone = [] }, { soli
   function step() {
     age += STEP; time += STEP;
     let most = 0;
-    const keep = 0.998 - 0.05 * max(0, min(1, age - 1));   // after the fall it comes to rest instead of creeping
+    for (const g of G) settle(g);
+    for (const l of L) l.now = min(l.lo, l.now + 0.25 * STEP);
+    const keep = 0.9993 - 0.017 * max(0, min(1, age - 1)) - 0.06 * max(0, min(1, age - 2.2));   // after the fall it comes to rest instead of creeping
     for (const p of P) {
-      const x = p.x, y = p.y, z = p.z, vx = (x - p.ox) * keep, vy = (y - p.oy) * keep, vz = (z - p.oz) * keep;
+      const x = p.x, y = p.y, z = p.z, k = keep * min(1, FAST / (hypot(x - p.ox, y - p.oy, z - p.oz) || 1)), vx = (x - p.ox) * k, vy = (y - p.oy) * k, vz = (z - p.oz) * k;
       most = max(most, vx * vx + vy * vy + vz * vz);
       p.x += vx; p.y += vy - gravity * STEP * STEP; p.z += vz;
       p.ox = x; p.oy = y; p.oz = z; p.quiet -= STEP;
     }
-    for (const { a, b, k, fade, l } of M) { const s = k * max(0, 1 - time / fade); if (s > 0) { const d = between(a, b); pull(P[a], P[b], d + (l - d) * s); } }
+    for (const { a, b, k, fade, l } of M) { const s = 1 - (1 - k * max(0, 1 - time / fade)) ** (STEP * 120); if (s > 0) { const d = between(a, b); pull(P[a], P[b], d + (l - d) * s); } }
     for (let n = 0; n < ROUNDS; n++) {
       for (const s of S) if (s.on) pull(P[s.a], P[s.b], s.l);
-      for (const [a, b, lo, hi = Infinity] of limits) { const d = between(a, b); if (d < lo) pull(P[a], P[b], lo); else if (d > hi) pull(P[a], P[b], hi); }
+      for (const p of P) { p.bx = p.x; p.by = p.y; p.bz = p.z; }
+      for (const { a, b, now, hi } of L) { const d = between(a, b); if (d < now) pull(P[a], P[b], now); else if (d > hi) pull(P[a], P[b], hi); }
       bend(P);
+      for (const p of P) { p.ox += (p.x - p.bx) * STOP; p.oy += (p.y - p.by) * STOP; p.oz += (p.z - p.bz) * STOP; }
       if (near.length) for (const { a, b, r, on } of S) if (r && on) for (const box of near) {
         const p = P[a], q = P[b], o = out(box, (p.x + q.x) / 2, (p.y + q.y) / 2, (p.z + q.z) / 2, r);
-        if (o) for (const e of [p, q]) { e.x += o[0] * o[3]; e.y += o[1] * o[3]; e.z += o[2] * o[3]; }
+        if (o) for (const e of [p, q]) touch(e, 0, ...o, true);
       }
-      const last = n === ROUNDS - 1;
       P.forEach((p, i) => {
         for (const b of near) {
           const o = out(b, p.x, p.y, p.z, p.r);
           if (!o) continue;
-          if (last) touch(p, i, ...o); else { p.x += o[0] * o[3]; p.y += o[1] * o[3]; p.z += o[2] * o[3]; }
+          touch(p, i, ...o);
         }
-        if (p.y < floor + p.r) { if (last) touch(p, i, 0, 1, 0, floor + p.r - p.y); else p.y = floor + p.r; }
+        if (p.y < floor + p.r) touch(p, i, 0, 1, 0, floor + p.r - p.y);
       });
     }
     calm = most < (0.14 * STEP) ** 2 ? calm + STEP : 0;
