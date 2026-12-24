@@ -3,6 +3,7 @@
 export { start } from './start.js';
 export { extend } from './extend.js';
 export { dev } from './lib/dev.js';
+export { loading } from './lib/loading.js';
 export { default as models } from './models/index.js';
 export { default as crates, OPEN as CRATE_OPEN, shiver } from './models/crates.js';
 export { typeOf, SETS, SLOTS, GROUPS } from './lib/types.js';
