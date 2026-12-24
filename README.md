@@ -68,7 +68,7 @@ Only in projects with `start({ play })`, the others always show their editors. O
 ## Apps for Windows and Linux
 `desktop/` makes a program from a game with `start({ play })`: the page for players in a window of Electron. `npm ci --prefix engine/desktop` once, then
 - `node engine/desktop/build.mjs . --run` starts the game, `node engine/desktop/build.mjs . win32 linux` makes the apps in `node_modules/.desktop/`, both from any system
-- `node engine/desktop/steam.mjs . --branch=beta` writes the scripts for Steam and with `STEAM_USER` sends them there
+- `node engine/desktop/steam.mjs .` makes the folder `node_modules/.desktop/steam` from those apps, which can be copied anywhere: the files of every depot, the script of the build, `upload.sh` and `upload.bat` for steamcmd, and `STEAM.md`, what to set in Steamworks for this very game (depots, launch options, saved games). `--branch=beta` sends the build to that branch, `--preview` only tries it, `STEAM_USER` uploads it right away. Without ids of Steam it makes the files and `STEAM.md`. Other tools call `steam()` from the same file
 
 What the game says about itself is in `export/export.json` and `export/icon.png`, see Export.
 
