@@ -48,12 +48,12 @@ export function createStudioLogo(host, { sfx, loading = 'Loading…', press = 'P
   function end() {
     if (over) return;
     over = true;
-    cancelAnimationFrame(frame); deaf(); off.abort();
+    cancelAnimationFrame(frame); deaf();
     text.remove(); picture?.remove(); scene?.close();
     picture = scene = null;
     done();
   }
-  function pressed() { if (t === null) begin(); else if (t > 0.3) { sfx?.stop(); end(); } }
+  function pressed() { if (over) return; if (t === null) begin(); else if (t > 0.3) { sfx?.stop(); end(); } }
 
   return {
     // game = a promise, the logo does not begin before it. Resolves when the logo is over, skipped, or cannot be drawn; a failure of the game is left to whoever made the promise
@@ -79,6 +79,7 @@ export function createStudioLogo(host, { sfx, loading = 'Loading…', press = 'P
     },
     leave() {
       if (!over) { sfx?.stop(); end(); }
+      off.abort();   // until now one press too many did not reach the menu
       cover.style.pointerEvents = 'none';
       cover.animate({ opacity: [1, 0] }, { duration: LEAVE, fill: 'forwards' }).finished.then(() => cover.remove(), () => cover.remove());
     }
