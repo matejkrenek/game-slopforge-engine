@@ -11,6 +11,7 @@
 //   phase, long = steps, see gait.js: 2 PI are two, `long` metres each. moving 0 to 1, haste 0 walking to 1 running. skip = radians added to the phase of the person for this figure, a move may set it, it goes back to a whole step by itself
 //   crouch, slide, lean, pitch, aim, carry (1 = the weapon is lowered in a hurry) as in person.js, onward = wants to run, also in a slide
 //   vault = null, or how it goes over a thing, see vault.js of the engine: { plan, t: s since the beginning, u: metres gone, left: s to the end, y: height of its feet in the world, yaw: where the way goes, seen from the figure }
+//   strike = null or what it strikes with, see strikes.js: { kind, t: s since the beginning, n: which one it is }, thrown 0 to 1 = it was thrown off its balance and only stumbles
 //   kneel 0 to 1, how much of it rests on the right knee, see crouch.js
 //   grip = m the right wrist is in front of the eyes, a rifle is held further than a pistol
 //   which foot is in the air: cycle(b.phase, o) of gait.js says for each one how far it is since it landed
@@ -36,18 +37,18 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
   const feet = Object.fromEntries(SIDES.map(([s]) => [s, { x: 0, z: 0, y: 0, yaw: 0, held: false, step: -1, fx: 0, fz: 0, fyaw: 0, ox: 0, oz: 0, oyaw: 0 }]));   // held at x, z; step = how long it steps from fx, fz; ox, oz = how far from its place it was when it began to swing
   const b = {
     dt: 0, time: 0, sides: SIDES, size: { hip, upper, lower, ankle, eyes, thigh: at.thigh_R.x, drop: at.thigh_R.y }, own: false, speed: 0, vx: 0, vz: 0, gx: 0, gz: -1, gust: { x: 0, z: 0 }, spin: 0, phase: 0, long: 0.74, moving: 0, haste: 0, skip: 0,
-    crouch: 0, kneel: 0, slide: 0, lean: 0, pitch: 0, aim: 0, carry: 0, grip: 0.4, onward: false, vault: null, air: 0, flying: false, airTime: 0, vy: 0, high: 0, over: 0, landed: 9, fell: 0, hips: { x: 0, y: hip, z: 0 }, feet: { R: { x: 0, y: 0, z: 0 }, L: { x: 0, y: 0, z: 0 } }
+    crouch: 0, kneel: 0, slide: 0, lean: 0, pitch: 0, aim: 0, carry: 0, grip: 0.4, onward: false, vault: null, strike: null, thrown: 0, air: 0, flying: false, airTime: 0, vy: 0, high: 0, over: 0, landed: 9, fell: 0, hips: { x: 0, y: hip, z: 0 }, feet: { R: { x: 0, y: 0, z: 0 }, L: { x: 0, y: 0, z: 0 } }
   };
   let fresh = true, before = 0, facing = 0, lx = 0, lz = 0, lastY = 0, from = 0, looks = 0, ax = 0, az = 0, going = 0;   // speed a moment ago in the world, where the figure was
 
   function clear() {
     fresh = true; dip.x = dip.v = going = 0;
-    Object.assign(b, { vault: null, kneel: 0, moving: 0, haste: 0, skip: 0, spin: 0, air: 0, flying: false, airTime: 0, vy: 0, high: 0, over: 0, landed: 9, fell: 0, time: 0 });
+    Object.assign(b, { vault: null, strike: null, thrown: 0, kneel: 0, moving: 0, haste: 0, skip: 0, spin: 0, air: 0, flying: false, airTime: 0, vy: 0, high: 0, over: 0, landed: 9, fell: 0, time: 0 });
     for (const f of Object.values(feet)) { f.held = false; f.step = -1; f.ox = f.oz = f.oyaw = 0; }
     for (const move of moves) move.clear?.();
   }
   function read(dt, one) {
-    const { crouch = 0, slide = 0, lean = 0, pitch = 0, aim = 0, carry = 0, air = false, grip = 0.4, onward = false, vault = null, gait } = one.posture, k = one.scale, ease = x => 1 - exp(-dt * x), s = sin(one.yaw), c = cos(one.yaw), { x, y, z } = one.position;
+    const { crouch = 0, slide = 0, lean = 0, pitch = 0, aim = 0, carry = 0, air = false, grip = 0.4, onward = false, vault = null, strike = null, thrown = 0, gait } = one.posture, k = one.scale, ease = x => 1 - exp(-dt * x), s = sin(one.yaw), c = cos(one.yaw), { x, y, z } = one.position;
     if (hypot(x - ax, z - az) > FAR && !fresh) clear();
     if (fresh) { facing = one.yaw; before = gait.phase; lx = one.vx; lz = one.vz; lastY = y; }
     ax = x; az = z;
@@ -66,7 +67,7 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
     if (air) going = max(going, steps); else going *= exp(-dt * (b.speed > 1 ? 3 : 20));
     b.moving = max(steps, going);
     b.haste += (clamp((b.speed - 2.4) / 1.9, 0, 1) - b.haste) * ease(8);
-    Object.assign(b, { crouch: clamp(crouch, 0, 1), slide, lean, pitch: b.own ? max(UPRIGHT, pitch) : pitch, aim, carry, onward });
+    Object.assign(b, { crouch: clamp(crouch, 0, 1), slide, lean, pitch: b.own ? max(UPRIGHT, pitch) : pitch, aim, carry, onward, strike, thrown });
     looks = pitch;
     b.vault = vault && { plan: vault.plan, t: vault.t, u: vault.u, left: vault.left, y, yaw: wrap(Math.atan2(-vault.plan.dx, -vault.plan.dz) - one.yaw) };
     b.grip += (grip - b.grip) * (fresh ? 1 : ease(10));
@@ -98,6 +99,7 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
     } else if (p.down > 0.5) {
       const ease = exp(-dt * 14);
       if (!f.held) { f.held = true; f.step = -1; f.x = tx + f.ox; f.z = tz + f.oz; f.yaw = tyaw + f.oyaw; }
+      if (p.turns) f.yaw += wrap(tyaw - f.yaw) * p.turns;
       x = f.x; z = f.z; yaw = f.yaw;
       const off = hypot(x - tx, z - tz), most = p.slack * k;
       if (b.moving > 0.5) {   // while it goes on, the leg only slips as much as it must
@@ -113,7 +115,7 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
     }
     // A leg is only so quick, also when the move under it changes at once
     if (!fresh) {
-      const far = hypot(x - f.x, z - f.z), most = (2.2 * b.speed + 3.5) * k * dt;
+      const far = hypot(x - f.x, z - f.z), most = (2.2 * b.speed + 3.5 + 14 * p.limb) * k * dt;
       if (far > most) { x = f.x + (x - f.x) * most / far; z = f.z + (z - f.z) * most / far; if (f.step < 0 && !f.held) { f.ox = x - tx; f.oz = z - tz; } }
     }
     f.x = x; f.z = z; f.yaw = yaw;
@@ -146,7 +148,7 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
     // Feet first: hips go half of the way after feet that still stand turned
     const ankles = b.feet;
     let off = 0;
-    for (const [side] of SIDES) { const n = tread(side, one, dt); off += (n.yaw - pose[side].yaw) / 4; yaws[side] = n.yaw; ankleOf(foot, n, pose[side]); ankles[side].x = foot.x; ankles[side].y = foot.y; ankles[side].z = foot.z; }
+    for (const [side] of SIDES) { const n = tread(side, one, dt); off += wrap(n.yaw - pose[side].yaw) / 4; yaws[side] = n.yaw; ankleOf(foot, n, pose[side]); ankles[side].x = foot.x; ankles[side].y = foot.y; ankles[side].z = foot.z; }
     pose.pelvis.yaw += off;
     // The body hangs under the eyes
     P.pelvis.set(0, hip, 0);
@@ -179,8 +181,8 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
       v.normalize();
       const x = (upper * upper - lower * lower + d * d) / (2 * d);
       // The knee looks between where the hip and the toes look
-      const way = (yaw + pose.pelvis.yaw) / 2 - o * p.out;
-      bend.set(-sin(way), max(p.up, min(1, p.kneel * 3)), -cos(way));   // a leg that gets up from its knee: up too, so the knee does not turn over when the foot goes past the hip
+      const way = pose.pelvis.yaw + wrap(yaw - pose.pelvis.yaw) / 2 - o * p.out;
+      bend.set(-sin(way), p.kneel > 0 ? max(p.up, min(1, p.kneel * 3)) : p.up, -cos(way));   // a leg that gets up from its knee: up too, so the knee does not turn over when the foot goes past the hip
       bend.addScaledVector(v, -bend.dot(v)).normalize();
       knee.copy(P[thigh]).addScaledVector(v, x).addScaledVector(bend, sqrt(max(0, upper * upper - x * x)));
       if (p.kneel > 0) {   // the thigh turns to where its knee lies on the ground in the way it looks
@@ -200,6 +202,7 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
       along(Q[thigh], P[thigh], knee, w); P[shin].copy(knee);
       along(Q[shin], knee, foot, w); P[sole].copy(foot);
       Q[sole].setFromEuler(e.set(p.pitch, yaw, p.roll, 'YXZ'));
+      if (p.limb > 0) Q[sole].slerp(q.setFromEuler(e.set(p.flex, 0, 0, 'YXZ')).premultiply(Q[shin]), p.limb);
       // Until the real arms are known
       if (!one.posture.arms) { hang(P, Q, 'arm_' + side, 'chest', 0.5, 0.15 * o); hang(P, Q, 'fore_' + side, 'arm_' + side, 1.2, 0); hang(P, Q, 'hand_' + side, 'fore_' + side, 0, 0); }
       else P['arm_' + side].copy(at['arm_' + side]).applyQuaternion(Q.chest).add(P.chest);
