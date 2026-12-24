@@ -121,7 +121,7 @@ export function createStage3d(host, options = {}) {
   const loop = createLoop({
     rate: options.rate,
     before() { input.poll(); if (input.way === 'pad' && !isLive() && ui.screen === away && input.hit('Pad0')) enter(); },
-    update(dt) { stage.time += dt; options.update?.(dt, stage); input.step(); },
+    update(dt) { stage.time += dt; options.update?.(dt, stage); const { wheel } = input; input.step(); input.wheel = wheel; },   // a turn of the wheel waits for the next picture
     draw(alpha, real) {
       if (!loop.paused) {
         const a = input.aim;
@@ -132,12 +132,13 @@ export function createStage3d(host, options = {}) {
         options.frame?.(real * loop.speed, stage);
         if (quality() === 'auto' && !document.hidden) watch(real);
       } else input.step();
-      picture.shock = senses.shock;
-      if (!busy && !stage.still) picture.render(scene, person.camera, person.hand.children.length ? person.heldCamera : null, person.bent > 0.5);
+      picture.shock = senses.shock; picture.scope = person.glass;
+      if (!busy && !stage.still) picture.render(scene, person.camera, person.hand.children.length && person.scoped < 0.5 ? person.heldCamera : null, person.bent > 0.5);
       ctx.clearRect(0, 0, W, H);
       options.paint?.(ctx, W, H, stage);
       uiSounds.watch(data);
       ui.draw(ctx, W, H, real);
+      input.wheel = 0;
     }
   });
 

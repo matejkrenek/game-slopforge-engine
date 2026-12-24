@@ -7,7 +7,7 @@
 // shooting: {
 //   pose: how it is held, see hold() in person.js     recoil: see recoil.js
 //   muzzle, port: names of empty nodes at the end of the barrel and at the opening for cases
-//   zero: distance in m where the sights are right, spread: radians of chance, drag: of the air, see ballistics.js
+//   zero: distance in m where the sights are right, spread: radians of chance, loose: more of it at the hip, none while aiming, drag: of the air, see ballistics.js
 //   pellets: { count, radius, spread, mark } instead of one bullet: how many, m, radians from the middle to the edge of the pattern, radius of the holes when they should be seen better than real ones. One bullet-hit then says how many `pellets` hit one surface at once
 //   finger: { slack, press } speeds of the trigger finger in mm/s before the wall and through it
 //   fire: how strong the flash and smoke are, about 1
@@ -138,7 +138,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
       const eye = muzzle.clone().addScaledVector(way, -way.dot(v.copy(muzzle).sub(person.camera.position)));
       const from = bullets.between(eye, muzzle) ? eye : muzzle, pellets = shooting.pellets, narrow = can?.spread ?? 1;
       if (pellets) for (const off of scatter(pellets.count, pellets.spread * narrow)) gunfire.streak(muzzle, bullets.fire(from, way, speed * rnd(0.03), { off, late }).way);
-      else bullets.fire(from, way, speed, { spread: shooting.spread * narrow, late });
+      else bullets.fire(from, way, speed, { spread: (shooting.spread + (shooting.loose ?? 0) * (1 - person.aim)) * narrow, late });
       gunfire.shot(muzzle, sight.way, shooting.fire ?? 1, shot ?? undefined);
       hot = 1;
     },
