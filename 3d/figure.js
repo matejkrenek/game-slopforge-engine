@@ -154,7 +154,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
   scene.add(body.root);
   const stains = own ? null : createStains(body.root);
   const reach = { R: { elbow: new THREE.Vector3(), wrist: new THREE.Vector3(), palm: new THREE.Vector3() }, L: { elbow: new THREE.Vector3(), wrist: new THREE.Vector3(), palm: new THREE.Vector3() } };
-  const posture = { eyes: new THREE.Vector3(), pitch: 0, lean: 0, crouch: 0, slide: 0, aim: 0, carry: 0, air: false, gait: person.gait, arms: null };
+  const posture = { eyes: new THREE.Vector3(), pitch: 0, lean: 0, crouch: 0, slide: 0, aim: 0, carry: 0, grip: 0.4, air: false, gait: person.gait, arms: null };
   let limp = false, arms = null;
 
   const figure = {
@@ -222,7 +222,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
           r.elbow.copy(arm.joints.elbow).applyMatrix4(to); r.wrist.copy(arm.joints.wrist).applyMatrix4(to);
           r.palm.set(0, 0, -0.1).applyQuaternion(arm.turn).add(arm.joints.wrist).applyMatrix4(to);
         }
-        if (!limp) posture.arms = reach;
+        if (!limp) { posture.arms = reach; posture.grip = v.subVectors(reach.R.wrist, person.camera.position).dot(w.set(-Math.sin(person.yaw), 0, -Math.cos(person.yaw))); }
         // The body (one.shift) and blows move the weapon with the hands. The animation above does not know about it, otherwise it would go on and on
         if (!limp && !own) {
           const { hand } = person;

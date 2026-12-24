@@ -6,6 +6,7 @@ export const walk = () => ({
   weight: b => b.moving,
   pose(p, b) {
     const { phase, gx, gz, long } = b, swing = cos(phase);
+    p.eyes.y = -(1 - Math.abs(sin(phase))) * 0.022; p.eyes.x = swing * 0.009;
     p.pelvis.yaw = -swing * 0.1; p.pelvis.roll = swing * 0.03;
     p.chest.yaw = swing * 0.02;
     for (const [side, o] of b.sides) {
