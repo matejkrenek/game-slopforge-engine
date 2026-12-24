@@ -6,7 +6,8 @@ import { rush } from './rush.js';
 import { crouch } from './crouch.js';
 import { lean } from './lean.js';
 import { jump } from './jump.js';
+import { shove } from './shove.js';
 import { slide } from './slide.js';
 import { vault } from './vault.js';
 
-export const MOVES = [stand, walk, run, rush, crouch, lean, jump, slide, vault];
+export const MOVES = [stand, walk, run, rush, crouch, lean, jump, slide, shove, vault];
