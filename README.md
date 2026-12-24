@@ -62,13 +62,21 @@ jobs:
     secrets: inherit
 ```
 
+**Steam** (`steam`, made by `desktop/steam.mjs`) is a folder that can be copied anywhere: the files of every depot, the script of the build, `upload.sh` and `upload.bat` for steamcmd, and `STEAM.md`, what to set in Steamworks for this very game (depots, launch options, saved games). `--branch=beta` sends the build to that branch, with `--preview` uploading only tries it out. Without ids in `steam` of `export/export.json` it has the files and `STEAM.md`. Send the Linux app from Linux or WSL, Windows does not know which files are programs. From GitHub it is sent by `.github/workflows/steam.yml`, which first tries the Linux app. It needs the secrets `STEAM_USER`, an account that may only upload builds, and `STEAM_CONFIG`, the file `config/config.vdf` of a steamcmd where that account has signed in, in base64. Only a person can make a build public, in Steamworks. A game calls it from a workflow started by hand:
+```yaml
+jobs:
+  steam:
+    uses: matejkrenek/game-slopforge-engine/.github/workflows/steam.yml@main
+    with: { branch: beta }
+    secrets: inherit
+```
+
 ## Developer mode
 Only in projects with `start({ play })`, the others always show their editors. On, the page has the bar with all views. Off, it is only the view `play`: no bar, no editors, nothing of them is loaded, and addresses of other views do nothing. It is on by default, off where `index.html` says `<html data-dev="off">`. The button Only game in the bar turns it off, Ctrl + Alt + D switches it anywhere, also in the middle of a game, `?dev` and `?dev=0` in the address too, and the browser remembers it. A game asks `dev.on` and `dev.watch(fn)` for its own tools (`lib/dev.js`).
 
 ## Apps for Windows and Linux
 `desktop/` makes a program from a game with `start({ play })`: the page for players in a window of Electron. `npm ci --prefix engine/desktop` once, then
 - `node engine/desktop/build.mjs . --run` starts the game, `node engine/desktop/build.mjs . win32 linux` makes the apps in `node_modules/.desktop/`, both from any system
-- `node engine/desktop/steam.mjs .` makes the folder `node_modules/.desktop/steam` from those apps, which can be copied anywhere: the files of every depot, the script of the build, `upload.sh` and `upload.bat` for steamcmd, and `STEAM.md`, what to set in Steamworks for this very game (depots, launch options, saved games). `--branch=beta` sends the build to that branch, `--preview` only tries it, `STEAM_USER` uploads it right away. Without ids of Steam it makes the files and `STEAM.md`. Other tools call `steam()` from the same file
 
 What the game says about itself is in `export/export.json` and `export/icon.png`, see Export.
 
