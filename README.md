@@ -25,8 +25,6 @@ An artifact holds at most 512 files. A game that has more lists them with `node 
 
 `node tools/site.mjs <project> <new folder>` makes the same page for players, for a server of plain files such as GitHub Pages: the developer mode is off there and saved games stay in the browser. It names all modules of the page in its head, so that a browser loads them together, and lays libraries from the CDN next to it (needs npm). There is no database, so edits made in the editors have to come with the project: `extend({ edits: { tables: [documents] } })`, by the collections of Saved edits. Where there is a database, they are not used.
 
-`node tools/itch.mjs <project> <new file.zip>` packs that page for itch.io (kind of project HTML): libraries from the CDN and fonts from Google are inside, the developer mode is off for good and saved games are kept under `name` of the project's `package.json`, which must not change after a release. It checks the limits of itch.io.
-
 ## Export
 One command makes a game for players in any format, in `dist/<format>/` of the game (git and publishing pass it over):
 - `node engine/export/export.mjs .` lists the formats, their options and what the game still lacks for them
@@ -52,6 +50,8 @@ export default {
 - `packages('desktop')` installs npm packages of a folder of the engine, `zip(folder, file)`, `run(program, [arguments])`, `temp()` a path for a new folder that is thrown away at the end
 
 Exporting only makes files. Sending them somewhere is a command of its own.
+
+**itch.io** gets a .zip for the kind of project HTML and `ITCH.md`, which says how to upload it. Limits of itch.io are checked. Saved games are kept under `name` of the project's `package.json`, which must not change after a release.
 
 **On GitHub** the workflow `.github/workflows/export.yml` of the engine does the same and offers the results for download. A game calls it from a workflow started by hand:
 ```yaml
