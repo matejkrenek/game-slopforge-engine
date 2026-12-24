@@ -50,7 +50,7 @@ function hide(root) {
 }
 
 export async function createFirearm(stage, { model, round, mechanics, shooting, hands: worn = null }, { most = 200, fire = {}, held = true } = {}) {
-  const { scene, person, outside = false } = stage, C = shooting.case, weapon = createPistol(mechanics);
+  const { scene, person, picture = null, outside = false } = stage, C = shooting.case, weapon = createPistol(mechanics);
   const [gun, one, arms] = await Promise.all([loadModel(model), loadModel(round), worn && createArms(worn.model, { ...worn, outside })]), nodes = Object.fromEntries(gun.parts), rounds = [];
   const put = (name, into) => { const g = into ?? new THREE.Group(); if (!into) { g.name = name; gun.root.add(g); nodes[name] = g; } const copy = one.root.clone(true); copy.traverse(o => { o.castShadow = false; }); g.add(copy); rounds.push([name, copy]); };
   for (const name of gun.parts.keys()) if (/^mag_round_/.test(name)) put(name, nodes[name]);
@@ -80,6 +80,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     scene.add(m);
     return m;
   }))]));
+  const bring = objects => picture?.bring(objects, scene, person.camera).catch(console.error);   // no picture = it is only looked at, see take.js
   function pick(names) { const g = new THREE.Group(); for (const n of names) g.add(one.part(n).clone(true)); g.traverse(o => { o.visible = true; }); return g; }
 
   hide(gun.root);
@@ -191,7 +192,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     target(object, surface, { marks: n, ...options } = {}) {
       if (n) limits.set(object, n);
       if (n === 0) { clean.add(object); return bullets.target(object, surface, options); }
-      if (!known.has(surface)) { known.add(surface); scene.add(createMarks(surface, { most: 1 }).mesh); }   // its picture is computed now, not at the first hit
+      if (!known.has(surface)) { known.add(surface); const { mesh } = createMarks(surface, { most: 1 }); scene.add(mesh); bring([mesh]); }   // its picture is computed now, not at the first hit
       return bullets.target(object, surface, options);
     },
     // What cases fall on, see bodies.js
@@ -267,12 +268,9 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
       pile();
     }
   };
-  if (held) firearm.take();
-  else {
-    pose();
-    // Its textures go to the graphics card now, not when it is drawn for the first time
-    const graphics = stage.picture?.renderer;   // none = it is only looked at, see take.js
-    if (graphics) for (const root of [gun.root, arms?.root]) root?.traverse(o => { for (const m of [o.material ?? []].flat()) for (const v of Object.values(m)) if (v?.isTexture) graphics.initTexture(v); });
-  }
+  // Everything of it goes to the graphics card now, not when it is drawn for the first time. In a scene that is not lit yet all is prepared at once later
+  const roots = [gun.root, arms?.root].filter(Boolean);
+  if (picture) { if (scene.environment) await bring([...roots, ...gunfire.particles.meshes, ...Object.values(piles).flat(2)]); picture.waiting.add(gun.root); if (arms) picture.waiting.add(arms.root); }
+  if (held) firearm.take(); else pose();
   return firearm;
 }

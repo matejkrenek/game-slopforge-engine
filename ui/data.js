@@ -37,11 +37,13 @@ export const CONDITIONS = {
   potion: ['Has potions', d => d.potions > 0],
   clear: ['Wave is cleared', d => d.enemies <= 0]
 };
+// A number as it is written in English. toLocaleString() would stop the page for a moment when it is first asked
+export const grouped = n => String(Math.round(n) || 0).replace(/\B(?=(\d{3})+$)/g, ',');
 // {hp}, {max_hp}, {time}... in text
 export const fill = (text, d, nameOf) => String(text ?? '').replace(/\{(\w+)\}/g, (all, k) => {
   if (k in ITEMS) return nameOf(d[k]) ?? '–';
   if (k === 'time') return Math.floor(d.time / 60) + ':' + String(Math.floor(d.time % 60)).padStart(2, '0');
-  return typeof d[k] === 'number' ? Math.round(d[k]).toLocaleString('en').replace(/\s/g, ' ') : d[k] ?? all;
+  return typeof d[k] === 'number' ? grouped(d[k]) : d[k] ?? all;
 });
 // Button commands. go = where they lead in the editor, run returns false when it is not possible, sound = sound key from COMMON instead of the press
 export const COMMANDS = {

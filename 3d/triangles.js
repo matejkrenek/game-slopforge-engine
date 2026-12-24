@@ -3,25 +3,30 @@
 // Triangles are sorted into boxes inside of boxes. A box takes 32 bytes, so two of them, always the two that are asked about together, are one line of the processor's memory (64 bytes),
 // and corners of triangles that lie beside each other in the world lie beside each other in the memory too
 import { Matrix4, Mesh, Ray, BackSide, DoubleSide } from 'three';
+import { pace } from './surfaces.js';
 
 const LEAST = 64, LEAF = 4;             // triangles from which it is worth it, the most in one box at the end
 const trees = new WeakMap(), slow = Mesh.prototype.raycast, back = new Matrix4(), ray = new Ray(), stack = new Int32Array(128);
 
 // Boxes: min x, y, z, first, max x, y, z, count as 8 numbers of 4 bytes. count 0 = there are two more boxes from `first` on, otherwise so many triangles from `first` on
-function plant({ index, attributes: { position: P } }) {
+// A picture of the page can come at every `yield`
+function* plant({ index, attributes: { position: P } }) {
   const n = (index ? index.count : P.count) / 3 | 0, corner = index ? i => index.getX(i) : i => i;
   const from = new Float32Array(n * 9), low = new Float32Array(n * 3), high = new Float32Array(n * 3), order = new Uint32Array(n);
   for (let t = 0; t < n; t++) {
     order[t] = t;
     for (let k = 0; k < 3; k++) { const c = corner(t * 3 + k), o = t * 9 + k * 3; from[o] = P.getX(c); from[o + 1] = P.getY(c); from[o + 2] = P.getZ(c); }
+    if (!(t % 4096)) yield;
     for (let a = 0; a < 3; a++) { const o = t * 9 + a, x = from[o], y = from[o + 3], z = from[o + 6]; low[t * 3 + a] = Math.min(x, y, z); high[t * 3 + a] = Math.max(x, y, z); }
   }
   // The first pair begins at box 2, so that every pair begins at an even one and lies in one line
   const buffer = new ArrayBuffer(64 * (n + 2)), box = new Float32Array(buffer), whole = new Int32Array(buffer), todo = [0, 0, n];
-  let made = 2;
+  let made = 2, done = 0;
   while (todo.length) {
+    if (done > 4096) { done = 0; yield; }
     const b = todo.pop(), a = todo.pop(), at = todo.pop() * 8;
     let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+    done += b - a;
     const mid = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
     for (let i = a; i < b; i++) {
       const o = order[i] * 3;
@@ -40,6 +45,7 @@ function plant({ index, attributes: { position: P } }) {
     todo.push(made, a, i, made + 1, i, b);
     made += 2;
   }
+  yield;
   const corners = new Float32Array(n * 9);
   for (let i = 0; i < n; i++) corners.set(from.subarray(order[i] * 9, order[i] * 9 + 9), i * 9);
   return { box: box.slice(0, made * 8), whole: new Int32Array(buffer.slice(0, made * 32)), corners, order };
@@ -80,10 +86,28 @@ function nearest({ box, whole, corners, order }, { origin: { x: ox, y: oy, z: oz
   return found;
 }
 
+// Trees grow in the background, a few ms for every picture of the page. A ray that comes earlier waits for the rest of its own
+const growing = new Map();
+let grower = null;
+function finish(geometry) {
+  const work = growing.get(geometry) ?? plant(geometry);
+  growing.delete(geometry);
+  for (;;) { const { done, value } = work.next(); if (done) { trees.set(geometry, value); return value; } }
+}
+async function grow() {
+  const rest = pace(2);
+  while (growing.size) {
+    const [geometry, work] = growing.entries().next().value, { done, value } = work.next();
+    if (done) { growing.delete(geometry); trees.set(geometry, value); }
+    await rest();
+  }
+  grower = null;
+}
+
 function raycast(caster, hits) {
   const { geometry, material, matrixWorld } = this;
   let tree = trees.get(geometry);
-  if (!tree) trees.set(geometry, tree = plant(geometry));
+  tree ??= finish(geometry);
   back.copy(matrixWorld).invert();
   ray.copy(caster.ray).applyMatrix4(back);
   // How far it is in the space of the mesh, which may be scaled
@@ -97,11 +121,14 @@ function raycast(caster, hits) {
   geometry.drawRange.start = start; geometry.drawRange.count = count;
 }
 
-// Now, not at the first hit: it takes about a tenth of a second for a hundred thousand triangles, only once for every geometry
+// Its tree begins to grow now, not at the first hit: it takes about a tenth of a second for a hundred thousand triangles, only once for every geometry
 export function quicken(mesh) {
   const { geometry: g } = mesh;
   if (!mesh.isMesh || mesh.isSkinnedMesh || mesh.isInstancedMesh || Array.isArray(mesh.material) || mesh.raycast !== slow || Object.keys(g.morphAttributes).length || (g.index ?? g.attributes.position).count < LEAST * 3 || g.drawRange.count !== Infinity) return mesh;
-  if (!trees.has(g)) trees.set(g, plant(g));
+  if (!trees.has(g) && !growing.has(g)) {
+    if (typeof requestAnimationFrame === 'undefined') finish(g);   // no page, no hurry
+    else { growing.set(g, plant(g)); grower ??= Promise.resolve().then(grow); }
+  }
   mesh.raycast = raycast;
   return mesh;
 }
