@@ -1,14 +1,10 @@
-// Prepares apps made by build.mjs for Steam: node engine/desktop/steam.mjs <folder of the game> [--branch=beta] [--preview]
-// It makes one folder that can be copied to any computer: the files of every depot, the script of the build, programs that upload it and STEAM.md, what to set in Steamworks for this game
+// A folder that uploads a game to Steam from any computer: the files of every depot, the script of the build, programs that upload it and STEAM.md, what to set in Steamworks for this game. Used by export/formats/steam.mjs
 // Ids are in export/export.json of the game: "steam": { "app": 480, "depots": { "win32": 481, "linux": 482 } }. A depot without an id is not sent, and without any the folder has only the files and STEAM.md
-// With STEAM_USER in the environment it is also uploaded by steamcmd (its path in STEAMCMD, or it is on the PATH), where that account has to be signed in already: steamcmd +login <name>
-import { execFileSync } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { settingsOf } from '../export/settings.mjs';
+import { join } from 'node:path';
 
 const SYSTEMS = { win32: 'Windows', linux: 'Linux' };
+const PROGRAMS = game => [game.program, 'chrome_crashpad_handler', 'chrome-sandbox'];   // of Linux, which have to be marked as such
 const isId = id => Number.isInteger(id) && id > 0;
 const vdf = (o, tab = '') => Object.entries(o).map(([k, v]) => typeof v === 'object' ? `${tab}"${k}"\n${tab}{\n${vdf(v, tab + '\t')}${tab}}\n` : `${tab}"${k}" "${v}"\n`).join('');
 
@@ -20,13 +16,12 @@ export function steam({ game, version, apps, out, branch = '', preview = false, 
   if (branch === 'default') throw new Error('Steam lets only a person make a build public, at partner.steamgames.com');
   if (!/^[\w.-]*$/.test(branch)) throw new Error('Not a name of a branch: ' + branch);
   if (!platforms.length) throw new Error('There is no app to send');
-  for (const p of platforms) if (!existsSync(join(apps[p], fileOf(game, p)))) throw new Error(`There is no app for ${p} in ${apps[p]}, run build.mjs first`);
+  for (const p of platforms) if (!existsSync(join(apps[p], fileOf(game, p)))) throw new Error(`There is no app for ${p} in ${apps[p]}, build it first`);
   const missing = [...(app ? [] : ['app']), ...platforms.filter(p => !depots[p]).map(p => 'depots.' + p)];
 
   rmSync(out, { recursive: true, force: true });
   for (const p of platforms) cpSync(apps[p], join(out, 'content', p), { recursive: true, verbatimSymlinks: true });
-  // A download from GitHub forgets which files are programs, and Steam gives players what it was sent
-  if (apps.linux) for (const f of [game.program, 'chrome_crashpad_handler', 'chrome-sandbox']) if (existsSync(join(out, 'content', 'linux', f))) chmodSync(join(out, 'content', 'linux', f), 0o755);
+  if (apps.linux) for (const f of PROGRAMS(game)) if (existsSync(join(out, 'content', 'linux', f))) chmodSync(join(out, 'content', 'linux', f), 0o755);
   writeFileSync(join(out, 'STEAM.md'), guide({ game, platforms, missing }));
   if (!app || !sent.length) return { script: null, missing };
 
@@ -39,9 +34,12 @@ export function steam({ game, version, apps, out, branch = '', preview = false, 
     Depots: Object.fromEntries(sent.map(p => [depots[p], { FileMapping: { LocalPath: p + '/*', DepotPath: '.', Recursive: 1 } }]))
   } }));
   writeFileSync(join(out, 'upload.sh'), `#!/bin/sh
-# ./upload.sh <account of Steamworks>. The first time steamcmd asks for the password and the code of Steam Guard
-[ -n "$1" ] || { echo "Usage: ./upload.sh <account>"; exit 1; }
-cd "$(dirname "$0")" && exec "\${STEAMCMD:-steamcmd}" +login "$1" +run_app_build "$PWD/scripts/app_build.vdf" +quit
+# sh upload.sh <account of Steamworks>. The first time steamcmd asks for the password and the code of Steam Guard
+[ -n "$1" ] || { echo "Usage: sh upload.sh <account>"; exit 1; }
+cd "$(dirname "$0")" || exit 1
+${apps.linux ? `# A download from GitHub forgets which files are programs, and Steam gives players what it was sent
+for f in ${PROGRAMS(game).join(' ')}; do [ ! -f "content/linux/$f" ] || chmod 755 "content/linux/$f" || exit 1; done
+` : ''}exec "\${STEAMCMD:-steamcmd}" +login "$1" +run_app_build "$PWD/scripts/app_build.vdf" +quit
 `, { mode: 0o755 });
   writeFileSync(join(out, 'upload.bat'), `@echo off
 rem upload.bat <account of Steamworks>. The first time steamcmd asks for the password and the code of Steam Guard
@@ -74,27 +72,11 @@ Steam Cloud. Set the quota (100 MB and 100 files are plenty) and under Auto-Clou
 - Root \`${windows ? 'WinAppDataRoaming' : 'LinuxXdgDataHome'}\`, subdirectory \`${game.name}/saves\`, pattern \`*.json\`, OS ${both ? 'All OSes' : SYSTEMS[platforms[0]]}${both ? '\n- Root override: original root `WinAppDataRoaming`, OS Linux, new root `LinuxXdgDataHome`, no path' : ''}
 
 ## Uploading
-${missing.includes('app') || platforms.every(p => missing.includes('depots.' + p)) ? 'Possible once the numbers are filled in.' : `Install steamcmd (it is in the Steamworks SDK, \`tools/ContentBuilder\`), then \`./upload.sh <account>\`${windows ? ' or on Windows `upload.bat <account>`' : ''}. A path to steamcmd can be in \`STEAMCMD\`.${linux ? ' Send the Linux app from Linux (WSL is enough): Windows does not know which files are programs.' : ''}
+${missing.includes('app') || platforms.every(p => missing.includes('depots.' + p)) ? 'Possible once the numbers are filled in.' : `Install steamcmd (it is in the Steamworks SDK, \`tools/ContentBuilder\`), then \`sh upload.sh <account>\`${windows ? ' or on Windows `upload.bat <account>`' : ''}. A path to steamcmd can be in \`STEAMCMD\`.${linux ? ' Send the Linux app from Linux (WSL is enough): Windows does not know which files are programs.' : ''}
 A branch such as \`beta\` has to exist in SteamPipe, Builds before a build can be sent to it. Only a person can make a build public, on the same page.`}
 
 ## Before the release
 - Content Survey: say what players see or hear that was made by AI
 - Try the installed game from Steam: that it starts, saves, and that Shift + Tab opens the overlay
 `;
-}
-
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const words = process.argv.slice(2), root = resolve(words.find(w => !w.startsWith('--')) ?? '.'), made = join(root, 'node_modules', '.desktop'), out = join(made, 'steam');
-  const game = settingsOf(root), ids = game.steam?.depots ?? {};
-  const all = Object.keys(SYSTEMS).filter(p => existsSync(join(made, p)));
-  for (const p of Object.keys(ids)) if (ids[p] && !all.includes(p)) throw new Error(`There is no app for ${p}, run build.mjs first`);
-  const { script, missing } = steam({
-    game, version: game.version, apps: Object.fromEntries(all.map(p => [p, join(made, p)])), out,
-    branch: words.find(w => w.startsWith('--branch='))?.slice(9), preview: words.includes('--preview'), note: process.env.GITHUB_SHA?.slice(0, 7)
-  });
-  console.log(out + (missing.length ? `\nMissing in export/export.json: ${missing.map(m => 'steam.' + m).join(', ')}` : ''));
-  if (process.env.STEAM_USER) {
-    if (!script) throw new Error('Without ids of Steam nothing can be uploaded');
-    execFileSync(process.env.STEAMCMD || 'steamcmd', ['+login', process.env.STEAM_USER, '+run_app_build', script, '+quit'], { stdio: 'inherit' });
-  }
 }

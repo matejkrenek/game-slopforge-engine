@@ -1,0 +1,60 @@
+# Exports a game and sends it to a branch of Steam. Games call it from their own workflow, see Steam in README.md
+# Needs ids in export/export.json and two secrets: STEAM_USER, the name of an account that may only upload builds, and STEAM_CONFIG, the file config/config.vdf of a steamcmd where that account has signed in, in base64
+name: Steam
+
+on:
+  workflow_call:
+    inputs:
+      branch:
+        description: Branch of Steam, such as beta. It has to exist already, and the public one can be set only by a person in Steamworks
+        type: string
+        required: true
+      preview:
+        description: Only try the upload out
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Look for the account
+        env:
+          STEAM_USER: ${{ secrets.STEAM_USER }}
+          STEAM_CONFIG: ${{ secrets.STEAM_CONFIG }}
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          test -n "$STEAM_USER" -a -n "$STEAM_CONFIG" || { echo '::error::The secrets STEAM_USER and STEAM_CONFIG are missing'; exit 1; }
+          test -n "$BRANCH" || { echo '::error::Say which branch of Steam'; exit 1; }
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+          token: ${{ secrets.ENGINE_TOKEN || github.token }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Export
+        env:
+          BRANCH: ${{ inputs.branch }}
+          PREVIEW: ${{ inputs.preview && '--preview' || '' }}
+        run: |
+          node engine/export/export.mjs . steam "--branch=$BRANCH" $PREVIEW
+          test -f dist/steam/upload.sh || { echo '::error::Ids of Steam are missing in export/export.json'; exit 1; }
+      - name: Try the app for Linux
+        run: |
+          program=$(node --input-type=module -e "import { settingsOf } from './engine/export/settings.mjs'; console.log(settingsOf('.').program)")
+          xvfb-run -a -s "-screen 0 1280x720x24" "dist/steam/content/linux/$program" --no-sandbox --smoke="$RUNNER_TEMP/linux.png"
+      - name: Send it to Steam
+        env:
+          STEAM_USER: ${{ secrets.STEAM_USER }}
+          STEAM_CONFIG: ${{ secrets.STEAM_CONFIG }}
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq lib32gcc-s1
+          mkdir -p "$RUNNER_TEMP/steamcmd" ~/Steam/config
+          curl -sSfL https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz | tar -xz -C "$RUNNER_TEMP/steamcmd"
+          printf %s "$STEAM_CONFIG" | base64 -d > ~/Steam/config/config.vdf
+          STEAMCMD="$RUNNER_TEMP/steamcmd/steamcmd.sh" sh dist/steam/upload.sh "$STEAM_USER"
