@@ -91,6 +91,8 @@ export function createMixer(get) {
     stopLoops() { for (const l of [...loops]) l.stop(); },
     volume(v) { volume = v; if (master) master.gain.setTargetAtTime(v, ctx.currentTime, 0.03); },
     prepare(ids) { for (const id of new Set(ids)) { const sound = id && get(id); if (sound) waveOf(sound); } },
+    // Before all that is only computed ahead. A promise, done when every one of them can be heard without a delay
+    ready: ids => Promise.all([...new Set(ids)].map(id => id && get(id)).filter(Boolean).map(sound => new Promise(done => waveOf(sound, { soon: true, done })))),
     play(id, o) {
       if (awake()) return begin(id, o);
       if (!soundAllowed()) return;
