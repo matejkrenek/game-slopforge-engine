@@ -97,13 +97,14 @@ export function createEyes(bones, person) {
         // Over the sights he looks with the right eye, the other one is nearly shut
         const narrow = mood * (one.side > 0 ? 0.2 : 0.82), own = (move?.shut ?? 0) * now;
         let shut = own < 0 ? narrow + own * calm : max(narrow, own);
-        shut = max(shut - after, hurt);
+        shut -= after;
+        if (hurt > 0) shut = max(shut, hurt);
         if (dead) shut = mix(one.shut, 0.62 + 0.1 * one.side, hold(3.5)); else shut = clamp(shut, -0.8, 1);
         one.shut = shut;
         set(one.eye, q.setFromAxisAngle(Y, one.yaw).multiply(p.setFromAxisAngle(X, one.pitch)));
         if (one.upper) set(one.upper, q.setFromAxisAngle(X, mix(one.pitch * 0.7, -LID, shut)));
         if (one.lower) set(one.lower, q.setFromAxisAngle(X, mix(one.pitch * 0.3, LID, shut)));
-        if (one.brow) one.brow.b.position.copy(v.set(one.side * min(0, frown) * 0.0025, frown > 0 ? frown * 0.0045 : frown * 0.004, 0).applyQuaternion(back)).add(one.brow.p);
+        if (one.brow) one.brow.b.position.copy(v.set(one.side * min(0, frown) * 0.0025, frown * 0.0075, 0).applyQuaternion(back)).add(one.brow.p);
       }
     }
   };
