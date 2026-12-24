@@ -164,16 +164,16 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
     stains,                                                          // blood on the clothes, see blood.js. null = nobody sees them
     onThud: null,                                                    // (part, speed, [x, y, z]) something of him hits the ground
     get limp() { return limp; },
-    // The colour of one mesh of the model, multiplied with its picture. A list of four colours = camouflage, for meshes that have their `spots`, see dye.js
-    paint(name, color) {
+    // The colour of one mesh of the model, multiplied with its picture. A list of four colours = camouflage, for meshes that have their `spots`, see dye.js. at = another picture of the spots, for a piece that was put on
+    paint(name, color, at = spots[name]) {
       const mat = painted.get(name);
       if (!mat) throw new Error(`The figure has no "${name}", it has: ${[...painted.keys()].join(', ')}`);
-      dye(mat, color, spots[name]);
+      dye(mat, color, at);
       if (lift[name]) mat.emissive.copy(mat.color);
     },
     // Another piece instead of one mesh of the model: a file with a skinned mesh of the same name whose bones are called as those of the body and stand in the same place, null = back to what the model has.
-    // `color` as in paint(), given once it is there. The old one is worn until then. false = meanwhile something else was asked for
-    async wear(name, url, color) {
+    // `color` and `at` as in paint(), given once it is there. The old one is worn until then. false = meanwhile something else was asked for
+    async wear(name, url, color, at) {
       const it = worn.get(name), turn = ++it.wanted;
       let { geometry, material } = it.first;
       if (url) {
@@ -186,7 +186,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
       for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'roughness', 'metalness', 'side']) mat[k] = material[k];
       if (mat.emissiveMap) mat.emissiveMap = material.map;
       mat.needsUpdate = true;
-      if (color !== undefined) figure.paint(name, color);
+      if (color !== undefined) figure.paint(name, color, at);
       return true;
     },
     // The body goes under the eyes of the person and the arms get their shoulders. After the person moved, before the weapon
