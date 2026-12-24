@@ -3,10 +3,18 @@
 // Everybody is connected to the host alone, so the host decides what is true. Used in demo/duel.js, described in README.md, Multiplayer
 import { createClock } from './clock.js';
 
-const SILENCE = 10, TRIES = 20;   // seconds without a word after which a player is gone, and that a connection may take to open
+const SILENCE = 15, TRIES = 20;   // seconds without a word after which a player is gone, and that a connection may take to open
 const LETTERS = 'abcdefghjkmnpqrstuvwxyz23456789';   // without those that look alike
 const now = () => performance.now() / 1000;
+// fn() after so many seconds in which the page could listen. While a game loads, its page may stand for many seconds and an answer that has come waits too. Returns what calls it off
+function patience(seconds, fn) {
+  let left = seconds * 4;
+  const id = setInterval(() => { if (--left <= 0) { clearInterval(id); fn(); } }, 250);
+  return () => clearInterval(id);
+}
 const word = (n = 10) => Array.from(crypto.getRandomValues(new Uint32Array(n)), v => LETTERS[v % LETTERS.length]).join('');
+// Servers that tell a browser its address in the internet. More of them, so that one may be out of order. The TURN servers of PeerJS, which used to pass data on, no longer exist
+const REACH = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }] };
 const EVENTS = new Set(['join', 'leave', 'close']);   // of the room itself, no message can pretend to be one
 const nameOf = v => typeof v === 'string' ? v.trim().slice(0, 24) : '';
 const idOf = (game, code) => `slop-${String(game).replace(/[^a-z0-9]+/gi, '')}-${code}`;
@@ -46,11 +54,11 @@ async function meet(id, server) {
   if (!globalThis.RTCPeerConnection) throw new RoomError('page');
   await import('./peerjs.js');
   return new Promise((done, fail) => {
-    const peer = new globalThis.peerjs.Peer(id, { debug: 0, ...server });
+    const peer = new globalThis.peerjs.Peer(id, { debug: 0, config: REACH, ...server });
     let refused = false;
     const see = e => { if (/^(connect-src|webrtc)/.test(e.effectiveDirective)) { refused = true; end('page'); } };
-    const timer = setTimeout(() => end('server'), TRIES * 1000);
-    const tidy = () => { clearTimeout(timer); document.removeEventListener('securitypolicyviolation', see); peer.off('error', bad); };
+    const calm = patience(TRIES, () => end('server'));
+    const tidy = () => { calm(); document.removeEventListener('securitypolicyviolation', see); peer.off('error', bad); };
     const end = (code, cause) => { tidy(); peer.on('error', () => {}); peer.destroy(); fail(new RoomError(code, cause)); };
     // The report that the page is not allowed to connect comes a moment after the error itself
     const bad = e => setTimeout(() => { if (!refused) end('server', e); }, 50);
@@ -65,7 +73,7 @@ function createWire(conn, hear, gone) {
   const newest = Object.create(null);
   let fast = null, count = 0, open = true;
   const wire = {
-    heard: now(),
+    silent: 0,   // s without a word, only those in which this page could listen
     send(type, data, quick) {
       if (!open) return;
       if (quick && fast?.readyState === 'open') { if (fast.bufferedAmount < 65536) fast.send(JSON.stringify([type, data, ++count])); }
@@ -74,7 +82,7 @@ function createWire(conn, hear, gone) {
     // Lets the last words leave first
     close(wait = 0) { if (!open) return; open = false; if (wait) setTimeout(() => conn.close(), wait); else conn.close(); }
   };
-  const take = (type, data) => { if (!open || typeof type !== 'string') return; wire.heard = now(); hear(type, data); };
+  const take = (type, data) => { if (!open || typeof type !== 'string') return; wire.silent = 0; hear(type, data); };
   const lose = () => { if (open) { open = false; conn.close(); gone(); } };
   // Both sides make the same channel, so nothing has to be agreed on
   fast = conn.peerConnection.createDataChannel('fast', { negotiated: true, id: 100, ordered: false, maxRetransmits: 0 });
@@ -112,7 +120,7 @@ export async function joinRoom(code, options) {
     try { key = sessionStorage.getItem(slot) ?? key; sessionStorage.setItem(slot, key); } catch {}
     return await new Promise((done, fail) => {
       const conn = peer.connect(idOf(options.game, wanted), { reliable: true, metadata: { version: String(options.version ?? ''), name: nameOf(options.name), key } });
-      const stop = (c, cause) => { clearTimeout(timer); fail(new RoomError(c, cause)); }, timer = setTimeout(() => stop('blocked'), TRIES * 1000);
+      const stop = (c, cause) => { calm(); fail(new RoomError(c, cause)); }, calm = patience(TRIES, () => stop('blocked'));
       peer.on('error', e => stop(e.type === 'peer-unavailable' ? 'missing' : e.type === 'webrtc' ? 'blocked' : 'server', e));
       conn.on('error', e => stop('blocked', e));
       conn.on('close', () => stop('blocked'));
@@ -121,7 +129,7 @@ export async function joinRoom(code, options) {
         const wire = createWire(conn, (type, data) => {
           if (session) return session.hear(type, data);
           if (type === '/no') { stop(ERRORS[data] ? data : 'closed'); wire.close(); }
-          if (type === '/welcome') { clearTimeout(timer); session = createSession(options, peer, wanted, { wire, ...data }); done(session.room); }
+          if (type === '/welcome') { calm(); session = createSession(options, peer, wanted, { wire, ...data }); done(session.room); }
         }, () => session ? session.end('lost') : stop('blocked'));
       });
     });
@@ -219,7 +227,7 @@ function createSession(options, peer, code, welcome) {
   function ask() { welcome.wire.send('/ping', [now(), clock.ping], true); }
   const beat = setInterval(() => {
     if (!hosting) ask();
-    for (const [id, w] of [...wires]) if (now() - w.heard > SILENCE) { if (hosting) drop(id); else end('lost'); }
+    for (const [id, w] of [...wires]) if (++w.silent > SILENCE) { if (hosting) drop(id); else end('lost'); }
   }, 1000);
 
   peer.removeAllListeners('error');
