@@ -4,7 +4,8 @@
 //   const gun = await createFirearm(actor, weapon);                                  the same data as for the player
 //   const figure = await createFigure(actor, { model, parts, tint: { shirt: '#222', trousers: ['#a98', '#564', '#432', '#111'] }, spots: { trousers: url } });
 //   every frame: actor.person.update(dt, move, aim, run); figure.pose(dt, gun.hands.arms); gun.update(dt); figure.draw();
-//   player.target(mesh, 'foam', { marks: 0, onHit }) for figure.targets;  figure.fall({ part, way, power }); figure.rise();
+//   player.target(mesh, 'foam', { marks: 0, onHit }) for figure.targets;  figure.hit(part, way, power, { at, normal }); figure.fall({ part, way, power, at, normal }); figure.rise();
+//   figure.onHit = ({ part, at, normal, way, power, deadly, limp }) => ... after every blow, also into one who lies there (limp). at, normal = Vector3 in the world on the parts that bullets hit, null = nobody knows; deadly = he falls because of it
 // The player can have the same body: createFigure(stage, { own: true, ... }). Nobody sees it from the inside, but its shadow falls into the world with those of the real arms and the weapon,
 //   and figure.targets are where bullets of others hit the player. It never moves the arms of first person: figure.pose(dt, gun.hands.arms); gun.update(dt); figure.draw(dt); show(false) hides the shadow
 // model = a skinned body without hands on a skeleton with the usual names of HumanIK and Mixamo: Hips > Spine > Spine1 > Spine2 > Neck > Head, Spine2 > RightShoulder > RightArm > RightForeArm > RightForeArmRoll > RightHand,
@@ -126,7 +127,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
   const { scene, person } = actor, [body, inside] = await Promise.all([loadModel(model), loadModel(parts)]), puppets = createPuppets(scene, inside, { most: 1, solids: person.walls, onThud: (one, part, speed, at) => figure.onThud?.(part, speed, at) });
   for (const o of puppets.sheets) o.visible = false;
   const one = puppets.add({}), rig = createRig(body.root, inside), painted = new Map(), m = new THREE.Matrix4(), v = new THREE.Vector3(), w = new THREE.Vector3(), q = new THREE.Quaternion(), X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3(), flat = new THREE.Quaternion();
-  one.scale = scale;
+  one.scale = scale; one.steady = own;   // the eyes of the player do not go with the body
   body.root.traverse(o => {
     if (!o.isSkinnedMesh) return;
     o.frustumCulled = false; o.material = o.material.clone();
@@ -142,6 +143,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
 
   const figure = {
     one, body, targets: one.targets, own,
+    onHit: null,                                                     // see at the top
     eyes,                                                            // see eyes.js, null when the model has none or nobody sees them
     stains,                                                          // blood on the clothes, see blood.js. null = nobody sees them
     onThud: null,                                                    // (part, speed, [x, y, z]) something of him hits the ground
@@ -165,7 +167,9 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
       puppets.update(dt);
       if (!arms || limp || own) return;
       arms.root.updateWorldMatrix(true, false);
-      m.copy(arms.root.matrixWorld).invert();
+      m.copy(arms.root.matrixWorld);
+      if (one.given) m.premultiply(jolt());
+      m.invert();
       for (const [s, side] of SIDES) {
         const shoulder = arms[side].shoulder.copy(one.parts['arm_' + s]);
         if (posture.arms) { v.subVectors(reach[s].wrist, shoulder); const far = v.length(); shoulder.addScaledVector(v, REACH * max(0, min(1, (far - 0.25) / 0.25)) / far); }   // the shoulder goes a little after the hand
@@ -184,13 +188,24 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
           r.palm.set(0, 0, -0.1).applyQuaternion(arm.turn).add(arm.joints.wrist).applyMatrix4(to);
         }
         if (!limp) posture.arms = reach;
+        // Blows move the weapon with the hands. The animation above does not know about it, otherwise it would go on and on
+        if (!limp && !own && one.given) {
+          const { hand } = person;
+          hand.updateMatrix(); hand.matrix.premultiply(jolt()).decompose(hand.position, hand.quaternion, hand.scale);
+          hand.updateMatrixWorld(true);
+        }
       }
       arms?.root.updateMatrixWorld(true);
       eyes?.update(dt, limp || !posture.arms ? null : seen());
       rig.set(one, arms, limp, own);
     },
-    hit(part, way, power) { one.hit(part, way, power); eyes?.flinch(1); },
-    fall(how) { if (limp) return; limp = true; one.fall(how); eyes?.close(); },
+    hit(part, way, power = 1, { at = null, normal = null } = {}) { one.hit(part, way, power, at); if (!limp) eyes?.flinch(1); figure.onHit?.({ part, at, normal, way, power, deadly: false, limp }); },
+    fall(how = {}) {
+      if (limp) return;
+      limp = true; one.fall(how); eyes?.close();
+      const { part = 'chest', way = null, power = 1, at = null, normal = null } = how;
+      if (way) figure.onHit?.({ part, at, normal, way, power, deadly: true, limp: false });
+    },
     // On his feet again, where the person is now
     rise() {
       limp = false; stains?.clear();
@@ -201,6 +216,9 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
     },
     show(on) { body.root.visible = on; if (own) actor.picture.shade = on; else person.hand.visible = on; }
   };
+  const jolted = new THREE.Matrix4(), back = new THREE.Matrix4();
+  // What the last blows do to the weapon and both hands, in the world
+  function jolt() { const { from, to, turn } = one.given; return jolted.makeRotationFromQuaternion(turn).setPosition(to).multiply(back.makeTranslation(-from.x, -from.y, -from.z)); }
   // What the eyes know about the hands: where they are and how much the weapon is turned from where he looks
   const hands = { R: reach.R, L: reach.L, turned: 0 };
   function seen() {

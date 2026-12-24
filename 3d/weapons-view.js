@@ -51,8 +51,8 @@ function studio() {
 
 export function createWeaponsView(root, setSub) {
   const list = el('div', { className: 'lib' }), stage = el('div', { className: 'w-stage' }), side = el('div', { className: 'w-side' }), foot = el('div', { className: 'w-foot' });
-  const canvas = el('canvas'), marks = el('div', { className: 'w-marks' }), tools = el('div', { className: 'w-tools' }), message = el('p', { className: 'w-message', textContent: 'Loading…' });
-  stage.append(canvas, marks, tools, message);
+  const canvas = el('canvas'), marks = el('div', { className: 'w-marks' }), tools = el('div', { className: 'w-tools' }), message = el('p', { className: 'w-message', textContent: 'Loading…' }), note = el('p', { className: 'w-note', hidden: true });
+  stage.append(canvas, marks, tools, message, note);
   root.append(list, stage, side, foot);
 
   const picture = createPicture(canvas, { exposure: 1, bloom: 0.03, aoReach: [0.012, 0.012], vignette: 0.12, grain: 0.01 });
@@ -143,13 +143,14 @@ export function createWeaponsView(root, setSub) {
     went = 0; stay.copy(live.at);
     fit();
     look(weapon.side ?? 'Front', true);
-    drawList(); drawSide(); setSub(weapon.id);
+    drawList(); drawSide(); say(); setSub(weapon.id);
   }
   const stay = new THREE.Vector3();   // where it was in the last picture
   function goOn(now) {
     const dt = went ? Math.min(0.05, (now - went) / 1000) * speed : 0;
     went = now;
     live.update(dt, camera);
+    say();
     // A jump back to the start takes the camera along too
     step.subVectors(live.at, stay).setY(0);
     for (const v of [camera.position, controls.target, ...fly ? [fly.position, fly.target] : []]) v.add(step);
@@ -157,6 +158,8 @@ export function createWeaponsView(root, setSub) {
     follow();
     dirty = true;
   }
+  // What the object itself says about what happens to it
+  function say() { const text = live?.note ?? ''; if (note.textContent !== text) note.textContent = text; note.hidden = !text; canvas.classList.toggle('shoots', !!live?.shoot); }
   function follow() {
     const { x, z } = live.at, l = Math.hypot(...live.size);
     ground.under(x, z);
@@ -248,7 +251,7 @@ export function createWeaponsView(root, setSub) {
   function clear() {
     panel?.dispose(); hands?.dispose(); shots?.dispose(); panel = null; pose = null; hands = null; shots = null; moment = null; laid = 0; picked = null; alone = false; move = null; fallen = []; eyes.hidden = true;
     ground?.dispose(); live = ground = null; sun.target.position.set(0, 0, 0);
-    foot.replaceChildren();
+    foot.replaceChildren(); say();
     for (const o of skins) o.material.dispose();
     if (weapon) scene.children.filter(o => o !== sun && o !== sun.target).forEach(o => scene.remove(o));
     nodes = {}; fitted = {}; muffled = null; hidden = []; rests = new Map(); away = new Map(); skins = []; rounds = [];
@@ -344,9 +347,10 @@ export function createWeaponsView(root, setSub) {
   let down = null;
   canvas.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
   canvas.addEventListener('pointerup', e => {
-    if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
+    if (e.button || !down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
     const r = canvas.getBoundingClientRect();
     ray.setFromCamera(spot.set((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2), camera);
+    if (live) { live.shoot?.(ray.ray.origin.clone(), ray.ray.direction.clone()); return; }
     const hit = ray.intersectObjects(skins.filter(o => o.layers.mask && !o.name.startsWith('markings')), false).find(h => {
       for (let p = h.object; p; p = p.parent) if (!p.visible) return false;
       return !h.object.material.clippingPlanes || plane.distanceToPoint(h.point) > 0;
@@ -401,11 +405,13 @@ export function createWeaponsView(root, setSub) {
     const cutRange = range('Place of the cut', -wide, wide, 0.0002, cut ?? 0, v => { cut = v; place(); });
     cutRange.hidden = cut === null;
     const list = live ? live.moves.length > 1 ? live.moves : [] : panel && hands && weapon.moves?.list || [], play = id => { if (!live) return panel.perform(id); live.play(move = id); drawSide(); };
+    const choices = first => (live?.choices ?? []).filter(c => !!c.first === first).flatMap(({ name, options, get, pick }) => [el('h2', { textContent: name }), el('div', { className: 'w-buttons' }, ...options.map(o => button(o.name, get() === o.id, () => { pick(o.id); drawSide(); })))]);
     side.replaceChildren(
+      ...choices(true),
       ...list.length ? [el('h2', { textContent: 'Animations' })] : [],
       ...[...new Set(list.map(m => m.group))].flatMap(g => [el('h3', { textContent: g }), el('div', { className: 'w-buttons' }, ...list.filter(m => m.group === g).map(m => button(m.name, m.id === move, () => play(m.id))))]),
       ...live && list.length ? [range('Speed', 0, 1, 0.05, speed, v => { speed = v; })] : [],
-      ...(live?.choices ?? []).flatMap(({ name, options, get, pick }) => [el('h2', { textContent: name }), el('div', { className: 'w-buttons' }, ...options.map(o => button(o.name, get() === o.id, () => { pick(o.id); drawSide(); })))]),
+      ...choices(false),
       ...weapon.fill && !panel ? [range(weapon.fill.name, 0, weapon.fill.max, 1, filled, v => { filled = v; pose = weapon.fill.pose(v); place(); })] : [],
       ...(weapon.attachments ?? []).flatMap(({ id, name, options }) => [el('h2', { textContent: name }), el('div', { className: 'w-buttons' },
         ...[{ name: 'Own' }, ...options].map(o => button(o.name, (fitted[id]?.option.id ?? undefined) === o.id, () => attach(id, o.id ? o : null).catch(console.error))))]),
