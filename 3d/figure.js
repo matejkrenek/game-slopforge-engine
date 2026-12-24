@@ -17,7 +17,7 @@
 import * as THREE from 'three';
 import { dye } from './dye.js';
 import { createEyes } from './eyes.js';
-import { loadModel } from './models.js';
+import { loadModel, loadPicture, pieceOf } from './models.js';
 import { createPerson } from './person.js';
 import { SHADE } from './picture.js';
 import { createPuppets } from './puppet.js';
@@ -177,9 +177,9 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
       const it = worn.get(name), turn = ++it.wanted;
       let { geometry, material } = it.first;
       if (url) {
-        const piece = (await loadModel(url)).part(name);
+        const { model, map } = pieceOf(url), [file, picture] = await Promise.all([loadModel(model), map && loadPicture(map)]), piece = file.part(name);
         if (turn !== it.wanted) return false;
-        geometry = fit(piece.geometry, piece.skeleton, it.mesh.skeleton); ({ material } = piece);
+        geometry = fit(piece.geometry, piece.skeleton, it.mesh.skeleton); material = picture ? { ...piece.material, map: picture } : piece.material;
       }
       it.mesh.geometry = geometry;
       const { material: mat } = it.mesh;   // it stays, blood and colours are drawn in it
