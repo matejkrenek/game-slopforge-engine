@@ -3,12 +3,51 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdir
 import { tmpdir } from 'node:os';
 import { dirname, join, posix } from 'node:path';
 
-// The page takes libraries from a CDN and fonts of the editors from Google. A game that runs without the internet (an app, desktop/build.mjs) or on somebody else's page (tools/itch.mjs) has libraries laid next to it, without those fonts and with the developer mode off for good
+// The page takes libraries from a CDN and fonts from Google. A game that runs without the internet (an app, desktop/build.mjs) or on somebody else's page (tools/itch.mjs) has both laid next to it and the developer mode off for good
 export function offline(site) {
   libraries(site);
-  const path = join(site, 'index.html'), page = readFileSync(path, 'utf8').replace(/<link[^>]*href="https:\/\/fonts\.googleapis\.com[^>]*>\n?/g, '').replace('data-dev="off"', 'data-dev="locked"');
+  fonts(site);
+  const path = join(site, 'index.html'), page = readFileSync(path, 'utf8').replace('data-dev="off"', 'data-dev="locked"');
   if (/(?:src|href)="https?:/.test(page)) throw new Error('index.html still loads something from the internet');
   writeFileSync(path, page);
+}
+
+// Lays the fonts that the page takes from Google next to it, from the same fonts in npm (Fontsource) with their licenses. The page knows only upright fonts by weight: family=Barlow+Condensed:wght@500;600
+export function fonts(site) {
+  const path = join(site, 'index.html'), page = readFileSync(path, 'utf8'), LINK = /<link[^>]*href="(https:\/\/fonts\.googleapis\.com[^"]*)"[^>]*>\n?/g, wanted = new Map();
+  for (const [, url] of page.matchAll(LINK)) for (const family of new URL(url.replaceAll('&amp;', '&')).searchParams.getAll('family')) {
+    const [, name, weights = '400'] = family.match(/^([\w ]+)(?::wght@([\d;]+))?$/) ?? [];
+    if (!name) throw new Error(`The font ${family} cannot be laid next to the page, only name:wght@400;700 can`);
+    const id = name.toLowerCase().replaceAll(' ', '-');
+    wanted.set(id, new Set([...wanted.get(id) ?? [], ...weights.split(';')]));
+  }
+  let css = '';
+  if (wanted.size) unpacked([...wanted.keys()].map(id => `@fontsource/${id}@5`), folders => [...wanted].forEach(([id, weights], i) => {
+    const to = join(site, 'vendor', 'fonts', id);
+    mkdirSync(to, { recursive: true });
+    copyFileSync(join(folders[i], 'LICENSE'), join(to, 'LICENSE'));
+    for (const weight of weights) css += readFileSync(join(folders[i], weight + '.css'), 'utf8').replace(/url\(\.\/files\/([\w.-]+\.woff2)\) format\('woff2'\)[^;]*/g, (all, file) => {
+      copyFileSync(join(folders[i], 'files', file), join(to, file));
+      return `url(./${id}/${file}) format('woff2')`;
+    }) + '\n';
+  }));
+  if (css) writeFileSync(join(site, 'vendor', 'fonts', 'fonts.css'), css);
+  let first = true;
+  writeFileSync(path, page.replace(LINK, () => { const link = first && css ? '<link rel="stylesheet" href="./vendor/fonts/fonts.css">\n' : ''; first = false; return link; }).replace(/<link[^>]*href="https:\/\/fonts\.gstatic\.com[^>]*>\n?/g, ''));
+}
+
+// Downloads packages from npm into a folder for the time of use(folders)
+function unpacked(names, use) {
+  const temp = mkdtempSync(join(tmpdir(), 'vendor-'));
+  try {
+    use(names.map((name, i) => {
+      const to = join(temp, String(i));
+      mkdirSync(to);
+      const [{ filename }] = JSON.parse(execFileSync('npm', ['pack', name, '--json', '--silent', '--pack-destination', to], { encoding: 'utf8', shell: process.platform === 'win32' }));
+      execFileSync('tar', ['-xzf', filename], { cwd: to });
+      return join(to, 'package');
+    }));
+  } finally { rmSync(temp, { recursive: true, force: true }); }
 }
 
 // Lays the libraries of the page next to it, in the version the page asks for. One module that a CDN does not give is enough for the whole game not to start
@@ -32,22 +71,17 @@ export function libraries(site) {
   page = page.replace(CDN, local);
   writeFileSync(path, page);
   if (!packages.size) return;
-  const temp = mkdtempSync(join(tmpdir(), 'vendor-'));
-  for (const [name, version] of packages) {
-    const to = join(temp, name);
-    mkdirSync(to, { recursive: true });
-    const [{ filename }] = JSON.parse(execFileSync('npm', ['pack', `${name}@${version}`, '--json', '--silent', '--pack-destination', to], { encoding: 'utf8', shell: process.platform === 'win32' }));
-    execFileSync('tar', ['-xzf', filename], { cwd: to });
-  }
-  // A Set also goes through what is added on the way
-  for (const as of wanted) {
-    const name = [...packages.keys()].find(n => as.startsWith(`vendor/${n}/`)), inside = as.slice(`vendor/${name}/`.length), from = join(temp, name, 'package', inside), to = join(site, as);
-    mkdirSync(dirname(to), { recursive: true });
-    copyFileSync(from, to);
-    for (const [, next] of readFileSync(from, 'utf8').matchAll(/\bfrom\s*['"](\.[^'"]+)['"]/g)) wanted.add(posix.join(posix.dirname(as), next));
-    const license = join(temp, name, 'package', 'LICENSE');
-    if (existsSync(license)) copyFileSync(license, join(site, 'vendor', name, 'LICENSE'));
-  }
-  rmSync(temp, { recursive: true });
+  unpacked([...packages].map(([name, version]) => `${name}@${version}`), folders => {
+    const names = [...packages.keys()];
+    // A Set also goes through what is added on the way
+    for (const as of wanted) {
+      const name = names.find(n => as.startsWith(`vendor/${n}/`)), folder = folders[names.indexOf(name)], from = join(folder, as.slice(`vendor/${name}/`.length)), to = join(site, as);
+      mkdirSync(dirname(to), { recursive: true });
+      copyFileSync(from, to);
+      for (const [, next] of readFileSync(from, 'utf8').matchAll(/\bfrom\s*['"](\.[^'"]+)['"]/g)) wanted.add(posix.join(posix.dirname(as), next));
+      const license = join(folder, 'LICENSE');
+      if (existsSync(license)) copyFileSync(license, join(site, 'vendor', name, 'LICENSE'));
+    }
+  });
   console.log(`${wanted.size} files of libraries inside`);
 }

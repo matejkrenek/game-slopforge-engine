@@ -11,6 +11,9 @@ const MB = 2 ** 20, MOST = { files: 1000, path: 240, file: 200 * MB, all: 500 * 
 const [from, to] = process.argv.slice(2).map(p => resolve(p));
 if (!from || !to?.endsWith('.zip')) throw new Error('Usage: node tools/itch.mjs <folder of the project> <new file.zip>');
 if (existsSync(to)) throw new Error(to + ' already exists');
+// Without it (or with an engine that does not know it) players would get the editors
+const project = join(from, 'project.js');
+if (!existsSync(project) || !/\bstart\(\{[^}]*\bplay:/.test(readFileSync(project, 'utf8'))) throw new Error("The project does not say which view is the game: start({ play: 'game' }) in project.js");
 const temp = mkdtempSync(join(tmpdir(), 'itch-')), site = join(temp, 'site'), page = join(site, 'index.html');
 try {
   execFileSync(process.execPath, [fileURLToPath(new URL('site.mjs', import.meta.url)), from, site], { stdio: 'inherit' });
