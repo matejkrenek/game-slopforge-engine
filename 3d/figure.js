@@ -154,7 +154,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
   scene.add(body.root);
   const stains = own ? null : createStains(body.root);
   const reach = { R: { elbow: new THREE.Vector3(), wrist: new THREE.Vector3(), palm: new THREE.Vector3() }, L: { elbow: new THREE.Vector3(), wrist: new THREE.Vector3(), palm: new THREE.Vector3() } };
-  const posture = { eyes: new THREE.Vector3(), pitch: 0, lean: 0, crouch: 0, slide: 0, air: false, gait: person.gait, arms: null };
+  const posture = { eyes: new THREE.Vector3(), pitch: 0, lean: 0, crouch: 0, slide: 0, aim: 0, carry: 0, air: false, gait: person.gait, arms: null };
   let limp = false, arms = null;
 
   const figure = {
@@ -195,7 +195,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
       if (!limp) {
         const { position, yaw, camera } = person, { vx, vz } = person.gait;
         one.position.copy(position); one.yaw = yaw; one.vx = vx; one.vz = vz;
-        Object.assign(posture, { pitch: person.pitch, lean: person.lean, crouch: person.crouch, slide: person.slide ?? 0, air: person.airborne, gait: person.gait });
+        Object.assign(posture, { pitch: person.pitch, lean: person.lean, crouch: person.crouch, slide: person.slide ?? 0, aim: person.aim, carry: person.carry, air: person.airborne, onward: person.onward, gait: person.gait });
         posture.eyes.copy(camera.position);
         one.posture = posture;
       }
@@ -203,7 +203,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
       if (!arms || limp || own) return;
       arms.root.updateWorldMatrix(true, false);
       m.copy(arms.root.matrixWorld);
-      if (one.given) m.premultiply(jolt());
+      m.premultiply(carried());
       m.invert();
       for (const [s, side] of SIDES) {
         const shoulder = arms[side].shoulder.copy(one.parts['arm_' + s]);
@@ -223,10 +223,10 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
           r.palm.set(0, 0, -0.1).applyQuaternion(arm.turn).add(arm.joints.wrist).applyMatrix4(to);
         }
         if (!limp) posture.arms = reach;
-        // Blows move the weapon with the hands. The animation above does not know about it, otherwise it would go on and on
-        if (!limp && !own && one.given) {
+        // The body (one.shift) and blows move the weapon with the hands. The animation above does not know about it, otherwise it would go on and on
+        if (!limp && !own) {
           const { hand } = person;
-          hand.updateMatrix(); hand.matrix.premultiply(jolt()).decompose(hand.position, hand.quaternion, hand.scale);
+          hand.updateMatrix(); hand.matrix.premultiply(carried()).decompose(hand.position, hand.quaternion, hand.scale);
           hand.updateMatrixWorld(true);
         }
       }
@@ -252,8 +252,12 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
     show(on) { body.root.visible = on; if (own) actor.picture.shade = on; else person.hand.visible = on; }
   };
   const jolted = new THREE.Matrix4(), back = new THREE.Matrix4();
-  // What the last blows do to the weapon and both hands, in the world
-  function jolt() { const { from, to, turn } = one.given; return jolted.makeRotationFromQuaternion(turn).setPosition(to).multiply(back.makeTranslation(-from.x, -from.y, -from.z)); }
+  // What the moves of the body and the last blows do to the weapon and both hands, in the world
+  function carried() {
+    if (!one.given) return one.shift;
+    const { from, to, turn } = one.given;
+    return jolted.makeRotationFromQuaternion(turn).setPosition(to).multiply(back.makeTranslation(-from.x, -from.y, -from.z)).multiply(one.shift);
+  }
   // What the eyes know about the hands: where they are and how much the weapon is turned from where he looks
   const hands = { R: reach.R, L: reach.L, turned: 0 };
   function seen() {

@@ -1,0 +1,10 @@
+// All moves of a person on their feet, from the lowest layer up: each one changes what those before it made, see body.js. A new move = a file and a line here
+import { stand } from './stand.js';
+import { walk } from './walk.js';
+import { run } from './run.js';
+import { crouch } from './crouch.js';
+import { lean } from './lean.js';
+import { jump } from './jump.js';
+import { slide } from './slide.js';
+
+export const MOVES = [stand, walk, run, crouch, lean, jump, slide];
