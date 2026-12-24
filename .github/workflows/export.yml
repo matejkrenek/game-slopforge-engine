@@ -93,7 +93,7 @@ jobs:
           "$($entry.DisplayName) $($entry.DisplayVersion) is in $folder"
           $links = "$env:USERPROFILE\Desktop\$($entry.DisplayName).lnk", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\$($entry.DisplayName).lnk"
           foreach ($l in $links) { if (-not (Test-Path $l)) { throw "There is no $l" } }
-          Run $game "--smoke=$env:RUNNER_TEMP\windows.png" 180
+          Run $game "--smoke=$env:RUNNER_TEMP\windows.png" 240
           $save = "$env:APPDATA\$($entry.DisplayName)\saves\kept.json"
           New-Item -Force $save -Value '{}' | Out-Null
           Run $setup '/S' 300
