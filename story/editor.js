@@ -2,11 +2,15 @@
 import { showMenu } from '../lib/library.js';
 import { ACTIONS, blank, createConversation, defaultOf, dialogueStatus, onDialogues, openDialogues, roots, walk } from './dialogues.js';
 import { button, createFoot, el, iconButton } from './parts.js';
+import { speakerOf, voiceOf } from '../speech/characters.js';
+import { rowsOf } from '../lib/tables.js';
+import { createSayer, giveVoice } from './voices.js';
 
 const SHUT = 'dialogues-shut', FOUND = 80;   // FOUND: how many search results are shown
 const GROWS = CSS.supports('field-sizing', 'content');
 
-export function createDialogueEditor(root, tabs, onHash) {
+// go(half, id) = open another half of the view
+export function createDialogueEditor(root, tabs, onHash, go) {
   let forest = [], cur = null, active = false, timer = 0, saving = false, dragged = null, talk = null, log = [];
   const dirty = new Set();   // ids of roots to save
   let shut;
@@ -15,7 +19,9 @@ export function createDialogueEditor(root, tabs, onHash) {
   const page = el('main'), trial = el('aside');
   search.setAttribute('aria-label', 'Search dialogues');
   nav.append(search, rows, foot.box);
-  const store = openDialogues();
+  const store = openDialogues(), sayer = createSayer(), voiced = sayer.able && rowsOf('characters').length > 0;
+  // Said by the voice of whoever is meant. Words that the game fills in are left out
+  const say = text => { const top = line(cur.id)[0]; sayer.say(text.replace(/\{\w+\}/g, ''), voiceOf(speakerOf(cur.id)?.id ?? '', top.name)); };
 
   // Places in the tree
   const at = id => { let found = null; walk(forest, (node, parent, key) => { if (node.id === id) found = { node, parent, key, list: parent ? parent[key] : forest }; }); return found; };
@@ -151,7 +157,7 @@ export function createDialogueEditor(root, tabs, onHash) {
         put(i, 1, ...rows);
         redraw(i + rows.length - 1);
       });
-      return el('div', { className: 'phrase' }, t, iconButton('trash', 'Delete', () => { put(i, 1); redraw(); }));
+      return el('div', { className: 'phrase' }, t, ...(voiced ? [iconButton('play', 'Say it', () => say(t.value))] : []), iconButton('trash', 'Delete', () => { put(i, 1); redraw(); }));
     }), button(hint, () => { put(n.lines.length, 0, ''); redraw(n.lines.length - 1); }, 'plus', { className: 'add' }));
     return box;
   }
@@ -184,7 +190,8 @@ export function createDialogueEditor(root, tabs, onHash) {
     name.setAttribute('aria-label', 'Name');
     const note = input(cur, 'note', { placeholder: 'Note: when it is said', className: 'note' });
     note.setAttribute('aria-label', 'Note');
-    page.replaceChildren(el('div', { className: 'path' }, ...up.flatMap(n => [button(n.name, () => open(n.id)), '/'])), name, note,
+    const who = voiced && speakerOf(cur.id), voice = !voiced ? [] : [el('div', { className: 'voice' }, who ? button('Voice: ' + who.name, () => go('voices', who.id)) : button('Give it a voice', () => go('voices', giveVoice(cur)), 'plus'), sayer.state)];
+    page.replaceChildren(el('div', { className: 'path' }, ...up.flatMap(n => [button(n.name, () => open(n.id)), '/'])), name, note, ...voice,
       el('h2', { textContent: 'Says one of these' }), lines(cur, 'Line'), el('h2', { textContent: 'The player can ask' }), ...questions(cur, 'Question'));
     if (!GROWS) page.querySelectorAll('textarea').forEach(grow);
     page.scrollTop = top;
@@ -192,13 +199,13 @@ export function createDialogueEditor(root, tabs, onHash) {
 
   // --- right: a talk
   function tryOut() {
-    const start = () => { flush(); talk = createConversation(cur.id); log = [['', talk.text]]; tryOut(); };
+    const start = () => { flush(); talk = createConversation(cur.id); log = [['', talk.text]]; if (voiced) say(talk.text); tryOut(); };
     const head = el('div', { className: 'head' }, el('h2', { textContent: 'Try it' }));
     if (!cur || !cur.lines.length && !cur.asks.length) { talk = null; return trial.replaceChildren(head, el('p', { textContent: 'Nothing is said here yet.' })); }
     if (!talk) return trial.replaceChildren(head, button('Start', start, 'play', { className: 'main' }));
     head.append(button('Again', start));
     const said = el('div', { className: 'said' }, ...log.map(([who, text]) => el('p', { className: who, textContent: text || '(no line)' })));
-    const choices = talk.choices.map(c => button(c.text, () => { flush(); const act = talk.choose(c.id); log.push(['me', c.text], ['', talk.text]); if (act) log.push(['act', ACTIONS[act] ?? act]); tryOut(); }, '', { className: c.asked ? 'asked' : '' }));
+    const choices = talk.choices.map(c => button(c.text, () => { flush(); const act = talk.choose(c.id); log.push(['me', c.text], ['', talk.text]); if (act) log.push(['act', ACTIONS[act] ?? act]); if (voiced) say(talk.text); tryOut(); }, '', { className: c.asked ? 'asked' : '' }));
     if (talk.deep) choices.push(button('Back to other questions', () => { talk.back(); tryOut(); }));
     trial.replaceChildren(head, said, el('div', { className: 'choices' }, ...choices));
     said.scrollTop = said.scrollHeight;
@@ -208,6 +215,6 @@ export function createDialogueEditor(root, tabs, onHash) {
   addEventListener('pagehide', flush);
   return {
     show(sub) { active = true; nav.prepend(tabs); root.className = 'view story talks'; root.replaceChildren(nav, page, trial); if (!timer) load(); open(sub ?? cur?.id); },
-    hide() { flush(); active = false; }
+    hide() { flush(); sayer.stop(); active = false; }
   };
 }

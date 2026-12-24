@@ -45,6 +45,7 @@ The game has `desktop/desktop.json`: `name` (also the folder of saved games, nev
 - `2d/`: everything for 2D games, see below
 - `weapon/`: weapons as machines, see below
 - `3d/`: realistic 3D in first person, see below
+- `speech/`: voices that say any text, see Story: `speech` playing and the download, `voice-model` the model in a worker, `voices` what a voice is, `words` numbers and sentences, `characters` who has which
 - `net/`: multiplayer straight between browsers, see below: `room` the connection, `clock` the shared time, `trail` smooth movement of the others
 - `demo/`: demo content of the standalone engine, `bugs.js` is a small 2D game, `room.js` a small first person scene, `duel.js` a game for two over the internet
 
@@ -244,10 +245,18 @@ score.muffle(true); score.volume(0.5); score.prepare('street');
 It waits for the first click by itself, is silent in a hidden tab, and mixes changed in the Sounds view apply. `mixAt(song, level)` is the mix alone.
 
 ## Story
-The Story view has two halves. **Script** is writing for the author, such as the background of the world and of characters: files in folders, in Markdown that looks formatted while writing (`story/writer.js`). A game does not read it. **Dialogues** is a tree of what characters say: characters, situations under them as deep as needed, lines, and questions the player can ask with answers and further questions. The panel Try it plays the talk.
+The Story view has two halves, and a third one in projects with voices. **Script** is writing for the author, such as the background of the world and of characters: files in folders, in Markdown that looks formatted while writing (`story/writer.js`). A game does not read it. **Dialogues** is a tree of what characters say: characters, situations under them as deep as needed, lines, and questions the player can ask with answers and further questions. The panel Try it plays the talk.
 - `extend({ dialogues: [{ id, name, kids: [...] }], talkActions: { shop: 'Open the shop' } })`, the format is in `story/dialogues.js`. Ids are unique in the whole tree and must not change
 - In a game: `openDialogues()` once loads the edits, `lineOf(id, words)` says a line (all are heard before any is repeated), `linesOf(id)` are all of them, and `const c = createConversation(id, words)` is a talk: `c.text`, `c.choices`, `c.choose(id)` returns the action to do or `''`. `words` fill `{names}` in lines. A node may be deleted or have no lines, then `lineOf` returns `''`: say nothing
 - An edit saves only the fields that differ from the code, so later changes and additions in the code still arrive
+
+### Voices
+Any text can be said aloud by a synthetic voice computed in the browser (`speech/`), also one that was put together while the game runs. The model is Supertonic 3, it speaks 31 languages, Czech among them, and needs no server.
+- `python3 tools/speech-pack.py <game>/sound/voice/speech` makes the pack with the model once, about 120 MB in parts. Its licence allows games and asks to keep the use restrictions and to say that the voices are synthetic (`LICENSE.txt` in the pack, name it in the credits)
+- `extend({ characters: [...], speech: { pack: './sound/voice/speech', made: './sound/voice/spoken.js', lang: 'cs', volume: () => 1 } })`. A character is a row: man or woman, one of endless voices (mixed from ten in the model), pitch, speed, effect, and which dialogues are theirs, see `speech/characters.js`. They are edited in the half **Voices** of the Story view, and each line in Dialogues has a button to hear it. Edits are in the collection `tables`. A name without a row, or in a group, has a voice made up from the name, always the same
+- In a game: `const speech = openSpeech()`, `speech.load()` begins the download (the browser keeps it), `const talk = speech.say(text, voiceOf(id, name), { fit, wait })`, then `talk.shown` (0 to 1) types the text as fast as it is heard and `talk.state` is `'waiting'`, `'on'`, `'over'` or `'late'`. `'late'` = there is no voice this time, show the text without it. `fit` = seconds the line has in a film
+- Computing takes about as long as the speech itself on a slow computer, so give lines that are coming to `speech.prepare()` with the same text, voice and `fit`
+- Lines that cannot wait are made ahead: `node tools/speak.mjs <game>` reads `sound/voice/lines.mjs`. They are used only while text and voice stay the same
 
 ## Worlds
 Rules + seed = world, the same seed always gives the same world. `rules.js` biomes, layers with their sliders and defaults, `things.js` trees, rocks and buildings, `generator.js` the computation (pure data, also runs in Node), `builder.js` 3D, `image.js` pixel image with outlines, `helpers.js` the random salts.
