@@ -3,7 +3,7 @@
 // Everybody is connected to the host alone, so the host decides what is true. Used in demo/duel.js, described in README.md, Multiplayer
 import { createClock } from './clock.js';
 
-const SILENCE = 10, TRIES = 20;   // seconds without a word after which a player is gone, and that a connection may take to open
+const SILENCE = 15, TRIES = 20;   // seconds without a word after which a player is gone, and that a connection may take to open
 const LETTERS = 'abcdefghjkmnpqrstuvwxyz23456789';   // without those that look alike
 const now = () => performance.now() / 1000;
 // fn() after so many seconds in which the page could listen. While a game loads, its page may stand for many seconds and an answer that has come waits too. Returns what calls it off
@@ -73,7 +73,7 @@ function createWire(conn, hear, gone) {
   const newest = Object.create(null);
   let fast = null, count = 0, open = true;
   const wire = {
-    heard: now(),
+    silent: 0,   // s without a word, only those in which this page could listen
     send(type, data, quick) {
       if (!open) return;
       if (quick && fast?.readyState === 'open') { if (fast.bufferedAmount < 65536) fast.send(JSON.stringify([type, data, ++count])); }
@@ -82,7 +82,7 @@ function createWire(conn, hear, gone) {
     // Lets the last words leave first
     close(wait = 0) { if (!open) return; open = false; if (wait) setTimeout(() => conn.close(), wait); else conn.close(); }
   };
-  const take = (type, data) => { if (!open || typeof type !== 'string') return; wire.heard = now(); hear(type, data); };
+  const take = (type, data) => { if (!open || typeof type !== 'string') return; wire.silent = 0; hear(type, data); };
   const lose = () => { if (open) { open = false; conn.close(); gone(); } };
   // Both sides make the same channel, so nothing has to be agreed on
   fast = conn.peerConnection.createDataChannel('fast', { negotiated: true, id: 100, ordered: false, maxRetransmits: 0 });
@@ -227,7 +227,7 @@ function createSession(options, peer, code, welcome) {
   function ask() { welcome.wire.send('/ping', [now(), clock.ping], true); }
   const beat = setInterval(() => {
     if (!hosting) ask();
-    for (const [id, w] of [...wires]) if (now() - w.heard > SILENCE) { if (hosting) drop(id); else end('lost'); }
+    for (const [id, w] of [...wires]) if (++w.silent > SILENCE) { if (hosting) drop(id); else end('lost'); }
   }, 1000);
 
   peer.removeAllListeners('error');
