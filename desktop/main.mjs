@@ -11,6 +11,7 @@ const { desktop: game } = JSON.parse(readFileSync(join(HERE, 'package.json'), 'u
 const test = process.argv.find(a => a.startsWith('--smoke='))?.slice(8);   // --smoke=<picture>: starts, takes a picture and ends, 0 = nothing went wrong
 
 app.setName(game.name);
+if (process.platform === 'win32') app.setAppUserModelId(game.id);
 app.setPath('userData', join(app.getPath('appData'), game.name));
 app.commandLine.appendSwitch('force_high_performance_gpu');   // laptops with two
 // Without WebGL 2 there is no picture at all: cards that Chromium does not trust are tried anyway, and the processor draws where there is none
