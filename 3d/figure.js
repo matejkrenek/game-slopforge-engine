@@ -2,7 +2,7 @@
 //   const actor = createDouble(stage, { person: { eye: 1.62 }, sfx });              a stage of his own in the same scene: his person, his hand, nobody's eyes
 //     with outside: false his arms are those of first person, for what is only looked at, see take.js
 //   const gun = await createFirearm(actor, weapon);                                  the same data as for the player
-//   const figure = await createFigure(actor, { model, parts, tint: { shirt: '#222', trousers: ['#a98', '#564', '#432', '#111'] }, spots: { trousers: url } });
+//   const figure = await createFigure(actor, { model, parts, tint: { shirt: '#222', trousers: ['#a98', '#564', '#432', '#111'] }, spots: { trousers: url }, lift: { eyes: 0.1 } });     lift = how much light a mesh has of its own
 //   every frame: actor.person.update(dt, move, aim, run); figure.pose(dt, gun.hands.arms); gun.update(dt); figure.draw();
 //   player.target(mesh, 'foam', { marks: 0, onHit }) for figure.targets;  figure.hit(part, way, power, { at, normal }); figure.fall({ part, way, power, at, normal }); figure.rise();
 //   figure.wear('mask', url, '#334') puts on another piece instead of the mesh `mask`, see wear() below
@@ -137,7 +137,7 @@ function fit(geometry, from, to) {
   return known[key] = out;
 }
 
-export async function createFigure(actor, { model, parts, tint = {}, spots = {}, scale = 1, own = false }) {
+export async function createFigure(actor, { model, parts, tint = {}, spots = {}, lift = {}, scale = 1, own = false }) {
   const { scene, person } = actor, [body, inside] = await Promise.all([loadModel(model), loadModel(parts)]), puppets = createPuppets(scene, inside, { most: 1, solids: person.walls, onThud: (one, part, speed, at) => figure.onThud?.(part, speed, at) });
   for (const o of puppets.sheets) o.visible = false;
   const one = puppets.add({}), rig = createRig(body.root, inside), painted = new Map(), worn = new Map(), m = new THREE.Matrix4(), v = new THREE.Vector3(), w = new THREE.Vector3(), q = new THREE.Quaternion(), X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3(), flat = new THREE.Quaternion();
@@ -147,6 +147,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
     o.frustumCulled = false; o.material = o.material.clone();
     if (own) { o.layers.set(SHADE); o.castShadow = true; }
     painted.set(o.name, o.material);
+    if (lift[o.name] && !own) { o.material.emissiveMap = o.material.map; o.material.emissive.copy(o.material.color); o.material.emissiveIntensity = lift[o.name]; }   // the shade under a cap would swallow the eyes
     worn.set(o.name, { mesh: o, first: { geometry: o.geometry, material: { ...o.material } }, wanted: 0 });
   });
   const eyes = own ? null : createEyes(rig.bones, person);
@@ -168,6 +169,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
       const mat = painted.get(name);
       if (!mat) throw new Error(`The figure has no "${name}", it has: ${[...painted.keys()].join(', ')}`);
       dye(mat, color, spots[name]);
+      if (lift[name]) mat.emissive.copy(mat.color);
     },
     // Another piece instead of one mesh of the model: a file with a skinned mesh of the same name whose bones are called as those of the body and stand in the same place, null = back to what the model has.
     // `color` as in paint(), given once it is there. The old one is worn until then. false = meanwhile something else was asked for
@@ -182,6 +184,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
       it.mesh.geometry = geometry;
       const { material: mat } = it.mesh;   // it stays, blood and colours are drawn in it
       for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'roughness', 'metalness', 'side']) mat[k] = material[k];
+      if (mat.emissiveMap) mat.emissiveMap = material.map;
       mat.needsUpdate = true;
       if (color !== undefined) figure.paint(name, color);
       return true;
