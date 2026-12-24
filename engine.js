@@ -108,6 +108,8 @@ export { TAKE_STEP, createTake } from './3d/take.js';
 // Figures on joints that walk, strike and fall, and the way for a crowd of them
 export { PARTS, createPuppets } from './3d/puppet.js';
 export { createRagdoll } from './3d/ragdoll.js';
+export { createBlood } from './3d/blood.js';
+export { createStains } from './3d/stains.js';
 export { createFlow } from './3d/flow.js';
 export { MARKS3D, createMarks } from './3d/marks.js';
 export { createGunfire, spareLamps } from './3d/gunfire.js';
