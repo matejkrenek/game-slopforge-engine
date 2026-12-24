@@ -273,10 +273,11 @@ export function createPicture(canvas, { quality = 'high', details, ...look } = {
     },
     // Prepares all materials ahead, so that nothing hitches when it is first seen
     // Programs of materials depend on what they are drawn to, so it has to be a target as in render()
-    async compile(scene, camera) {
+    // whole = the scene with the lights, when only a part of it is new
+    async compile(scene, camera, whole = null) {
       const before = renderer.getRenderTarget();
       if (targets) renderer.setRenderTarget(targets.world);
-      const ready = renderer.compileAsync(scene, camera);
+      const ready = renderer.compileAsync(scene, camera, whole);
       renderer.setRenderTarget(before);
       await ready;
     },
