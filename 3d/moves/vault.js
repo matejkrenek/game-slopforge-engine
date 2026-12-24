@@ -116,7 +116,7 @@ export const vault = () => {
       if (side === 'L' && g.stands) { const k = 1 - soft((t - tracks.off * 0.6) / tracks.off), lift = soft(t / tracks.off); ahead = mix(ahead, d * (g.u - u), k); x = mix(x, g.x, k); up = mix(up, plan.y - y + g.y + ankle + 0.1 * lift, k); }
       if (side === 'R' && tracks.stand) {   // the foot on the thing
         const { u: at, x: beside, from } = tracks.stand, wait = sits ? 0.75 : 0.35, k = soft((t - from * wait) / (from * (1 - wait))) * (kind === 'climb' ? 1 : 1 - soft((u - at - 0.12) / 0.46)), heel = soft((u - at) / 0.4) * (kind === 'climb' ? 0 : 0.7);
-        ahead = mix(ahead, d * (at - u), k); x = mix(x, beside, k); up = mix(up, high + ankle + heel * 0.12, k); pitch = mix(pitch, -heel, k);
+        ahead = mix(ahead, sits ? max(0.2 + hu, u - at) : d * (at - u), k); x = mix(x, beside, k); up = mix(up, high + ankle + heel * 0.12, k); pitch = mix(pitch, -heel, k);
       }
       // The one that lands first is there a moment sooner and carries
       if (side === lead(kind)) { const k = soft((t - time + 0.13) / 0.12); up = mix(up, low + ankle, k); pitch = mix(pitch, 0.03, k); }
