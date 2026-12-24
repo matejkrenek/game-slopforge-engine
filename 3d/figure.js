@@ -24,7 +24,7 @@ import { SHADE } from './picture.js';
 import { createPuppets } from './puppet.js';
 import { createStains } from './stains.js';
 
-const { min, max, asin } = Math, SIDES = [['R', 'right', 1], ['L', 'left', -1]];
+const { min, max, asin, sqrt } = Math, SIDES = [['R', 'right', 1], ['L', 'left', -1]];
 const LOOSE = { thumb: [12, 14, 10, 0, 0], index: [22, 28, 16, 0, 0], middle: [28, 34, 20, 0, 0], ring: [32, 38, 22, 0, 0], little: [34, 40, 24, 0, 0] };   // fingers that hold nothing
 
 // The bones between two parts of the puppet: from which to which, and how far on the way each one is turned
@@ -61,7 +61,30 @@ function createRig(root, inside) {
     return { s, side, legs, shoulder, toe, ankle: at('Foot').y, arms: Object.entries(ARM).filter(([n]) => bones[name(n)]).map(([n, bone]) => ({ to: get(n), bone })) };
   });
   const driven = new Set([...trunk, ...limbs.flatMap(l => [...l.legs, ...l.arms, l.shoulder, l.toe])].filter(Boolean).map(j => j.to)), moved = list.filter(o => driven.has(world.get(o)));   // others, such as eyes, go with their parents
-  const v = new THREE.Vector3(), w = new THREE.Vector3(), q = new THREE.Quaternion(), m = new THREE.Matrix4(), size = new THREE.Vector3(), back = new THREE.Matrix4();
+  const v = new THREE.Vector3(), w = new THREE.Vector3(), q = new THREE.Quaternion(), elbow = new THREE.Vector3(), m = new THREE.Matrix4(), size = new THREE.Vector3(), back = new THREE.Matrix4();
+  // Arms of first person come from behind the eyes, only their hands are where hands would be. So the arms of the body go from its own shoulders to the wrists, elbows down and out
+  const bent = Object.fromEntries(SIDES.map(([s, , o]) => {
+    const at = n => rest[SIDE[s] + n].p, fore = at('Hand').distanceTo(at('ForeArm')), roll = rest[SIDE[s] + 'ForeArmRoll'];
+    return [s, { upper: at('ForeArm').distanceTo(at('Arm')), fore, twist: roll ? roll.p.distanceTo(at('ForeArm')) : 0, out: new THREE.Vector3(o * 0.5, -1, 0.15) }];
+  }));
+  function reach(chain, { upper: a, fore: b, twist, out }, shoulder, chest, k) {
+    const get = n => chain.find(j => j.bone === n)?.to, upper = get('upper'), fore = get('fore'), low = get('twist'), wrist = get('hand').p, full = (a + b) * k * 0.995;
+    v.subVectors(wrist, shoulder);
+    // A hand right at the shoulder would throw the elbow from side to side, so the shoulder gives way backwards there
+    w.set(0, 0, -1).applyQuaternion(chest);
+    const near = max(0, 1 - v.length() / 0.4), gap = max(0, 0.25 - v.dot(w)) * min(1, near * 2);
+    v.addScaledVector(w, gap);
+    const d = max(0.05, min(full, v.length())), x = max(-a * k, min(a * k, ((a * a - b * b) * k * k + d * d) / (2 * d)));
+    v.normalize();
+    upper.p.copy(wrist).addScaledVector(v, -d);   // the shoulder goes after a hand that is too far
+    w.copy(out).applyQuaternion(chest); w.addScaledVector(v, -w.dot(v)).normalize();
+    elbow.copy(upper.p).addScaledVector(v, x).addScaledVector(w, sqrt(max(0, a * a * k * k - x * x)));
+    const lay = (to, way) => to.q.premultiply(q.setFromUnitVectors(w.set(0, 1, 0).applyQuaternion(to.q), way));
+    lay(upper, v.subVectors(elbow, upper.p).normalize());
+    v.subVectors(wrist, elbow).normalize();
+    fore.p.copy(elbow); lay(fore, v);
+    if (low) { low.p.copy(elbow).addScaledVector(v, twist * k); lay(low, v); }
+  }
   return {
     bones,
     // one = the puppet, arms = from arms.js or null, limp = he fell, loose = the arms have shoulders of their own, those of first person
@@ -82,10 +105,7 @@ function createRig(root, inside) {
         if (arms) for (const { to, bone } of chain) arms[side].bones[bone].matrixWorld.decompose(to.p, to.q, size);
         const [upper, fore] = chain, start = P['arm_' + s];
         if (arms) {
-          if (loose) {   // the sleeve goes to the shoulder of the body
-            v.set(0, 1, 0).applyQuaternion(upper.to.q); w.subVectors(fore.to.p, start).normalize();
-            upper.to.q.premultiply(q.setFromUnitVectors(v, w)); upper.to.p.copy(start);
-          }
+          if (loose) reach(chain, bent[s], start, Q.chest, k);
         } else for (const { to, bone } of chain) { const part = { upper: 'arm_', fore: 'fore_', twist: 'fore_', hand: 'hand_' }[bone] + s; to.p.copy(P[part]); to.q.copy(Q[part]).multiply(q.setFromAxisAngle(w.set(1, 0, 0), Math.PI)); }
         if (shoulder) {
           const { to, rest, from, way } = shoulder;
@@ -217,6 +237,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
         one.posture = posture;
       }
       puppets.update(dt);
+      if (own && arms) for (const [, side] of SIDES) for (const o of arms[side].meshes) if (o.name === 'sleeve') o.userData.inner = true;   // it casts on the hands, into the world the sleeve of the body does
       if (!arms || limp || own) return;
       arms.root.updateWorldMatrix(true, false);
       m.copy(arms.root.matrixWorld);
