@@ -34,7 +34,7 @@ One command makes a game for players in any format, in `dist/<format>/` of the g
 
 Works on Windows and Linux with Node 22 or newer and npm, what else is needed installs itself. A format that fails does not stop the others, the command then ends with an error.
 
-**The game** needs `start({ play })` (see Developer mode), otherwise players would get the editors, and three numbers in `version` of `package.json`. Everything else is optional, in `export/export.json`: `name` (from `<title>` if missing; also the folder of saved games of the app, never change it after a release), `program` the name of files (from `name`), `description`, `url` where the game is played, `company`, `copyright`, `background` the colour before the first picture, and what belongs to one format under its name, such as `steam: { app, depots: { win32, linux } }`. `export/icon.png` is 256 x 256, without it the icon of the engine is used. The folder is never published on the web.
+**The game** needs `start({ play })` (see Developer mode), otherwise players would get the editors, and three numbers in `version` of `package.json`. Everything else is optional, in `export/export.json`: `name` (from `<title>` if missing; also the folder of saved games of the app, never change it after a release), `program` the name of files (from `name`), `description`, `url` where the game is played, `company` (from `name`), `copyright`, `background` the colour before the first picture, and what belongs to one format under its name, such as `steam: { app, depots: { win32, linux } }`. `export/icon.png` is 256 x 256, without it the icon of the engine is used. The folder is never published on the web.
 
 **A new format** is one file, `export/formats/<id>.mjs`:
 ```js

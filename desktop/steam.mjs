@@ -1,17 +1,18 @@
 // Prepares apps made by build.mjs for Steam: node engine/desktop/steam.mjs <folder of the game> [--branch=beta] [--preview]
 // It makes one folder that can be copied to any computer: the files of every depot, the script of the build, programs that upload it and STEAM.md, what to set in Steamworks for this game
-// Ids are in desktop/desktop.json of the game: "steam": { "app": 480, "depots": { "win32": 481, "linux": 482 } }. A depot without an id is not sent, and without any the folder has only the files and STEAM.md
+// Ids are in export/export.json of the game: "steam": { "app": 480, "depots": { "win32": 481, "linux": 482 } }. A depot without an id is not sent, and without any the folder has only the files and STEAM.md
 // With STEAM_USER in the environment it is also uploaded by steamcmd (its path in STEAMCMD, or it is on the PATH), where that account has to be signed in already: steamcmd +login <name>
 import { execFileSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { settingsOf } from '../export/settings.mjs';
 
 const SYSTEMS = { win32: 'Windows', linux: 'Linux' };
 const isId = id => Number.isInteger(id) && id > 0;
 const vdf = (o, tab = '') => Object.entries(o).map(([k, v]) => typeof v === 'object' ? `${tab}"${k}"\n${tab}{\n${vdf(v, tab + '\t')}${tab}}\n` : `${tab}"${k}" "${v}"\n`).join('');
 
-// game: desktop.json, apps: { win32: folder, linux: folder }, out: the new folder. Returns { script, missing }: the script of the build, or null, and what has to be filled in before uploading
+// game: settings of the game, apps: { win32: folder, linux: folder }, out: the new folder. Returns { script, missing }: the script of the build, or null, and what has to be filled in before uploading
 export function steam({ game, version, apps, out, branch = '', preview = false, note = '' }) {
   const { app, depots = {} } = game.steam ?? {}, platforms = Object.keys(apps), sent = platforms.filter(p => depots[p]);
   for (const [what, id] of [['app', app], ...Object.entries(depots)]) if (id && !isId(id)) throw new Error(`The id of Steam for ${what} has to be a whole number, not ${JSON.stringify(id)}`);
@@ -57,7 +58,7 @@ const fileOf = (game, platform) => game.program + (platform === 'win32' ? '.exe'
 function guide({ game, platforms, missing }) {
   const both = platforms.length > 1, linux = platforms.includes('linux'), windows = platforms.includes('win32');
   return `# ${game.name} on Steam
-${missing.length ? `\n**Not ready to upload everything.** Fill in \`steam.${missing.join('`, `steam.')}\` in \`desktop/desktop.json\` of the game and export again. The numbers are in Steamworks: the app on its page, depots under SteamPipe, Depots.\n` : ''}
+${missing.length ? `\n**Not ready to upload everything.** Fill in \`steam.${missing.join('`, `steam.')}\` in \`export/export.json\` of the game and export again. The numbers are in Steamworks: the app on its page, depots under SteamPipe, Depots.\n` : ''}
 Everything here is set once at https://partner.steamgames.com, on the page of the app. After every change: Publish.
 
 ## Depots
@@ -84,14 +85,14 @@ A branch such as \`beta\` has to exist in SteamPipe, Builds before a build can b
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const words = process.argv.slice(2), root = resolve(words.find(w => !w.startsWith('--')) ?? '.'), made = join(root, 'node_modules', '.desktop'), out = join(made, 'steam');
-  const read = (...path) => JSON.parse(readFileSync(join(root, ...path), 'utf8')), game = read('desktop', 'desktop.json'), ids = game.steam?.depots ?? {};
+  const game = settingsOf(root), ids = game.steam?.depots ?? {};
   const all = Object.keys(SYSTEMS).filter(p => existsSync(join(made, p)));
   for (const p of Object.keys(ids)) if (ids[p] && !all.includes(p)) throw new Error(`There is no app for ${p}, run build.mjs first`);
   const { script, missing } = steam({
-    game, version: read('package.json').version, apps: Object.fromEntries(all.map(p => [p, join(made, p)])), out,
+    game, version: game.version, apps: Object.fromEntries(all.map(p => [p, join(made, p)])), out,
     branch: words.find(w => w.startsWith('--branch='))?.slice(9), preview: words.includes('--preview'), note: process.env.GITHUB_SHA?.slice(0, 7)
   });
-  console.log(out + (missing.length ? `\nMissing in desktop/desktop.json: ${missing.map(m => 'steam.' + m).join(', ')}` : ''));
+  console.log(out + (missing.length ? `\nMissing in export/export.json: ${missing.map(m => 'steam.' + m).join(', ')}` : ''));
   if (process.env.STEAM_USER) {
     if (!script) throw new Error('Without ids of Steam nothing can be uploaded');
     execFileSync(process.env.STEAMCMD || 'steamcmd', ['+login', process.env.STEAM_USER, '+run_app_build', script, '+quit'], { stdio: 'inherit' });
