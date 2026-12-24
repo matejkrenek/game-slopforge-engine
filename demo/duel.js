@@ -2,7 +2,7 @@
 // Everybody moves their own beetle, the host alone decides who was hit
 import { createStage2d, createPool, createRoom, joinRoom, invitation, createTrail, place, pointOf, createElement as E, VERSION } from '../engine.js';
 
-const GAME = { game: 'slopforge-duel', version: 1 };
+const GAME = { game: 'slopforge-duel', version: 2 };
 const W = 300, H = 160, LIVES = 5, TINTS = ['#ffffff', '#ff9a8a'];
 const text = (id, name, a, x, value) => ({ id, ...E('text', { name, a, x, y: 8, w: 200, h: 16, text: value, font: 'num', align: a === 'lt' ? 0 : a === 'rt' ? 1 : 0.5, edge: 'outline' }) });
 export const screensDuel = () => [{ id: 'duel', name: '1v1 demo', under: '', pan: 0, music: '', v: VERSION, els: [text('duel-0', 'Mine', 'lt', 8, 'You {mine}'), text('duel-1', 'Ping', 'ct', 0, '{ping} ms'), text('duel-2', 'Theirs', 'rt', -8, 'Friend {theirs}')] }];
@@ -11,7 +11,7 @@ export const screensDuel = () => [{ id: 'duel', name: '1v1 demo', under: '', pan
 function createDuel(host, room) {
   const side = room.hosting ? 0 : 1, shots = createPool(), trail = createTrail({ angles: ['rot'] });
   const me = place({ r: 7, vx: 0, vy: 0, sprite: 'demo-beetle', tint: TINTS[side] }, 0, 0), foe = place({ r: 7, sprite: 'demo-beetle', tint: TINTS[1 - side], seen: false }, 0, 0);
-  let load = 0, tick = 0, score = [0, 0], lives = [LIVES, LIVES];   // score and lives of the host and of the guest
+  let load = 0, score = [0, 0], lives = [LIVES, LIVES];   // score and lives of the host and of the guest
   const start = () => { place(me, side ? 100 : -100, 0, side ? Math.PI : 0); me.vx = me.vy = 0; };
   const show = () => Object.assign(stage.data, { mine: score[side], theirs: score[1 - side], ping: Math.round(((room.hosting ? foe.player?.ping : room.players.get('host')?.ping) ?? 0) * 1000) });
   const fire = (from, rot, whose) => {
@@ -35,9 +35,9 @@ function createDuel(host, room) {
         const m = pointOf(me.sprite, 'muzzle', me.x, me.y, me.rot);
         load = 0.2;
         fire(m, me.rot, side);
-        room.send('shot', { x: m.x, y: m.y, rot: me.rot });
+        room.send('shot', { x: m.x, y: m.y, rot: me.rot }, { urgent: true });
       }
-      if (tick++ % 2 === 0) room.send('me', { t: room.time(), x: me.x, y: me.y, rot: me.rot }, { fast: true });
+      room.send('me', { t: room.time(), x: me.x, y: me.y, rot: me.rot }, { fast: true });
       const there = trail.at(room.time());
       foe.px = foe.x; foe.py = foe.y; foe.prot = foe.rot;
       if (there) { if (foe.seen) Object.assign(foe, there); else place(foe, there.x, there.y, there.rot); foe.seen = true; }
@@ -71,7 +71,7 @@ function createDuel(host, room) {
   }
   // What comes from another browser may be anything, so look before using it
   const numbers = (d, ...keys) => d && keys.every(k => Number.isFinite(d[k]));
-  room.on('me', (d, from) => { if (numbers(d, 't', 'x', 'y', 'rot')) { foe.player = from; trail.add(d.t, { x: d.x, y: d.y, rot: d.rot }); } });
+  room.on('me', (d, from) => { if (numbers(d, 't', 'x', 'y', 'rot')) { foe.player = from; trail.add(d.t, { x: d.x, y: d.y, rot: d.rot }, room.time()); } });
   room.on('shot', d => { if (numbers(d, 'x', 'y', 'rot')) fire({ x: d.x, y: d.y }, d.rot, 1 - side); });
   room.on('hit', d => hurt(d.who));
   room.on('score', s => { score = s; start(); });

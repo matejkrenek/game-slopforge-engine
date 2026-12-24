@@ -15,6 +15,8 @@ function patience(seconds, fn) {
 const word = (n = 10) => Array.from(crypto.getRandomValues(new Uint32Array(n)), v => LETTERS[v % LETTERS.length]).join('');
 // Servers that tell a browser its address in the internet. More of them, so that one may be out of order. The TURN servers of PeerJS, which used to pass data on, no longer exist
 const REACH = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }] };
+const FULL = 4096;            // bytes that may wait in the fast channel. More would only make everything after them late
+const AGAIN = [0, 8, 24];     // ms after which an urgent message goes once more by the fast channel. Not all at once, they would be lost together
 const EVENTS = new Set(['join', 'leave', 'close']);   // of the room itself, no message can pretend to be one
 const nameOf = v => typeof v === 'string' ? v.trim().slice(0, 24) : '';
 const idOf = (game, code) => `slop-${String(game).replace(/[^a-z0-9]+/gi, '')}-${code}`;
@@ -70,30 +72,45 @@ async function meet(id, server) {
 
 // One connection: a reliable channel for what must arrive and a fast one for what is old in a moment
 function createWire(conn, hear, gone) {
-  const newest = Object.create(null);
+  const newest = Object.create(null), known = new Set();   // number of the last fast message of each name, numbers of urgent ones that have come
   let fast = null, count = 0, open = true;
+  const quickly = (...message) => { if (open && fast?.readyState === 'open' && fast.bufferedAmount < FULL) fast.send(JSON.stringify(message)); };
   const wire = {
     silent: 0,   // s without a word, only those in which this page could listen
-    send(type, data, quick) {
+    // how: '' = arrives and in order, 'fast' = may get lost, 'urgent' = arrives as soon as it can, by both ways, but not in order
+    send(type, data, how = '') {
       if (!open) return;
-      if (quick && fast?.readyState === 'open') { if (fast.bufferedAmount < 65536) fast.send(JSON.stringify([type, data, ++count])); }
-      else if (conn.open) conn.send([type, data]);
+      if (how === 'fast' && fast?.readyState === 'open') return quickly(type, data, ++count);
+      if (!conn.open) return;
+      if (how !== 'urgent') return conn.send([type, data]);
+      const number = ++count;
+      conn.send([type, data, number]);
+      for (const ms of AGAIN) if (ms) setTimeout(quickly, ms, type, data, number, true); else quickly(type, data, number, true);
     },
     // Lets the last words leave first
     close(wait = 0) { if (!open) return; open = false; if (wait) setTimeout(() => conn.close(), wait); else conn.close(); }
   };
   const take = (type, data) => { if (!open || typeof type !== 'string') return; wire.silent = 0; hear(type, data); };
+  // An urgent message comes more than once, only the first one counts
+  function first(number) {
+    if (!Number.isInteger(number) || known.has(number)) return false;
+    known.add(number);
+    if (known.size > 500) known.delete(known.values().next().value);
+    return true;
+  }
   const lose = () => { if (open) { open = false; conn.close(); gone(); } };
   // Both sides make the same channel, so nothing has to be agreed on
   fast = conn.peerConnection.createDataChannel('fast', { negotiated: true, id: 100, ordered: false, maxRetransmits: 0 });
   fast.onmessage = e => {
     let m;
     try { m = JSON.parse(e.data); } catch { return; }
-    if (!Array.isArray(m) || !(m[2] > (newest[m[0]] ?? 0))) return;   // something newer of this kind has already come
+    if (!Array.isArray(m)) return;
+    if (m[3] === true) { if (first(m[2])) take(m[0], m[1]); return; }
+    if (!(m[2] > (newest[m[0]] ?? 0))) return;   // something newer of this kind has already come
     newest[m[0]] = m[2];
     take(m[0], m[1]);
   };
-  conn.on('data', m => { if (Array.isArray(m)) take(m[0], m[1]); });
+  conn.on('data', m => { if (Array.isArray(m) && (m.length < 3 || first(m[2]))) take(m[0], m[1]); });
   conn.on('close', lose);
   conn.on('error', lose);
   return wire;
@@ -154,10 +171,10 @@ function createSession(options, peer, code, welcome) {
     get closed() { return closed; },
     time: () => hosting ? now() : clock.time(),     // seconds, the same moment for everybody
 
-    // A guest speaks to the host only, the host to all or to the player `to`. fast: may get lost, for what is sent many times a second
-    send(type, data = null, { to, fast = false } = {}) {
+    // A guest speaks to the host only, the host to all or to the player `to`. fast: may get lost, for what is sent many times a second. urgent: always arrives and does not wait for what was lost before it, so it may overtake other messages
+    send(type, data = null, { to, fast = false, urgent = false } = {}) {
       if (type[0] === '/' || EVENTS.has(type)) throw new Error(`A message can not be called ${type}`);
-      for (const [id, wire] of wires) if (to === undefined || to === id) wire.send(type, data, fast);
+      for (const [id, wire] of wires) if (to === undefined || to === id) wire.send(type, data, urgent ? 'urgent' : fast ? 'fast' : '');
     },
     // join(player), leave(player), close(code of the reason), anything else is a message: (data, player)
     on(event, fn) {
@@ -174,7 +191,7 @@ function createSession(options, peer, code, welcome) {
     if (closed) return;
     if (type[0] !== '/') { const p = players.get(from); if (p && !EVENTS.has(type)) tell(type, data, p); return; }
     if (hosting) {
-      if (type === '/ping' && Array.isArray(data)) { players.get(from).ping = Number.isFinite(data[1]) ? data[1] : 0; wires.get(from).send('/pong', [data[0], now()], true); }
+      if (type === '/ping' && Array.isArray(data)) { players.get(from).ping = Number.isFinite(data[1]) ? data[1] : 0; wires.get(from).send('/pong', [data[0], now()], 'fast'); }
       if (type === '/bye') drop(from);
       return;
     }
@@ -224,7 +241,7 @@ function createSession(options, peer, code, welcome) {
   const bye = () => room.leave();
   addEventListener('pagehide', bye);
 
-  function ask() { welcome.wire.send('/ping', [now(), clock.ping], true); }
+  function ask() { welcome.wire.send('/ping', [now(), clock.ping], 'fast'); }
   const beat = setInterval(() => {
     if (!hosting) ask();
     for (const [id, w] of [...wires]) if (++w.silent > SILENCE) { if (hosting) drop(id); else end('lost'); }
