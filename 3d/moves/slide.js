@@ -23,7 +23,7 @@ export const slide = () => {
   }
   function step(b) {
     const { dt, slide: k, speed, sides } = b, was = on, next = cycle(b.phase, 1) > cycle(b.phase, -1) ? 1 : -1, way = atan2(-b.vx, -b.vz);   // next = the foot that would land sooner
-    on = k > seen + 1e-5 || on && k > seen - 1e-5; seen = k;
+    on = k > 1e-3 && (k > seen + 1e-5 || on && k > seen - 1e-5); seen = k;
     if (!on && !was && !active()) return;
     facing += b.spin * dt;
     if (on && !was) { heading = way; facing = 0; fastest = max(1, speed); fast = 1; lead = next; landed = false; go(DOWN); }

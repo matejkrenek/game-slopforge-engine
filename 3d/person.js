@@ -82,8 +82,8 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     get vaulting() { return over.w.x; },   // how far the hands and the head are in it, 0 to 1
     onVault: null,                      // (plan) it begins
     onVaultEnd: null,                   // (plan) the feet are on the ground
-    // Whether there is something to go over that way: a unit vector in the world. The same plan the jump would take, null = nothing
-    overThere(dx, dz) { return vaults && !vault && !person.focus ? findVault(walls, { ...person.position, dx, dz, speed: max(0, vx * dx + vz * dz), eye: person.eye, low, radius, onward: true }) : null; },
+    // Whether there is something to go over that way: a unit vector in the world, `after` = from so many metres further that way, reached in a run. The same plan the jump would take, null = nothing
+    overThere(dx, dz, after = 0) { const { x, y, z } = person.position; return vaults && !vault && !person.focus ? findVault(walls, { x: x + dx * after, y, z: z + dz * after, dx, dz, speed: after ? runSpeed : max(0, vx * dx + vz * dz), eye: person.eye, low, radius, onward: true }) : null; },
     // Jumps as soon as the feet are on the ground, also out of a slide. From a crouch it stands up instead
     jump() { if (vault) leaping = 0.12; else if (vaults && !air && !person.focus && canVault()) return; else if (sliding) { person.crouching = false; leaping = 0.12; } else if (person.crouching) person.crouching = false; else if (!person.focus) leaping = 0.12; },
     get aim() { return aimSeen; },      // 0 at the hip, 1 looking over the sights
