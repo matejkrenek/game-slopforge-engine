@@ -3,7 +3,7 @@
 //   flinch.push(1, [x, y, z]); if (flinch.update(dt, targets)) ... flinch.offsets[1] = how far the point is from targets[1]
 // w = how easily a point moves (1 / weight), 0 = it stands on the ground. hold = strength of the muscle, 1/s2. Metres and seconds
 // Whoever is thrown out of balance takes a step after it and later comes back, only with `steps` in update()
-const STEP = 1 / 120, ROUNDS = 6, EASE = 0.42, FAR = 0.45, QUICK = 9, STRIDE = 0.2, LIFT = 0.055, WAIT = 0.5, { min, max, hypot, sqrt, sin, PI } = Math;
+const STEP = 1 / 240, ROUNDS = 5, EASE = 0.85, FAR = 0.45, QUICK = 9, STRIDE = 0.2, LIFT = 0.055, WAIT = 0.5, { min, max, hypot, sqrt, sin, PI } = Math;
 
 export function createFlinch({ points, sticks, feet = [], hips = [] }) {
   const P = points.map(({ w = 1, hold = 90 }) => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, w, hold })), was = P.map(() => ({ x: 0, y: 0, z: 0 }));
@@ -21,7 +21,7 @@ export function createFlinch({ points, sticks, feet = [], hips = [] }) {
     }
     if (F.length < 2 || F.some(f => f.step)) return;
     const [a, b] = F, mid = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 };
-    if (!steps) { for (const f of F) { f.x *= 0.93; f.z *= 0.93; } return; }
+    if (!steps) { for (const f of F) { f.x *= 0.965; f.z *= 0.965; } return; }
     // Where the hips will be in a moment
     let x = 0, z = 0;
     for (const i of hips) { x += (P[i].x + P[i].vx * 0.13) / hips.length; z += (P[i].z + P[i].vz * 0.13) / hips.length; }
