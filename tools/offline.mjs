@@ -3,7 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdir
 import { tmpdir } from 'node:os';
 import { dirname, join, posix } from 'node:path';
 
-// The page takes libraries from a CDN and fonts from Google. A game that runs without the internet (an app, desktop/build.mjs) or on somebody else's page (tools/itch.mjs) has both laid next to it and the developer mode off for good
+// The page takes libraries from a CDN and fonts from Google. A game that runs without the internet (an app, desktop/build.mjs) or on somebody else's page (export/formats/itch.mjs) has both laid next to it and the developer mode off for good
 export function offline(site) {
   libraries(site);
   fonts(site);
