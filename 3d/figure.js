@@ -2,7 +2,7 @@
 //   const actor = createDouble(stage, { person: { eye: 1.62 }, sfx });              a stage of his own in the same scene: his person, his hand, nobody's eyes
 //     with outside: false his arms are those of first person, for what is only looked at, see take.js
 //   const gun = await createFirearm(actor, weapon);                                  the same data as for the player
-//   const figure = await createFigure(actor, { model, parts, tint: { hood: '#222' } });
+//   const figure = await createFigure(actor, { model, parts, tint: { shirt: '#222', trousers: ['#a98', '#564', '#432', '#111'] }, spots: { trousers: url } });
 //   every frame: actor.person.update(dt, move, aim, run); figure.pose(dt, gun.hands.arms); gun.update(dt); figure.draw();
 //   player.target(mesh, 'foam', { marks: 0, onHit }) for figure.targets;  figure.fall({ part, way, power }); figure.rise();
 // The player can have the same body: createFigure(stage, { own: true, ... }). Nobody sees it from the inside, but its shadow falls into the world with those of the real arms and the weapon,
@@ -13,6 +13,8 @@
 //   Hands are those of first person with their gloves, the mesh `sleeve` of the arms is replaced by the sleeves of the body
 // parts = a model for puppet.js inside of it, it is not drawn: bullets hit it and it falls
 import * as THREE from 'three';
+import { dye } from './dye.js';
+import { createEyes } from './eyes.js';
 import { loadModel } from './models.js';
 import { createPerson } from './person.js';
 import { SHADE } from './picture.js';
@@ -54,8 +56,10 @@ function createRig(root, inside) {
     const toe = bones[name('ToeBase')] && { to: get('ToeBase'), rest: rest[name('ToeBase')].q, from: at('ToeBase').clone().sub(at('Foot')) };
     return { s, side, legs, shoulder, toe, ankle: at('Foot').y, arms: Object.entries(ARM).filter(([n]) => bones[name(n)]).map(([n, bone]) => ({ to: get(n), bone })) };
   });
+  const driven = new Set([...trunk, ...limbs.flatMap(l => [...l.legs, ...l.arms, l.shoulder, l.toe])].filter(Boolean).map(j => j.to)), moved = list.filter(o => driven.has(world.get(o)));   // others, such as eyes, go with their parents
   const v = new THREE.Vector3(), w = new THREE.Vector3(), q = new THREE.Quaternion(), m = new THREE.Matrix4(), size = new THREE.Vector3(), back = new THREE.Matrix4();
   return {
+    bones,
     // one = the puppet, arms = from arms.js or null, limp = he fell, loose = the arms have shoulders of their own, those of first person
     set(one, arms, limp, loose) {
       const { parts: P, turns: Q, scale: k, sunk } = one;
@@ -88,7 +92,7 @@ function createRig(root, inside) {
       }
       size.copy(UNIT).multiplyScalar(k);
       root.updateMatrixWorld(true);
-      for (const o of list) {   // parents come first
+      for (const o of moved) {   // parents come first
         const { p, q } = world.get(o);
         p.y -= sunk;
         o.matrixWorld.compose(p, q, size);
@@ -117,7 +121,7 @@ export function createDouble(stage, { person: options = {}, outside = true } = {
   return actor;
 }
 
-export async function createFigure(actor, { model, parts, tint = {}, scale = 1, own = false }) {
+export async function createFigure(actor, { model, parts, tint = {}, spots = {}, scale = 1, own = false }) {
   const { scene, person } = actor, [body, inside] = await Promise.all([loadModel(model), loadModel(parts)]), puppets = createPuppets(scene, inside, { most: 1, solids: person.walls, onThud: (one, part, speed, at) => figure.onThud?.(part, speed, at) });
   for (const o of puppets.sheets) o.visible = false;
   const one = puppets.add({}), rig = createRig(body.root, inside), painted = new Map(), m = new THREE.Matrix4(), v = new THREE.Vector3(), w = new THREE.Vector3(), q = new THREE.Quaternion(), X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3(), flat = new THREE.Quaternion();
@@ -128,6 +132,7 @@ export async function createFigure(actor, { model, parts, tint = {}, scale = 1, 
     if (own) { o.layers.set(SHADE); o.castShadow = true; }
     painted.set(o.name, o.material);
   });
+  const eyes = own ? null : createEyes(rig.bones, person);
   scene.add(body.root);
   const reach = { R: { elbow: new THREE.Vector3(), wrist: new THREE.Vector3(), palm: new THREE.Vector3() }, L: { elbow: new THREE.Vector3(), wrist: new THREE.Vector3(), palm: new THREE.Vector3() } };
   const posture = { eyes: new THREE.Vector3(), pitch: 0, lean: 0, crouch: 0, slide: 0, air: false, gait: person.gait, arms: null };
@@ -135,10 +140,15 @@ export async function createFigure(actor, { model, parts, tint = {}, scale = 1, 
 
   const figure = {
     one, body, targets: one.targets,
+    eyes,                                                            // see eyes.js, null when the model has none or nobody sees them
     onThud: null,                                                    // (part, speed, [x, y, z]) something of him hits the ground
     get limp() { return limp; },
-    // The colour of one mesh of the model, multiplied with its picture
-    paint(name, color) { const mat = painted.get(name); if (!mat) throw new Error(`The figure has no "${name}", it has: ${[...painted.keys()].join(', ')}`); mat.color.set(color); },
+    // The colour of one mesh of the model, multiplied with its picture. A list of four colours = camouflage, for meshes that have their `spots`, see dye.js
+    paint(name, color) {
+      const mat = painted.get(name);
+      if (!mat) throw new Error(`The figure has no "${name}", it has: ${[...painted.keys()].join(', ')}`);
+      dye(mat, color, spots[name]);
+    },
     // The body goes under the eyes of the person and the arms get their shoulders. After the person moved, before the weapon
     pose(dt, worn = arms) {
       arms = worn;
@@ -173,19 +183,28 @@ export async function createFigure(actor, { model, parts, tint = {}, scale = 1, 
         if (!limp) posture.arms = reach;
       }
       arms?.root.updateMatrixWorld(true);
+      eyes?.update(dt, limp || !posture.arms ? null : seen());
       rig.set(one, arms, limp, own);
     },
-    hit(part, way, power) { one.hit(part, way, power); },
-    fall(how) { if (limp) return; limp = true; one.fall(how); },
+    hit(part, way, power) { one.hit(part, way, power); eyes?.flinch(1); },
+    fall(how) { if (limp) return; limp = true; one.fall(how); eyes?.close(); },
     // On his feet again, where the person is now
     rise() {
       limp = false;
       const { x, z } = person.position;
       one.reset({ x, z, yaw: person.yaw, scale });
       posture.arms = null;
+      eyes?.open();
     },
     show(on) { body.root.visible = on; if (own) actor.picture.shade = on; else person.hand.visible = on; }
   };
+  // What the eyes know about the hands: where they are and how much the weapon is turned from where he looks
+  const hands = { R: reach.R, L: reach.L, turned: 0 };
+  function seen() {
+    v.set(0, 0, -1).applyQuaternion(arms.right.turn).applyQuaternion(arms.root.getWorldQuaternion(q));
+    hands.turned = v.angleTo(w.set(0, 0, -1).applyQuaternion(person.camera.quaternion));
+    return hands;
+  }
   // Arms of one who fell hang on the joints of the puppet
   function lie(dt) {
     const { parts: P, turns: Q } = one, to = m.copy(arms.root.matrixWorld).invert().clone();
