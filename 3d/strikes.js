@@ -1,9 +1,9 @@
-// Strikes from near: kicks, and whatever else a game adds. Only numbers, no three.js, runs in Node.
+// Strikes from near: kicks, pushes, and whatever else a game adds. Only numbers, no three.js, runs in Node.
 //   person.strike(KICKS.front);  person.onStrikeLand = kind => { for (const { one, part, at, way } of whomStrikes(person, reach, others)) ... };  other.shove(way.x * 5, way.z * 5, 0.4);
 // A kind = { id, time: s it takes, lands: s when it hits, free: s from when the next one may begin, go: m/s the body goes into it, guard: 0 to 1 how close to the chest the weapon is held meanwhile,
 //   view: [up, left, roll to the left] in radians, what the head of the player does in it, hands: true = the hands strike, so the weapon can do nothing,
 //   around: true = the whole body goes around, the eyes of the player do not }
-// The body does a kick by its id, see moves/kick.js. Another kind needs a move of its own there or in the hands
+// The body does a kick by its id, see moves/kick.js and moves/shove.js. Another kind needs a move of its own there or in the hands
 const { hypot, abs, max, min } = Math, soft = k => { k = max(0, min(1, k)); return k * k * (3 - 2 * k); };
 
 export const KICKS = {
@@ -11,6 +11,13 @@ export const KICKS = {
   low: { id: 'kick-low', time: 0.56, lands: 0.2, free: 0.38, go: 1.1, guard: 0.7, view: [-0.3, 0.08, 0.05] },          // the shin into the thigh
   high: { id: 'kick-high', time: 0.74, lands: 0.28, free: 0.52, go: 1.2, guard: 1, view: [-0.05, 0.12, 0.14] },        // around and into the head
   spin: { id: 'kick-spin', time: 0.92, lands: 0.4, free: 0.72, go: 1.5, guard: 1, view: [-0.12, -0.3, -0.1], around: true }          // a turn on the left foot and the heel straight back into the body
+};
+
+// Pushing somebody away with the arms. The body behind them is in moves/shove.js, the hands belong to the game, because they hold its weapon
+export const SHOVES = {
+  palm: { id: 'shove-palm', time: 0.48, lands: 0.17, free: 0.38, go: 1.7, guard: 0, view: [-0.025, -0.05, -0.02], hands: true },   // the open left palm into the chest
+  elbow: { id: 'shove-elbow', time: 0.48, lands: 0.16, free: 0.36, go: 1.5, guard: 0, view: [-0.02, -0.12, -0.05], hands: true },  // the left elbow, for somebody right at the chest
+  bar: { id: 'shove-bar', time: 0.5, lands: 0.18, free: 0.4, go: 1.9, guard: 0, view: [-0.04, 0, 0], hands: true }                 // a long weapon across the body in both hands
 };
 
 // How much of a strike there is after t s: 1 when it hits, 0 at both ends

@@ -8,6 +8,7 @@ import { soundName } from '../weapon/sound.js';
 import { createGripsView } from './grips-view.js';
 import { createGround } from './ground.js';
 import { loadModel } from './models.js';
+import { createCoat } from './coat.js';
 import { createPicture } from './picture.js';
 import { createShots } from './shots.js';
 import { createMuzzleDevice } from './muzzle-device.js';
@@ -73,6 +74,7 @@ export function createWeaponsView(root, setSub) {
   const plane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0);   // keeps what is left of it
   const inside = new THREE.MeshBasicMaterial({ color: '#8c4a43', side: THREE.BackSide, clippingPlanes: [plane] });   // the inner side of a cut wall seen through the cut looks like the cut itself
   let weapon = null, nodes = {}, rests = new Map(), away = new Map(), skins = [], rounds = [], panel = null, pose = null, hands = null, shots = null, moment = null, sfx = null;
+  let coat = null;   // paint of a weapon that has `finishes`
   let fitted = {}, hidden = [];   // chosen attachments: { slot: { option, object } }, names of parts they hide
   let spread = 0, filled = 0, cut = null, names = false, writing = true, picked = null, alone = false, move = null, fallen = [], live = null, ground = null, speed = 1, went = 0, shown = false, dirty = true, frame = 0, turn = 0, fly = null;
   const draw = () => { dirty = true; };
@@ -105,6 +107,7 @@ export function createWeaponsView(root, setSub) {
     for (const o of Object.values(nodes)) rests.set(o, { position: o.position.clone(), quaternion: o.quaternion.clone(), scale: o.scale.clone() });
     for (const p of partsOf()) if (p.away && nodes[p.id]) away.set(nodes[p.id], new THREE.Vector3(...p.away));
     prepare(model.root);
+    if (weapon.finishes) coat = createCoat(model.root, { ...weapon.coat, own: true });
     message.hidden = true;
     if (weapon.hands) hands = createGripsView({ weapon, nodes, root: model.root, scene, changed: () => place(), panel: () => { if (weapon === next) drawSide(); } });
     if (weapon.shooting && weapon.mechanics && round) {
@@ -206,11 +209,17 @@ export function createWeaponsView(root, setSub) {
       (option.parent ? nodes[option.parent] : Object.values(nodes)[0]).add(object);
       fitted[slot] = { option, object };
       prepare(object);
+      coat?.add(object, { on: option.parent && nodes[option.parent], at: option.at });
     }
     hidden = Object.values(fitted).flatMap(f => f.option.hide ?? []);
     muffle();
     place(); drawSide();
     if (camera.fov === FOV) { fit(); look(); }   // what sticks out is in the picture too, not when looking out of the eyes
+  }
+  async function paint(finish) {
+    const mine = coat;
+    await mine.put(finish, texture => picture.ready(texture));
+    if (mine === coat) { drawSide(); draw(); }
   }
   // A thing on the muzzle changes the shots of every demo and what they sound like
   let muffled = null;
@@ -254,6 +263,7 @@ export function createWeaponsView(root, setSub) {
     foot.replaceChildren(); say();
     for (const o of skins) o.material.dispose();
     if (weapon) scene.children.filter(o => o !== sun && o !== sun.target).forEach(o => scene.remove(o));
+    coat?.dispose(); coat = null;
     nodes = {}; fitted = {}; muffled = null; hidden = []; rests = new Map(); away = new Map(); skins = []; rounds = [];
   }
 
@@ -415,6 +425,7 @@ export function createWeaponsView(root, setSub) {
       ...weapon.fill && !panel ? [range(weapon.fill.name, 0, weapon.fill.max, 1, filled, v => { filled = v; pose = weapon.fill.pose(v); place(); })] : [],
       ...(weapon.attachments ?? []).flatMap(({ id, name, options }) => [el('h2', { textContent: name }), el('div', { className: 'w-buttons' },
         ...[{ name: 'Own' }, ...options].map(o => button(o.name, (fitted[id]?.option.id ?? undefined) === o.id, () => attach(id, o.id ? o : null).catch(console.error))))]),
+      ...weapon.finishes && coat ? [el('h2', { textContent: 'Skin' }), el('div', { className: 'w-buttons' }, ...[null, ...weapon.finishes].map(f => button(f?.name ?? 'Own', coat.now === f, () => paint(f).catch(console.error))))] : [],
       ...eyeOf() ? [el('div', { className: 'w-buttons' }, button('Look through the sight', null, lookThrough))] : [],
       ...all.length ? [range('Spread apart', 0, 1, 0.005, spread, v => { spread = v; place(); }),
       check('Cut open', cut !== null, on => { cut = on ? 0 : null; place(); drawSide(); if (on) look('Right'); }), cutRange,
@@ -485,7 +496,7 @@ export function createWeaponsView(root, setSub) {
   }
 
   return {
-    get weapon() { return weapon; }, get nodes() { return nodes; }, get hands() { return hands; }, get panel() { return panel; }, get live() { return live; }, camera, controls, open, look, pick, attach, lookThrough,
+    get weapon() { return weapon; }, get nodes() { return nodes; }, get hands() { return hands; }, get panel() { return panel; }, get live() { return live; }, camera, controls, open, look, pick, attach, paint, lookThrough,
     set({ spread: s = spread, cut: c = cut, names: n = names }) { spread = s; cut = c; names = n; place(); drawSide(); },
     render() { fly && (camera.position.copy(fly.position), controls.target.copy(fly.target), fly = null); controls.update(); drawNames(); picture.render(scene, camera); },
     show(sub) {

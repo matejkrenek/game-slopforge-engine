@@ -1,5 +1,6 @@
 // A weapon in the hand that really shoots. The state of the weapon says when, everything else listens to its events: parts, recoil, fire and smoke, bullets, cases.
 //   const gun = await createFirearm(stage, { model, round, mechanics, shooting });
+// coat: options of createCoat(), see coat.js: the weapon and whatever is on it can be painted, gun.coat.put(finish, texture => stage.picture.ready(texture))
 //   gun.target(paper, 'paper', { through: 0.98, onHit }); gun.solid(table, 'wood');
 //   gun.trigger(input.down('fire')); gun.update(dt);          in frame() of the stage, dt already slowed by loop.speed
 // hands: { model: arms, see arms.js, skins: other gloves, see skins.js, gives gun.skin, grips: [...] see grips.js, right, left: ids of the grips at the start, shoulder, elbow } adds gun.hands, null = the weapon hangs in the air
@@ -24,10 +25,11 @@ import { createArms } from './arms.js';
 import { createHands } from './grips.js';
 import { HELD } from './picture.js';
 import { loadModel } from './models.js';
+import { createCoat } from './coat.js';
 import { aimed, createBallistics } from './ballistics.js';
 import { scatter } from './scatter.js';
 import { createBodies } from './bodies.js';
-import { createGunfire } from './gunfire.js';
+import { createGunfire, flashOf } from './gunfire.js';
 import { createMarks } from './marks.js';
 import { createRecoil } from './recoil.js';
 import { glide } from './spring.js';
@@ -49,9 +51,10 @@ function hide(root) {
   for (const [o, box, size] of boxes) if (boxes.some(([p, around, its]) => p !== o && large(its) > 2 * large(size) && around.containsBox(box))) o.userData.inner = true;
 }
 
-export async function createFirearm(stage, { model, round, mechanics, shooting, hands: worn = null }, { most = 200, fire = {}, held = true } = {}) {
+export async function createFirearm(stage, { model, round, mechanics, shooting, hands: worn = null, coat: painted = null }, { most = 200, fire = {}, held = true } = {}) {
   const { scene, person, picture = null, outside = false } = stage, C = shooting.case, weapon = createPistol(mechanics);
-  const [gun, one, arms] = await Promise.all([loadModel(model), loadModel(round), worn && createArms(worn.model, { ...worn, outside })]), nodes = Object.fromEntries(gun.parts), rounds = [];
+  const [gun, one, arms] = await Promise.all([loadModel(model), loadModel(round), worn && createArms(worn.model, { ...worn, outside, picture, seen: () => stage.loop?.running ?? true })]), nodes = Object.fromEntries(gun.parts), rounds = [];
+  const coat = painted && createCoat(gun.root, painted);   // before there are rounds in it
   const put = (name, into) => { const g = into ?? new THREE.Group(); if (!into) { g.name = name; gun.root.add(g); nodes[name] = g; } const copy = one.root.clone(true); copy.traverse(o => { o.castShadow = false; }); g.add(copy); rounds.push([name, copy]); };
   for (const name of gun.parts.keys()) if (/^mag_round_/.test(name)) put(name, nodes[name]);
   put('round_chamber'); put('round_feed');
@@ -63,7 +66,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   if (arms) arms.onDress = () => { if (isHeld()) stage.wear(arms.root); };
   if (hands) { for (const side of ['right', 'left']) hands.hold(side, worn[side] ?? null, { time: 0 }); }
 
-  const recoil = createRecoil(shooting.recoil), gunfire = createGunfire(scene, { held: !outside, ...fire }), marks = new Map(), queue = [];
+  const recoil = createRecoil(shooting.recoil), gunfire = createGunfire(scene, { held: !outside, lamp: flashOf(person, scene), ...fire }), marks = new Map(), queue = [];
   const clean = new Set(), limits = new Map(), known = new Set();   // object: the most marks on it, surfaces with marks ready
   const bullets = createBallistics({ drag: shooting.drag, parent: scene, onHit: struck });
   bullets.look = pick(['bullet']);
@@ -179,7 +182,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   const eased = {}, values = () => ({ ...valuesOf(mechanics, weapon.state), ...firearm.extra });
   const deviceOf = spec => createMuzzleDevice(spec, { body: shooting.body, speed: mechanics.bullet.speed * MM, air: stage.air });
   const firearm = {
-    weapon, nodes, hands, skin,
+    weapon, nodes, hands, skin, coat,
     get device() { return can; }, root: gun.root, recoil, gunfire, bullets, bodies, marks,
     // A magazine on its way to the weapon: { magazine: from weapon.magazine(), at: [x, y, z] metres from the place where it goes in, turn: [x, y, z] radians }, null = none.
     // The hand that holds it goes with it. Once it is in the weapon `at` still moves it, so end at zero
@@ -219,6 +222,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
       if (option && object) {
         for (const n of option.hide ?? []) nodes[n].visible = false;
         object.position.set(...(option.at ?? [0, 0, 0]));
+        coat?.add(object, { on: option.parent && nodes[option.parent], at: option.at });
         (option.parent ? nodes[option.parent] : gun.root).add(object);
         attached.set(slot, { option, object });
       }

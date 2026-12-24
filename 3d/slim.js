@@ -33,19 +33,5 @@ export function toSlim(gltf, bin) {
   for (const c of chunks) { bytes.set(c, o); o += c.length; }
   return { size: bin.length, parts, bytes };
 }
-// The buffer as it was. bytes = `data` out of base64
-export function fromSlim({ slim: { size, parts } }, bytes) {
-  const bin = new Uint8Array(size);
-  let o = 0;
-  for (const [from, count, width, lo, step] of parts) {
-    if (!width) { bin.set(bytes.subarray(o, o += count), from); continue; }
-    const out = new (lo ? Float32Array : Uint16Array)(count * width);
-    for (let c = 0; c < width; c++, o += 2 * count) for (let j = 0, last = 0, k = c; j < count; j++, k += width) {
-      const z = bytes[o + j] << 8 | bytes[o + count + j];
-      last = last + (z >>> 1 ^ -(z & 1)) & 65535;
-      out[k] = lo ? lo[c] + last * step[c] : last;
-    }
-    bin.set(new Uint8Array(out.buffer), from);
-  }
-  return bin;
-}
+// The buffer as it was is made by fromSlim(). It is in read.js, because that file has to be whole by itself
+export { fromSlim } from './read.js';

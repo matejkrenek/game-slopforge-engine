@@ -90,7 +90,7 @@ export { createStage3d } from './3d/stage.js';
 export { createPicture } from './3d/picture.js';
 export { DETAILS, graphics, QUALITY } from './3d/quality.js';
 export { createPerson } from './3d/person.js';
-export { KICKS, swell, whomStrikes } from './3d/strikes.js';
+export { KICKS, SHOVES, swell, whomStrikes } from './3d/strikes.js';
 export { VAULT, findVault, handOn } from './3d/vault.js';
 export { createFirearm } from './3d/firearm.js';
 export { createArms, FINGERS } from './3d/arms.js';
@@ -105,6 +105,7 @@ export { scatter } from './3d/scatter.js';
 export { SURFACES, createBodies } from './3d/bodies.js';
 // Somebody else with the same arms and weapon as the player, seen from the outside
 export { dye, loadSpots } from './3d/dye.js';
+export { createCoat, prepareFinish, warmFinish } from './3d/coat.js';
 export { createDouble, createFigure } from './3d/figure.js';
 export { TAKE_STEP, createTake } from './3d/take.js';
 // Figures on joints that walk, strike and fall, and the way for a crowd of them
@@ -122,7 +123,7 @@ export { createIdle } from './3d/idle.js';
 export { createPlace } from './3d/places.js';
 export { lightFromScene } from './3d/surroundings.js';
 export { loadModel, loadPicture } from './3d/models.js';
-export { loadDrafts, preparePiece, warmPiece } from './3d/pieces.js';
+export { loadDrafts, openLook, prepareModel, preparePiece, warmModel, warmPiece } from './3d/pieces.js';
 export { breath, gradually, later, makeSurface, pace, rough, tiled } from './3d/surfaces.js';
 export { box, turned } from './3d/shapes.js';
 // Multiplayer straight between browsers (net/)
