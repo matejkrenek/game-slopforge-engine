@@ -20,7 +20,7 @@ const MOVES = {
   brows: { time: 1.1, into: 0.14, out: 0.4, shut: -0.3, brow: 1, share: 2 },
   narrow: { time: 1.6, into: 0.2, out: 0.35, shut: 0.38, brow: -0.7, share: 3 },
   aside: { time: 1.3, into: 0.05, out: 0.05, shut: 0.12, brow: 0, aside: 26, share: 3 },
-  wide: { time: 0.9, into: 0.08, out: 0.5, shut: -0.8, brow: 1, share: 0 }
+  wide: { time: 0.9, into: 0.08, out: 0.5, shut: -0.55, brow: 1, share: 0 }
 };
 const OFTEN = Object.entries(MOVES).flatMap(([name, { share }]) => Array(share).fill(name));
 
