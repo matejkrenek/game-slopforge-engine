@@ -27,7 +27,7 @@ import { loadModel } from './models.js';
 import { aimed, createBallistics } from './ballistics.js';
 import { scatter } from './scatter.js';
 import { createBodies } from './bodies.js';
-import { createGunfire } from './gunfire.js';
+import { createGunfire, flashOf } from './gunfire.js';
 import { createMarks } from './marks.js';
 import { createRecoil } from './recoil.js';
 import { glide } from './spring.js';
@@ -51,7 +51,7 @@ function hide(root) {
 
 export async function createFirearm(stage, { model, round, mechanics, shooting, hands: worn = null }, { most = 200, fire = {}, held = true } = {}) {
   const { scene, person, picture = null, outside = false } = stage, C = shooting.case, weapon = createPistol(mechanics);
-  const [gun, one, arms] = await Promise.all([loadModel(model), loadModel(round), worn && createArms(worn.model, { ...worn, outside })]), nodes = Object.fromEntries(gun.parts), rounds = [];
+  const [gun, one, arms] = await Promise.all([loadModel(model), loadModel(round), worn && createArms(worn.model, { ...worn, outside, picture, seen: () => stage.loop?.running ?? true })]), nodes = Object.fromEntries(gun.parts), rounds = [];
   const put = (name, into) => { const g = into ?? new THREE.Group(); if (!into) { g.name = name; gun.root.add(g); nodes[name] = g; } const copy = one.root.clone(true); copy.traverse(o => { o.castShadow = false; }); g.add(copy); rounds.push([name, copy]); };
   for (const name of gun.parts.keys()) if (/^mag_round_/.test(name)) put(name, nodes[name]);
   put('round_chamber'); put('round_feed');
@@ -63,7 +63,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   if (arms) arms.onDress = () => { if (isHeld()) stage.wear(arms.root); };
   if (hands) { for (const side of ['right', 'left']) hands.hold(side, worn[side] ?? null, { time: 0 }); }
 
-  const recoil = createRecoil(shooting.recoil), gunfire = createGunfire(scene, { held: !outside, ...fire }), marks = new Map(), queue = [];
+  const recoil = createRecoil(shooting.recoil), gunfire = createGunfire(scene, { held: !outside, lamp: flashOf(person, scene), ...fire }), marks = new Map(), queue = [];
   const clean = new Set(), limits = new Map(), known = new Set();   // object: the most marks on it, surfaces with marks ready
   const bullets = createBallistics({ drag: shooting.drag, parent: scene, onHit: struck });
   bullets.look = pick(['bullet']);
