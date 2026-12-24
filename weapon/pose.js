@@ -101,18 +101,18 @@ const restOf = o => {
   return rest;
 };
 export function applyPose(nodes, pose) {
-  for (const p of Object.values(pose)) if (p.to && nodes[p.to]) restOf(nodes[p.to]);   // before anything moves
-  for (const [part, p] of Object.entries(pose)) {
-    const o = nodes[part];
+  for (const part in pose) { const { to } = pose[part]; if (to && nodes[to]) restOf(nodes[to]); }   // before anything moves
+  for (const part in pose) {
+    const p = pose[part], o = nodes[part];
     if (!o) continue;
     const rest = restOf(o);
     o.visible = p.visible;
     if (p.off) continue;
     // `local: true` in the pose moves along the part's own axes
-    rest.turned.set(...p.pos);
+    rest.turned.fromArray(p.pos);
     if (p.local) rest.turned.applyQuaternion(rest.quaternion);
     o.position.copy(rest.position).add(rest.turned);
-    rest.euler.set(...p.rot);
+    rest.euler.set(p.rot[0], p.rot[1], p.rot[2]);
     o.quaternion.copy(rest.quaternion).multiply(rest.turn.setFromEuler(rest.euler));
     o.scale.copy(rest.scale);
     o.scale.x *= p.scale[0]; o.scale.y *= p.scale[1]; o.scale.z *= p.scale[2];
