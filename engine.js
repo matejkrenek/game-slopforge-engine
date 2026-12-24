@@ -88,7 +88,7 @@ export { createWeaponPanel } from './weapon/panel.js';
 // Realistic 3D in first person (3d/)
 export { createStage3d } from './3d/stage.js';
 export { createPicture } from './3d/picture.js';
-export { QUALITY } from './3d/quality.js';
+export { DETAILS, graphics, QUALITY } from './3d/quality.js';
 export { createPerson } from './3d/person.js';
 export { createFirearm } from './3d/firearm.js';
 export { createArms, FINGERS } from './3d/arms.js';

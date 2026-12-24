@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { SITUATIONS, createMusic } from '../sound/music.js';
 import { onSound } from '../sound/allowed.js';
 import { createEffects } from '../sound/effects.js';
+import { fullscreen } from '../lib/fullscreen.js';
 import { openStore } from '../lib/store.js';
 import { createUiSounds } from '../ui/sounds.js';
 import { createUI, HEIGHT } from '../ui/runtime.js';
@@ -18,18 +19,18 @@ import { createInput } from '../2d/input.js';
 import { HELD, createPicture } from './picture.js';
 import { createPerson } from './person.js';
 import { createSenses } from './senses.js';
-import { createWatch, QUALITY } from './quality.js';
+import { createWatch, graphics, QUALITY } from './quality.js';
 import { darkness, lightFromScene, lightGradually } from './surroundings.js';
 
 const isScreen = d => d?.id === 'theme' ? !!SKINS[d.skin] : typeof d?.name === 'string' && Array.isArray(d.els) && d.els.every(e => ELEMENTS[e?.type] && /^[lcr][tcb]$/.test(e.a) && [e.x, e.y, e.w, e.h].every(Number.isFinite));
-const KEY = 'quality3d', LOCK_REST = 1300;   // a browser refuses to take the mouse again right after Esc
+const LOCK_REST = 1300;   // a browser refuses to take the mouse again right after Esc
 
 // options:
 //   build(stage)   async, once before the first start: fills stage.scene, may load models
 //   light          [x, y, z] the place from which the light of the surroundings is taken (the eyes at the start)
 //   look           values of the picture, see picture.js
 //   person         values of the player, see person.js
-//   quality        'auto' (from the highest down until it is smooth), 'high', 'medium' or 'low'. What the player chose by setQuality wins
+//   quality        'auto' (from the highest down until it is smooth), 'high', 'medium' or 'low'. What the player chose in `graphics` of quality.js wins
 //   actions        controls, see 2d/input.js. `aim` is the right button of the mouse, `run` Shift, `leanLeft` and `leanRight` Q and E, `crouch` C (a slide out of a run), `jump` Space
 //   live           ids of screens during which the game runs and the mouse belongs to it (['hud'])
 //   away           id of the screen shown when the player lets the mouse go by Esc. A click on it outside its buttons goes back
@@ -47,12 +48,11 @@ export function createStage3d(host, options = {}) {
   host.style.overflow = 'hidden';
   host.prepend(canvas, paper);
 
-  let chosen = options.quality ?? 'auto';
-  try { const kept = localStorage.getItem(KEY); if (kept === 'auto' || QUALITY[kept]) chosen = kept; } catch {}
-  const scene = new THREE.Scene(), person = createPerson(options.person), picture = createPicture(canvas, { ...options.look, quality: chosen === 'auto' ? 'high' : chosen });
+  const quality = () => graphics.quality ?? options.quality ?? 'auto', level = () => quality() === 'auto' ? 'high' : quality();
+  const scene = new THREE.Scene(), person = createPerson(options.person), picture = createPicture(canvas, { ...options.look, quality: level(), details: graphics.details() });
   scene.add(person.hand);
   const first = { ...picture.look }, places = new Set();
-  let W = 640, H = HEIGHT, saved = [], moods = {}, screens = [], mood = null, song = false, quiet = () => {}, used = null, drag = null, watch = createWatch(picture), last = live[0], locked = false, free = false, released = -1e9, asking = 0, built = null, turn = 0, done = false, here = null, busy = 0;
+  let W = 640, H = HEIGHT, saved = [], moods = {}, screens = [], mood = null, song = false, quiet = () => {}, used = null, clicked = false, drag = null, watch = null, last = live[0], locked = false, free = false, released = -1e9, asking = 0, built = null, turn = 0, done = false, here = null, busy = 0;
   const input = createInput(paper, { get w() { return W; }, get h() { return H; }, toWorld: (x, y) => ({ x, y }) }, { ...options, actions: { aim: ['Mouse2', 'Pad6'], run: ['ShiftLeft', 'ShiftRight', 'Pad10'], leanLeft: ['KeyQ'], leanRight: ['KeyE'], crouch: ['KeyC'], jump: ['Space'], ...options.actions } });
   const senses = createSenses();
   const sfx = createEffects({ reach: 60, side: 5, ...options.hearing }), uiSounds = createUiSounds(), music = createMusic();
@@ -71,6 +71,7 @@ export function createStage3d(host, options = {}) {
 
   function use(el) {
     const [kind, id] = (el.action ?? '').split(':');
+    if (clicked && !id?.startsWith('fullscreen')) fullscreen.back();   // browsers let only a click do it, not Esc
     if (options.onUse?.(el, kind, id, stage) === false) return;
     if (kind === 'go') { uiSounds.use(el); return live.includes(id) ? enter(id) : stage.show(id); }
     const c = COMMANDS[id], ok = c?.run?.(data, () => sampleData(models), models) !== false;
@@ -129,7 +130,7 @@ export function createStage3d(host, options = {}) {
         person.update(real * loop.speed, input.move, input.down('aim'), input.down('run'));
         senses.update(real * loop.speed);
         options.frame?.(real * loop.speed, stage);
-        if (chosen === 'auto' && !document.hidden) watch(real);
+        if (quality() === 'auto' && !document.hidden) watch(real);
       } else input.step();
       picture.shock = senses.shock;
       if (!busy && !stage.still) picture.render(scene, person.camera, person.hand.children.length ? person.heldCamera : null, person.bent > 0.5);
@@ -167,7 +168,7 @@ export function createStage3d(host, options = {}) {
   });
   for (const type of ['pointerup', 'pointercancel']) on(paper, type, e => {
     if (drag?.id === e.pointerId) drag = null;
-    if (used === e.pointerId) { used = null; ui.up(type === 'pointerup' ? point(e) : null); return; }
+    if (used === e.pointerId) { used = null; clicked = type === 'pointerup'; try { ui.up(clicked ? point(e) : null); } finally { clicked = false; } return; }
     if (!input.lift(e.pointerId)) input.release('Mouse' + Math.max(0, e.button));
   });
   on(paper, 'pointerleave', () => ui.move(null));
@@ -216,6 +217,20 @@ export function createStage3d(host, options = {}) {
     await lightGradually(picture.renderer, scene, eyes());
   }
 
+  // What the player chose for the picture. A stage that does not run takes it when it starts
+  let applied = '';
+  function apply() {
+    loop.most = graphics.fps;
+    const now = quality(), details = graphics.details(), key = now + JSON.stringify(details);
+    if (key === applied) return;
+    applied = key;
+    picture.setQuality(level(), details);
+    watch = createWatch(picture, () => graphics.fps ? Math.min(50, graphics.fps * 0.8) : 50);   // a limit is not a slow picture
+  }
+  apply();
+  const calm = graphics.on(() => { if (loop.running) apply(); });
+  const deaf = fullscreen.onEscape(() => { if (!loop.running) return; if (!isLive()) { if (performance.now() - released > 400) ui.key('Escape'); } else if (away) stage.show(away); });   // the browser has taken Esc and left the whole screen
+
   function dress(object) { object?.traverse(o => { if (o.isMesh) { o.layers.set(HELD); o.receiveShadow = true; } }); }
 
   const stage = {
@@ -223,15 +238,9 @@ export function createStage3d(host, options = {}) {
     time: 0,   // seconds of the game, it stands while paused
     get paused() { return loop.paused; },
     get size() { return { w: W, h: H }; },
-    get quality() { return chosen; },
-    // 'auto', 'high', 'medium' or 'low', remembered in this browser
-    setQuality(id) {
-      if (id !== 'auto' && !QUALITY[id]) return;
-      chosen = id;
-      try { localStorage.setItem(KEY, id); } catch {}
-      picture.setQuality(id === 'auto' ? 'high' : id);
-      watch = createWatch(picture);
-    },
+    get quality() { return quality(); },
+    // 'auto', 'high', 'medium' or 'low', remembered in this browser for all stages. More in `graphics` of quality.js
+    setQuality: id => graphics.choose(id),
     // Puts an object into the hand, null = nothing. pose is described at hold() in person.js. Call again after parts with a mesh were added to it
     hold(object, pose) {
       person.hold(object, pose);
@@ -319,6 +328,7 @@ export function createStage3d(host, options = {}) {
       await built;
       if (mine !== turn) return stage;   // stopped while loading
       layout();
+      apply();
       resize();
       uiSounds.prepare(screens);
       loop.start();
@@ -330,7 +340,7 @@ export function createStage3d(host, options = {}) {
     stop() { turn++; clearTimeout(asking); loop.stop(); senses.reset(); if (locked) document.exitPointerLock(); input.clear(); sfx.stop(); uiSounds.stop(); quiet(); music.stop(); song = false; },
     resize,
     dispose() {
-      stage.stop(); off.abort(); watcher.disconnect();
+      stage.stop(); off.abort(); calm(); deaf(); watcher.disconnect();
       for (const p of places) if (p !== here) { scene.add(p.scene); p.surroundings?.dispose(); }
       scene.traverse(o => { if (!o.isMesh) return; o.geometry.dispose(); for (const m of [o.material].flat()) { for (const v of Object.values(m)) if (v?.isTexture) v.dispose(); m.dispose(); } });
       scene.userData.surroundings?.dispose();

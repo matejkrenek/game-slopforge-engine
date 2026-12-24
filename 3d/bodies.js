@@ -21,7 +21,15 @@ export function createBodies({ most = 200, onHit = () => {}, onRest = () => {}, 
   function push(b, impulse) { b.velocity.addScaledVector(impulse, 1 / b.mass); b.spin.add(turned(b, u.copy(rel).cross(impulse))); }
   const weight = (b, way) => 1 / b.mass + turned(b, u.copy(rel).cross(way)).cross(rel).dot(way);
 
+  // It moves in hundreds of small steps and there are hundreds of boxes, so those too far away for all of the steps are left out at once
+  function gather(b, dt) {
+    const { x, y, z } = b.position, far = b.length + b.radius + 0.02 + (b.velocity.length() + b.spin.length() * b.length + gravity * dt) * dt * 1.5;
+    const { near } = b;
+    near.length = 0;
+    for (let i = 0; i < solids.length; i++) { const { min: lo, max: hi } = solids[i]; if (x > lo.x - far && x < hi.x + far && y > lo.y - far && y < hi.y + far && z > lo.z - far && z < hi.z + far) near.push(solids[i]); }
+  }
   function step(b, dt, late) {
+    const { near } = b;
     b.velocity.y -= gravity * dt;
     b.position.addScaledVector(b.velocity, dt);
     dq.set(b.spin.x * dt / 2, b.spin.y * dt / 2, b.spin.z * dt / 2, 0).multiply(b.quaternion);
@@ -29,16 +37,20 @@ export function createBodies({ most = 200, onHit = () => {}, onRest = () => {}, 
     a.set(0, 0, 1).applyQuaternion(b.quaternion);
     const reach = b.length / 2 + b.radius, c = b.position;
     let touch = null, hard = 0;
-    for (const { min: lo, max: hi, surface } of solids) {
+    for (let i = 0; i < near.length; i++) {
+      const { min: lo, max: hi, surface } = near[i];
       if (c.x < lo.x - reach || c.x > hi.x + reach || c.y < lo.y - reach || c.y > hi.y + reach || c.z < lo.z - reach || c.z > hi.z + reach) continue;
       // The side of the box the body is at
-      const far = [c.x - hi.x, lo.x - c.x, c.y - hi.y, lo.y - c.y, c.z - hi.z, lo.z - c.z];
-      let side = 0;
-      for (let i = 1; i < 6; i++) if (far[i] > far[side]) side = i;
+      let side = 0, far = c.x - hi.x;
+      if (lo.x - c.x > far) { side = 1; far = lo.x - c.x; }
+      if (c.y - hi.y > far) { side = 2; far = c.y - hi.y; }
+      if (lo.y - c.y > far) { side = 3; far = lo.y - c.y; }
+      if (c.z - hi.z > far) { side = 4; far = c.z - hi.z; }
+      if (lo.z - c.z > far) side = 5;
       const axis = 'xyz'[side >> 1], sign = side & 1 ? -1 : 1;
       n.set(0, 0, 0)[axis] = sign;
       const s = SURFACES[surface] ?? SURFACES.concrete;
-      for (const end of [-0.5, 0.5]) {
+      for (let end = -0.5; end < 1; end++) {
         // The lowest point of the rim at this end
         rel.copy(a).multiplyScalar(end * b.length);
         t.copy(n).addScaledVector(a, -a.dot(n));
@@ -46,7 +58,7 @@ export function createBodies({ most = 200, onHit = () => {}, onRest = () => {}, 
         if (l > 1e-4) rel.addScaledVector(t, -b.radius / l);
         p.copy(c).add(rel);
         const deep = sign > 0 ? hi[axis] - p[axis] : p[axis] - lo[axis];
-        if (deep <= 0 || ['x', 'y', 'z'].some(k => k !== axis && (p[k] < lo[k] || p[k] > hi[k]))) continue;
+        if (deep <= 0 || side > 1 && (p.x < lo.x || p.x > hi.x) || side >> 1 !== 1 && (p.y < lo.y || p.y > hi.y) || side < 4 && (p.z < lo.z || p.z > hi.z)) continue;
         touch = s; b.surface = surface;
         vel.copy(b.spin).cross(rel).add(b.velocity);
         const into = -vel.dot(n);
@@ -78,13 +90,17 @@ export function createBodies({ most = 200, onHit = () => {}, onRest = () => {}, 
     },
     // The oldest one goes when there are more than `most`. Returns the body, anything else in the options stays on it
     add({ position, quaternion, velocity, spin, radius = 0.0049, length = 0.019, mass = 0.004, bounce = 1, late = 0, ...more }) {
-      const b = { ...more, position: position.clone(), quaternion: quaternion.clone(), velocity: velocity.clone(), spin: spin.clone(), radius, length, mass, bounce, along: mass * radius * radius * 0.8, across: mass * (radius * radius * 0.4 + length * length / 12), age: 0, last: -1, hits: 0, calm: 0, asleep: false, surface: '' };
+      const b = { ...more, position: position.clone(), quaternion: quaternion.clone(), velocity: velocity.clone(), spin: spin.clone(), radius, length, mass, bounce, along: mass * radius * radius * 0.8, across: mass * (radius * radius * 0.4 + length * length / 12), age: 0, last: -1, hits: 0, calm: 0, asleep: false, surface: '', near: [] };   // near = solids it can reach now
       list.push(b);
       if (list.length > most) list.shift();
       this.move(b, late);
       return b;
     },
-    move(b, dt) { while (dt > 1e-7 && !b.asleep) { const h = min(dt, STEP); dt -= h; step(b, h, dt); } },
+    move(b, dt) {
+      if (b.asleep) return;
+      gather(b, dt);
+      while (dt > 1e-7 && !b.asleep) { const h = min(dt, STEP); dt -= h; step(b, h, dt); }
+    },
     update(dt) { for (const b of list) if (!b.asleep) this.move(b, dt); else b.age += dt; },
     clear() { list.length = 0; }
   };
