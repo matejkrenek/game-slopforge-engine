@@ -14,6 +14,19 @@ export function stepLength(speed, crouch = 0) {
   return mix(x, y, clamp((speed - a) / (b - a), 0, 1)) * mix(1, 0.8, crouch);
 }
 
+// The same from the first point to the last one, before and after them it stays: const knee = track([[0, 0.3], [0.2, 1.9], [0.6, 0]]); knee(t)
+export function track(points) {
+  const n = points.length, slope = points.map(([b, y], i) => { if (!i || i === n - 1) return 0; const [a, x] = points[i - 1], [c, z] = points[i + 1], l = (y - x) / (b - a), r = (z - y) / (c - b); return l * r <= 0 ? 0 : 2 * l * r / (l + r); });
+  return t => {
+    if (t <= points[0][0]) return points[0][1];
+    if (t >= points[n - 1][0]) return points[n - 1][1];
+    let i = n - 2;
+    while (points[i][0] > t) i--;
+    const [a, x] = points[i], [b, y] = points[i + 1], d = b - a, k = (t - a) / d, k2 = k * k, k3 = k2 * k;
+    return x * (2 * k3 - 3 * k2 + 1) + y * (3 * k2 - 2 * k3) + d * (slope[i] * (k3 - 2 * k2 + k) + slope[i + 1] * (k3 - k2));
+  };
+}
+
 // A smooth closed curve through [[u, value], ...], u from 0 to 1: const knee = loop([[0, 0.3], [0.15, 0.7], [0.7, 1.9]]); knee(u). Joint angles of real people are given like this
 export function loop(points) {
   const n = points.length, at = i => { const k = ((i % n) + n) % n; return [points[k][0] + floor(i / n), points[k][1]]; };

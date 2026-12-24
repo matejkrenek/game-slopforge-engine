@@ -2,16 +2,16 @@
 //   const doll = createRagdoll({ points: [{ at: [x, y, z], r: 0.05, w: 1 }], sticks: [[0, 1]], limits: [[0, 2, shortest, longest]] }, { solids });
 //   doll.push(1, [x, y, z]); doll.update(dt);
 // sticks: [a, b, length (as it is at the start), radius of what is around its middle, so that a limb does not go through an edge]. tone: [[a, b, strength 0 to 1, seconds in which it is gone]]: muscles that still keep two points as far apart as they were
-// stiff: [[points, rate, rate at the start, seconds in which the start is gone]], 1/s: how fast these points stop moving against each other, as joints with flesh around them do. Falling and tumbling as a whole is not braked
+// stiff: [[points around one joint, rate, rate at the start, seconds in which the start is gone, hold]]: rate, 1/s = how fast these points stop moving against each other, as a joint with flesh around it does; hold, m/s2 = what the joint withstands without moving at all, so that a limb stays as it fell. Falling and tumbling as a whole is not braked
 // Metres and seconds. r = radius of what is around the point, w = how easily it moves (1 / weight), v = its speed at the start
 const STEP = 1 / 360, ROUNDS = 3, GRIP = 0.05, STOP = 0.95, FAST = 9 * STEP, { min, max, hypot, sqrt, exp } = Math;   // STOP = how softly joints reach their limits: 1 = they are only put back, 0 = they bounce
 
 // bend(points) = more rules of the figure, such as knees that bend only forward, runs in every round
 export function createRagdoll({ points, sticks, limits = [], tone = [], stiff = [] }, { solids = [], floor = 0, gravity = 9.81, bend = () => {}, onHit = () => {} } = {}) {
   const P = points.map(({ at, r = 0.05, w = 1, v = [0, 0, 0] }) => ({ x: at[0], y: at[1], z: at[2], ox: at[0] - v[0] * STEP, oy: at[1] - v[1] * STEP, oz: at[2] - v[2] * STEP, r, w, quiet: 0 }));
-  const between = (a, b) => hypot(P[a].x - P[b].x, P[a].y - P[b].y, P[a].z - P[b].z), S = sticks.map(([a, b, l, r = 0]) => ({ a, b, l: l ?? between(a, b), r, on: true })), M = tone.map(([a, b, k, fade]) => ({ a, b, k, fade, l: between(a, b) })), G = stiff.map(([of, rate, first = rate, fade = 1]) => ({ of: of.map(i => P[i]), rate, first, fade }));
-  const L = limits.map(([a, b, lo, hi = Infinity]) => ({ a, b, lo, hi, now: min(lo, between(a, b)) }));   // one that starts more folded opens slowly
-  let left = 0, calm = 0, age = 0, time = 0, near = [];   // near = solids that it can touch now
+  const between = (a, b) => hypot(P[a].x - P[b].x, P[a].y - P[b].y, P[a].z - P[b].z), S = sticks.map(([a, b, l, r = 0]) => ({ a, b, l: l ?? between(a, b), r, on: true })), M = tone.map(([a, b, k, fade]) => ({ a, b, k, fade, l: between(a, b) })), G = stiff.map(([of, rate, first = rate, fade = 1, hold = 0]) => ({ of: of.map(i => P[i]), rate, first, fade, hold }));
+  const L = limits.map(([a, b, lo, hi = Infinity]) => ({ a, b, lo, hi, now: min(lo, between(a, b)) }));   // one that starts more folded opens only by itself, it never lifts the body
+  let left = 0, calm = 0, age = 0, time = 0, near = [], ease = 1, had = Infinity;   // ease = how strongly joints are put back to their limits, had = energy after the last step, near = solids that it can touch now
   function pull(a, b, l) {
     let dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
     const d = sqrt(dx * dx + dy * dy + dz * dz) || 1e-6, k = (d - l) / d / (a.w + b.w);
@@ -19,8 +19,8 @@ export function createRagdoll({ points, sticks, limits = [], tone = [], stiff = 
     a.x += dx * a.w; a.y += dy * a.w; a.z += dz * a.w; b.x -= dx * b.w; b.y -= dy * b.w; b.z -= dz * b.w;
   }
   // Takes away a share of every movement that is not the one of a solid body: joints do not swing freely
-  function settle({ of, rate, first, fade }) {
-    const k = 1 - exp(-STEP * (rate + (first - rate) * max(0, 1 - time / fade)));
+  function settle({ of, rate, first, fade, hold }) {
+    let k = 1 - exp(-STEP * (rate + (first - rate) * max(0, 1 - time / fade)));
     let all = 0, x = 0, y = 0, z = 0, vx = 0, vy = 0, vz = 0;
     for (const p of of) { const m = 1 / p.w; all += m; x += p.x * m; y += p.y * m; z += p.z * m; vx += (p.x - p.ox) * m; vy += (p.y - p.oy) * m; vz += (p.z - p.oz) * m; }
     x /= all; y /= all; z /= all; vx /= all; vy /= all; vz /= all;
@@ -33,6 +33,11 @@ export function createRagdoll({ points, sticks, limits = [], tone = [], stiff = 
     const A = yy * zz - yz * yz, B = xz * yz - xy * zz, C = xy * yz - xz * yy, D = xx * zz - xz * xz, E = xy * xz - xx * yz, F = xx * yy - xy * xy, det = xx * A + xy * B + xz * C;
     if (!(det > 1e-12)) return;
     const wx = (A * lx + B * ly + C * lz) / det, wy = (B * lx + D * ly + E * lz) / det, wz = (C * lx + E * ly + F * lz) / det;
+    if (hold) {
+      let sum = 0;
+      for (const p of of) { const a = p.x - x, b = p.y - y, c = p.z - z; sum += ((p.x - p.ox - vx - (wy * c - wz * b)) ** 2 + (p.y - p.oy - vy - (wz * a - wx * c)) ** 2 + (p.z - p.oz - vz - (wx * b - wy * a)) ** 2) / p.w; }
+      k = min(1, k + hold * STEP * STEP / (sqrt(sum / all) || 1));
+    }
     for (const p of of) {
       const a = p.x - x, b = p.y - y, c = p.z - z;
       p.ox += (p.x - p.ox - vx - (wy * c - wz * b)) * k; p.oy += (p.y - p.oy - vy - (wz * a - wx * c)) * k; p.oz += (p.z - p.oz - vz - (wx * b - wy * a)) * k;
@@ -64,7 +69,7 @@ export function createRagdoll({ points, sticks, limits = [], tone = [], stiff = 
     age += STEP; time += STEP;
     let most = 0;
     for (const g of G) settle(g);
-    for (const l of L) l.now = min(l.lo, l.now + 0.25 * STEP);
+    for (const l of L) if (l.now < l.lo) l.now = min(l.lo, max(l.now, between(l.a, l.b)));
     const keep = 0.9993 - 0.017 * max(0, min(1, age - 1)) - 0.06 * max(0, min(1, age - 2.2));   // after the fall it comes to rest instead of creeping
     for (const p of P) {
       const x = p.x, y = p.y, z = p.z, k = keep * min(1, FAST / (hypot(x - p.ox, y - p.oy, z - p.oz) || 1)), vx = (x - p.ox) * k, vy = (y - p.oy) * k, vz = (z - p.oz) * k;
@@ -77,7 +82,9 @@ export function createRagdoll({ points, sticks, limits = [], tone = [], stiff = 
       for (const s of S) if (s.on) pull(P[s.a], P[s.b], s.l);
       for (const p of P) { p.bx = p.x; p.by = p.y; p.bz = p.z; }
       for (const { a, b, now, hi } of L) { const d = between(a, b); if (d < now) pull(P[a], P[b], now); else if (d > hi) pull(P[a], P[b], hi); }
+      if (ease < 1) for (const p of P) { p.cx = p.x; p.cy = p.y; p.cz = p.z; }
       bend(P);
+      if (ease < 1) for (const p of P) { p.x = p.cx + (p.x - p.cx) * ease; p.y = p.cy + (p.y - p.cy) * ease; p.z = p.cz + (p.z - p.cz) * ease; }
       for (const p of P) { p.ox += (p.x - p.bx) * STOP; p.oy += (p.y - p.by) * STOP; p.oz += (p.z - p.bz) * STOP; }
       if (near.length) for (const { a, b, r, on } of S) if (r && on) for (const box of near) {
         const p = P[a], q = P[b], o = out(box, (p.x + q.x) / 2, (p.y + q.y) / 2, (p.z + q.z) / 2, r);
@@ -92,13 +99,17 @@ export function createRagdoll({ points, sticks, limits = [], tone = [], stiff = 
         if (p.y < floor + p.r) touch(p, i, 0, 1, 0, floor + p.r - p.y);
       });
     }
+    // The dead have no strength: limits that would lift the body or make it faster give way
+    let have = 0;
+    for (const p of P) have += (((p.x - p.ox) ** 2 + (p.y - p.oy) ** 2 + (p.z - p.oz) ** 2) / 2 + gravity * STEP * STEP * p.y) / p.w;
+    ease = have > had ? max(0.12, ease - 0.25) : min(1, ease + 0.04); had = have;
     calm = most < (0.14 * STEP) ** 2 ? calm + STEP : 0;
     if (calm > 0.4 || age > 9) doll.asleep = true;
   }
   const doll = {
     points: P, sticks: S, asleep: false,
     // Adds speed to one point, m/s. It wakes the figure up
-    push(i, v) { const p = P[i]; p.ox -= v[0] * STEP; p.oy -= v[1] * STEP; p.oz -= v[2] * STEP; calm = 0; age = min(age, 0.4); doll.asleep = false; },
+    push(i, v) { const p = P[i]; p.ox -= v[0] * STEP; p.oy -= v[1] * STEP; p.oz -= v[2] * STEP; calm = 0; had = Infinity; age = min(age, 0.4); doll.asleep = false; },
     update(dt) { if (doll.asleep) return; look(); for (left = min(left + dt, 0.1); left >= STEP && !doll.asleep; left -= STEP) step(); }
   };
   return doll;

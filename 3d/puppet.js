@@ -90,10 +90,10 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
       fall({ part = 'chest', way = null, power = 1, at = null, off = false } = {}) {
         if (doll) return;
         const k = one.scale, speed = n => [(P[n].x - was[n].x) / last, (P[n].y - was[n].y) / last, (P[n].z - was[n].z) / last].map(x => max(-7, min(7, x)));
-        const points = JOINTS.map(([n, end, r, weight]) => { const p = end ? w.copy(end).multiplyScalar(k).applyQuaternion(Q[n]).add(P[n]) : P[n]; return { at: p.toArray(), r: r * k, w: 1 / weight, v: speed(n) }; });
-        doll = createRagdoll({ points, sticks: STICKS, limits: LIMITS.map(([a, b, lo, hi]) => [a, b, lo * k, hi && hi * k]), tone: toneOf(part), stiff: off ? STIFF.map(([of, ...how]) => [of.filter(i => i !== I.base && i !== I.crown), ...how]) : STIFF }, { solids, bend: bends, onHit: (i, speed, p) => onThud(one, JOINTS[i][0], speed, p) });
+        const points = JOINTS.map(([n, end, r], i) => { const p = end ? w.copy(end).multiplyScalar(k).applyQuaternion(Q[n]).add(P[n]) : P[n]; return { at: p.toArray(), r: r * k, w: 1 / DEAD[i], v: speed(n) }; });
+        doll = createRagdoll({ points, sticks: STICKS, limits: LIMITS.map(([a, b, lo, hi]) => [a, b, lo * k, hi && hi * k]), stiff: tensionOf(part, off) }, { solids, bend: bends, onHit: (i, speed, p) => onThud(one, JOINTS[i][0], speed, p) });
         if (off) for (const s of doll.sticks) if (s.a === I.neck && s.b === I.base) s.on = false;
-        doll.free = off; down = tries = 0;
+        doll.free = off; down = tries = strained.length = 0;
         if (way) knock(part, way, power * 1.6, at);
         if (part === 'head') { const s = sin(one.yaw), c = cos(one.yaw); for (const i of [I.kneeL, I.kneeR]) doll.push(i, [-s * 1.7, 0, -c * 1.7]); for (const i of [I.hipL, I.hipR]) doll.push(i, [0, -1.3, 0]); }   // nothing holds the knees any more
         flinch.clear(); one.given = null;
@@ -250,29 +250,34 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
     }
     function knock(part, way, power, at) {
       const place = i => { const { x, y, z } = doll.points[i]; return v.set(x, y, z); }, few = AROUND[part] && at ? 1.6 : 1;
-      for (const [i, share] of spread(part, at, place)) { const h = 3.2 * (part === 'head' ? 0.7 : 1) * power * share * few * min(1.6, doll.points[i].w * 1.8); doll.push(i, [way.x * h, way.y * h + 0.2 * h, way.z * h]); }
+      for (const [i, share] of spread(part, at, place)) { const h = 3.2 * (part === 'head' ? 0.7 : 1) * power * share * few * min(1.6, 1.8 / JOINTS[i][3]); doll.push(i, [way.x * h, way.y * h + 0.2 * h, way.z * h]); }
     }
     // How far joints go, as in a human: every bone stays in a cone, the shoulders turn only a little against the hips, knees bend only forward and elbows only back
+    // One that fell with a joint further than that is not pushed back, that would lift the body: the joint only never goes there again
+    const strained = [];
+    const beyond = (n, angle, most) => { const now = strained[n] = max(most, min(strained[n] ?? Infinity, angle)); return angle - now; };
     function bends(p) {
+      let n = 0;
       const hips = frame(p, HIPS, I.hipL, I.hipR, I.hipL, I.hipR, I.waist), ribs = frame(p, RIBS, I.armL, I.armR, I.waist, I.waist, I.neck);
       for (const [a, b, of, center, half, after, before] of CONES) {
-        if (b === I.crown && doll.free) continue;
+        if (b === I.crown && doll.free) { n++; continue; }
         const F = of === 'chest' ? ribs : hips;
         v.set(p[b].x - p[a].x, p[b].y - p[a].y, p[b].z - p[a].z).normalize();
         w.set(F[0] * center.x + F[3] * center.y + F[6] * center.z, F[1] * center.x + F[4] * center.y + F[7] * center.z, F[2] * center.x + F[5] * center.y + F[8] * center.z);
-        const over = v.angleTo(w) - half;
+        const over = beyond(n++, v.angleTo(w), half);
         if (over > 0) turnApart(p, after, before, p[a], v.cross(w).normalize(), over * 0.4);
       }
       // The waist turns about the line of the back
-      const L = p[I.armL], R = p[I.armR], sx = R.x - L.x, sy = R.y - L.y, sz = R.z - L.z, turned = -Math.atan2(sx * hips[6] + sy * hips[7] + sz * hips[8], sx * hips[0] + sy * hips[1] + sz * hips[2]), over = abs(turned) - TWIST;
+      const L = p[I.armL], R = p[I.armR], sx = R.x - L.x, sy = R.y - L.y, sz = R.z - L.z, turned = -Math.atan2(sx * hips[6] + sy * hips[7] + sz * hips[8], sx * hips[0] + sy * hips[1] + sz * hips[2]), over = beyond(n++, abs(turned), TWIST);
       if (over > 0) turnApart(p, UPSIDE, DOWNSIDE, p[I.waist], v.set(hips[3], hips[4], hips[5]), over * (turned > 0 ? -0.4 : 0.4));
       for (const [a, b, c, name, sign, after, before] of HINGES) {
         const A = p[a], B = p[b], C = p[c];
         v.set(B.x - A.x, B.y - A.y, B.z - A.z).normalize(); w.set(C.x - B.x, C.y - B.y, C.z - B.z).normalize();   // the upper and the lower bone
         X.set(1, 0, 0).applyQuaternion(Q[name]); X.addScaledVector(v, -X.dot(v)).normalize();
         const bent = Math.atan2(sign * w.dot(Z.crossVectors(v, X)), w.dot(v)), aside = sign > 0 ? Math.asin(max(-1, min(1, w.dot(X)))) : 0;
-        if (bent < 0 && bent > -2.4) turnApart(p, after, before, B, Y.copy(X).multiplyScalar(sign), bent * 0.4);
-        if (abs(aside) > ASIDE) turnApart(p, after, before, B, Y.crossVectors(X, w).normalize(), (aside - (aside > 0 ? ASIDE : -ASIDE)) * 0.1);
+        const back = beyond(n++, bent < -2.4 ? 0 : -bent, 0), side = beyond(n++, abs(aside), ASIDE);
+        if (back > 0) turnApart(p, after, before, B, Y.copy(X).multiplyScalar(sign), -back * 0.4);
+        if (side > 0) turnApart(p, after, before, B, Y.crossVectors(X, w).normalize(), side * (aside > 0 ? 0.4 : -0.4));
       }
     }
     // Turns two groups of points against each other about their joint. The figure as a whole neither moves nor turns by it
@@ -306,7 +311,8 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
         get(bend, b).sub(get(w, a)).normalize();   // where the bone goes
         // From the part it hangs on only swung there, then turned about itself as much as the joint lets it
         const base = root.copy(Q[parentOf(name)]);
-        if (c !== undefined) base.multiply(name.startsWith('arm') ? AHEAD.arm : AHEAD.thigh);   // from the middle of its cone, the opposite way has no turn of its own
+        const ahead = AHEAD[name.slice(0, -2)];
+        if (ahead) base.multiply(ahead);   // from the middle of its cone, the opposite way has no turn of its own
         q.setFromUnitVectors(v.copy(rest).applyQuaternion(base).normalize(), bend).multiply(base);
         r.copy(q).invert().multiply(Q[name]);
         let turn = 2 * Math.atan2(r.x * rest.x + r.y * rest.y + r.z * rest.z, r.w * rest.length());
@@ -316,7 +322,7 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
           v.set(p[b].x - (p[a].x + p[c].x) / 2, p[b].y - (p[a].y + p[c].y) / 2, p[b].z - (p[a].z + p[c].z) / 2).applyQuaternion(r.copy(q).invert());
           const much = soft(hypot(v.x, v.z) / one.scale / 0.06 - 0.3), want = Math.atan2(sign * v.x, sign * v.z) * -1;
           let off = want - turn; off -= Math.round(off / (2 * PI)) * 2 * PI;
-          if (abs(want) < most + 0.9) turn += max(-9 * last, min(9 * last, off * much * 0.4));   // one bent to the wrong side is on its way back
+          if (abs(want) < most + 0.9) turn += max(-14 * last, min(14 * last, off * much * 0.5));   // one bent to the wrong side is on its way back
         }
         turn = max(-most, min(most, turn));
         Q[name].copy(q).multiply(r.setFromAxisAngle(w.copy(rest).normalize(), turn)).normalize();
@@ -352,13 +358,9 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
   // On its feet: how strongly muscles keep each point in its place, the weapon keeps both hands together
   const HOLD = { hip: 170, waist: 180, arm: 170, neck: 170, base: 190, crown: 190, elbow: 150, wrist: 150, palm: 150, knee: 120, heel: 0, toe: 0 };
   const LIVELY = { points: Object.entries(J).map(([k, [, , , weight]]) => { const hold = HOLD[k.replace(/[LR]$/, '')]; return { w: hold ? 1 / weight : 0, hold }; }), sticks: [...STICKS, [I.wristL, I.wristR], [I.hipL, I.neck], [I.hipR, I.neck]], feet: [[I.heelL, I.toeL], [I.heelR, I.toeR]], hips: [I.hipL, I.hipR] };
-  // How stiff it still is when it falls: a shot into the head turns everything off at once, one into a leg that leg
-  const toneOf = part => { const [kind, side] = part.split('_'), all = kind === 'head' ? 0.1 : 1; return [
-    ...['L', 'R'].flatMap(s => [[I['hip' + s], I['heel' + s], (LEGS.includes(kind) && side === s ? 0 : 0.35) * all, 0.55], [I['arm' + s], I['wrist' + s], 0.08 * all, 0.5], [I['hip' + s], I.neck, 0.3 * all, 0.6]]),
-    [I.waist, I.crown, 0.2 * all, 0.5]].filter(t => t[2]); };
   // part, from, to, its rest direction, the end of the next bone for the upper one of a limb, radians it turns about itself. Upper ones come first
-  const DOWN = new THREE.Vector3(0, -1, 0), BONES = [['head', I.base, I.crown, CROWN, undefined, 0.9], ...['L', 'R'].flatMap(s => [['arm', 'elbow', 'arm_', DOWN, 'wrist', 1.5], ['elbow', 'wrist', 'fore_', DOWN, , 0.1], ['wrist', 'palm', 'hand_', PALM, , 1], ['hip', 'knee', 'thigh_', DOWN, 'heel', 0.9], ['knee', 'heel', 'shin_', DOWN, , 0.1], ['heel', 'toe', 'foot_', TOE, , 0.25]].map(([a, b, n, rest, c, most]) => [n + s, I[a + s], I[b + s], rest, I[c + s], most]))];
-  const AHEAD = { arm: new THREE.Quaternion().setFromAxisAngle(v.set(1, 0, 0), 1), thigh: new THREE.Quaternion().setFromAxisAngle(v.set(1, 0, 0), 0.84) };
+  const DOWN = new THREE.Vector3(0, -1, 0), BONES = [['head', I.base, I.crown, CROWN, undefined, 0.9], ...['L', 'R'].flatMap(s => [['arm', 'elbow', 'arm_', DOWN, 'wrist', 1.5], ['elbow', 'wrist', 'fore_', DOWN, , 0.1], ['wrist', 'palm', 'hand_', PALM, , 1], ['hip', 'knee', 'thigh_', DOWN, 'heel', 1.4], ['knee', 'heel', 'shin_', DOWN, , 0.1], ['heel', 'toe', 'foot_', TOE, , 0.25]].map(([a, b, n, rest, c, most]) => [n + s, I[a + s], I[b + s], rest, I[c + s], most]))];
+  const AHEAD = Object.fromEntries(Object.entries({ arm: 1, thigh: 0.84, fore: 1.2, shin: -1.2 }).map(([n, k]) => [n, new THREE.Quaternion().setFromAxisAngle(v.set(1, 0, 0), k)]));
   const NEXT = Object.fromEntries(['L', 'R'].flatMap(s => [['arm', 'fore'], ['fore', 'hand'], ['thigh', 'shin'], ['shin', 'foot']].map(([a, b]) => [`${a}_${s}`, `${b}_${s}`])));
   // Joints of a limp one: [the joint, point after it, on which part, middle of the cone in that part, its half in radians, points that move with it, those on the other side]
   const HIPS = new Array(9), RIBS = new Array(9), TWIST = 0.6, ASIDE = 0.25, restRibs = basis(new THREE.Quaternion(), v.subVectors(at.arm_R, at.arm_L), w.copy(NECK)).clone().invert();
@@ -377,8 +379,20 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
     to[6] = y * w - z * v; to[7] = z * u - x * w; to[8] = x * v - y * u;
     return to;
   }
-  // Joints do not swing freely: the trunk is the stiffest, limbs hang on it more loosely
-  const STIFF = [[[I.hipL, I.hipR, I.waist, I.armL, I.armR, I.neck, I.base, I.crown], 14, 26, 0.6], [JOINTS.map((_, i) => i), 2.2, 5, 0.6]];
+  // What the points weigh when nobody carries them any more, kg: the trunk is heavy, hands and feet only follow it
+  const DEAD = Object.keys(J).map(k => ({ hip: 9.5, waist: 13, arm: 7, neck: 4, base: 2, crown: 3.6, elbow: 2.2, wrist: 1.2, palm: 0.5, knee: 5.5, heel: 2.8, toe: 0.6 })[k.replace(/[LR]$/, '')]);
+  // Every joint has a tension of its own, see `stiff` in ragdoll.js: [points around it, rate, rate while muscles still hold, seconds until they let go, hold]
+  const back = [I.hipL, I.hipR, I.waist, I.armL, I.armR, I.neck], TENSION = [
+    ['neck', '', [I.armL, I.armR, I.neck, I.base, I.crown], 7, 18, 0.35, 3], ['back', '', back, 9, 22, 0.5, 5],
+    ...['L', 'R'].flatMap(s => { const i = k => I[k + s]; return [
+      ['arm', s, [I.armL, I.armR, I.waist, I.neck, i('elbow')], 2.5, 9, 0.3, 0.8], ['fore', s, [i('arm'), i('elbow'), i('wrist')], 3.5, 10, 0.3, 1], ['hand', s, [i('elbow'), i('wrist'), i('palm')], 9, 9, 1, 1.5],
+      ['thigh', s, [I.hipL, I.hipR, I.waist, i('knee')], 4, 14, 0.55, 1.2], ['shin', s, [i('hip'), i('knee'), i('heel')], 3, 16, 0.45, 0.8], ['foot', s, [i('knee'), i('heel'), i('toe')], 14, 14, 1, 3]
+    ]; })];
+  // A shot into the head turns all muscles off at once, one into a limb those of that limb
+  function tensionOf(part, off) {
+    const [kind, side = ''] = part.split('_'), legs = LEGS.includes(kind);
+    return TENSION.filter(([n]) => !off || n !== 'neck').map(([n, s, of, rate, first, fade, hold]) => [of, rate, kind === 'head' || side && s === side && LEGS.includes(n) === legs ? rate : first, fade * (0.8 + Math.random() * 0.4), hold]);
+  }
   const HINGES = sides(s => [['arm', 'elbow', 'arm_' + s, -1], ['hip', 'knee', 'thigh_' + s, 1]]).map(([a, b, n, sign]) => [a, b, I[(sign > 0 ? 'heel' : 'wrist') + n.at(-1)], n, sign, sign > 0 ? [I['heel' + n.at(-1)], I['toe' + n.at(-1)]] : [I['wrist' + n.at(-1)], I['palm' + n.at(-1)]], [a, b]]);
   const ENDS = { pelvis: [I.hipL, I.waist], chest: [I.waist, I.neck], head: [I.base, I.crown], ...Object.fromEntries(BONES.slice(1).map(([n, a, b]) => [n, [a, b]])) };
 

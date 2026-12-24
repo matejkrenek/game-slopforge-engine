@@ -4,7 +4,7 @@
 //   dye(material, null)                                      only the picture, for one that has its own colours
 // WHITE = how light the cloth in the pictures is. A colour given here comes out as it is, not darker
 import * as THREE from 'three';
-import { fileOf } from './models.js';
+import { fileOf } from './pictures.js';
 
 const WHITE = 0.6, pictures = new Map(), loading = new Map(), dyed = new WeakMap();
 

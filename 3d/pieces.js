@@ -5,43 +5,12 @@
 //                                              From then on a new piece is worn at once from its draft, sharp pictures come a moment later
 //   await warmPiece(piece)                     downloads it and reads its shape. Pictures stay packed, so all of the pieces of a game may be warm
 //   await preparePiece(piece)                  also unpacks the pictures, for the one that is about to be chosen
-import * as THREE from 'three';
-import { fileOf, loadShape, pieceOf } from './models.js';
+//   await warmModel(url), prepareModel(url)    the same for a whole model, such as a weapon or gloves. openLook(url) shows one, see below
+import { copyShape, loadShape, partsOf, pieceOf } from './models.js';
+import { fileOf, pictureOf, textureOf, unpack } from './pictures.js';
 
-const KEEP = 18, SHARP = 8, all = new Map(), idle = new Set(), drafts = new Map();   // unpacked pictures that nobody wears, one has 9 to 16 MB
+const drafts = new Map();
 export const keyOf = piece => { const { model, map } = pieceOf(piece); return model ? `${model} ${map ?? ''}` : ''; };
-
-function textureOf(image, colour) {
-  const t = new THREE.Texture(image);
-  t.flipY = false; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = SHARP; t.needsUpdate = true;
-  if (colour) t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-const unpack = (blob, ...part) => createImageBitmap(blob, ...part, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-
-// One picture: packed once it was needed, unpacked while somebody wears it
-function pictureOf(source, colour) {
-  let it = all.get(source.key);
-  if (it) return it;
-  let packed = null, texture = null, users = 0;
-  it = {
-    now: null,   // the texture, once it is unpacked
-    blob() { packed ??= source.blob().catch(e => { packed = null; throw e; }); return packed; },
-    take() {
-      users++; idle.delete(it);
-      texture ??= it.blob().then(blob => unpack(blob)).then(image => it.now = textureOf(image, colour)).catch(e => { texture = null; throw e; });
-      return texture;
-    },
-    drop() {
-      if (--users) return;
-      idle.add(it);
-      for (const old of idle) { if (idle.size <= KEEP) break; idle.delete(old); old.forget(); }
-    },
-    forget() { const gone = texture; texture = it.now = null; gone?.then(t => { t.dispose(); t.image.close(); }, () => {}); }
-  };
-  all.set(source.key, it);
-  return it;
-}
 
 // What wears a piece keeps it open until it has another one
 export function openPiece(piece) {
@@ -75,6 +44,51 @@ export function openPiece(piece) {
   };
   return one;
 }
+// A whole model that is only looked at and soon changed for another one, such as a weapon in a menu. show(ready) puts the pictures on: the small copies at once, then the sharp ones one by one, each after ready(texture).
+// It resolves when the model may be seen, which without small copies is when all of it is sharp. close() gives the pictures back, then only the small copies are on it
+export async function openLook(url) {
+  const { scene, sources } = await loadShape(url), materials = [];
+  const root = await copyShape(scene, (m, name) => { if (sources[name]) materials.push([m, sources[name]]); });
+  root.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
+  const slots = materials.flatMap(([m, list]) => Object.entries(list).filter(([, source]) => source).map(([slot, source]) => ({ m, slot, source, picture: pictureOf(source, slot === 'map') })));
+  const small = () => slots.every(({ source }) => drafts.has(source.id)), pictures = [...new Set([...slots].sort((a, b) => (b.slot === 'map') - (a.slot === 'map')).map(s => s.picture))];   // colours first
+  const put = (which, textureFor) => { for (const s of slots) if (which(s)) { if (!s.m[s.slot]) s.m.needsUpdate = true; s.m[s.slot] = textureFor(s); } };
+  const rough = () => { if (small()) put(() => true, s => drafts.get(s.source.id)); };
+  let turn = 0, seen = null;
+  async function sharpen(mine, quick, ready) {
+    const coming = pictures.map(p => p.take());
+    for (const t of coming) t.catch(() => {});
+    for (const [i, p] of pictures.entries()) {
+      const texture = await coming[i];
+      if (mine === turn) await ready?.(texture);
+      if (mine !== turn) return;
+      if (quick) put(s => s.picture === p, () => texture);
+    }
+    if (!quick) put(() => true, s => s.picture.now);
+  }
+  const look = {
+    root, ...partsOf(root),
+    show(ready) {
+      if (seen) return seen;
+      rough();
+      const quick = small(), sharp = sharpen(++turn, quick, ready);
+      sharp.catch(e => { if (quick) console.error(e); else look.close(); });   // it may be tried again
+      return seen = quick ? Promise.resolve() : sharp;
+    },
+    close() {
+      if (!seen) return;
+      seen = null; turn++;
+      rough();
+      for (const p of pictures) p.drop();
+    }
+  };
+  return look;
+}
+// The same two steps ahead for a whole model, also for one that comes by loadModel()
+const picturesIn = async url => [...new Set(Object.values((await loadShape(url)).sources).flatMap(list => Object.entries(list).filter(([, s]) => s).map(([slot, s]) => pictureOf(s, slot === 'map'))))];
+export async function warmModel(url) { await Promise.all((await picturesIn(url)).map(p => p.blob())); }
+export async function prepareModel(url) { const list = await picturesIn(url); try { await Promise.all(list.map(p => p.take())); } finally { for (const p of list) p.drop(); } }
+
 export const warmPiece = piece => openPiece(piece).warm();
 export async function preparePiece(piece) {
   const one = openPiece(piece);
@@ -83,6 +97,6 @@ export async function preparePiece(piece) {
 }
 export async function loadDrafts(url, { size, cells }) {
   const sheet = await unpack(await fileOf(url).blob());
-  await Promise.all(Object.entries(cells).map(async ([id, [x, y]]) => drafts.set(id, textureOf(await unpack(sheet, x, y, size, size), id.endsWith('-colour')))));
+  await Promise.all(Object.entries(cells).map(async ([id, [x, y]]) => drafts.set(id, textureOf(await unpack(sheet, x, y, size, size), /[-_]colour$/.test(id)))));
   sheet.close();
 }

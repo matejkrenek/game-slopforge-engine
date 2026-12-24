@@ -26,15 +26,21 @@ export function spareLamps(scene, count) {
   for (let i = 0; i < count; i++) { const lamp = new THREE.PointLight('#ffffff', 0, 0, 2); lamps.push(lamp); scene.add(lamp); }
 }
 
-// held: false = the weapon is not in a hand but in the world, brightness of the lamp in candelas
-export function createGunfire(scene, { brightness = 26, color = '#ffb066', floor = 0, random = Math.random, held = true, ...options } = {}) {
+// The lamp of one who shoots: all of the weapons that one person has share it, because only one of them fires, so another weapon is never another light in the scene
+const flashes = new WeakMap();
+export function flashOf(person, scene) {
+  if (!flashes.has(person)) { const lamp = scene.userData.lamps?.pop() ?? new THREE.PointLight('#ffffff', 0, 0, 2); scene.add(lamp); flashes.set(person, lamp); }
+  return flashes.get(person);
+}
+
+// lamp = one that is there already, see flashOf(). held: false = the weapon is not in a hand but in the world, brightness of the lamp in candelas
+export function createGunfire(scene, { brightness = 26, color = '#ffb066', floor = 0, random = Math.random, held = true, lamp: shared = null, ...options } = {}) {
   const rnd = (a, b) => a + random() * (b - a), ball = k => new THREE.Vector3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(k);
   const particles = createParticles3d(scene, { random, ...options }), emit = particles.emit;
   // Always in the scene: a new light would mean new shaders and a hitch at the first shot
-  const lamp = scene.userData.lamps?.pop() ?? new THREE.PointLight(color, 0, 0, 2), fire = { age: 1, power: 0, life: FLASH }, tint = new THREE.Color(color);
-  lamp.color.copy(tint);
+  const lamp = shared ?? scene.userData.lamps?.pop() ?? new THREE.PointLight(color, 0, 0, 2), spot = new THREE.Vector3(), fire = { age: 1, power: 0, life: FLASH }, tint = new THREE.Color(color);
   lamp.userData.held = 0.025;   // the weapon and the hands shade the arms behind them
-  scene.add(lamp);
+  if (!shared) scene.add(lamp);
   let heat = 0, quiet = 1, wisps = 0;
 
   return {
@@ -45,7 +51,8 @@ export function createGunfire(scene, { brightness = 26, color = '#ffb066', floor
     shot(at, way, power = 1, { flash = 1, smoke = 1, up = 0, side = 0, jet = 1 } = {}) {
       const fierce = power * flash * rnd(0.55, 1.25), life = Math.max(REAL, Math.min(1, this.pace) * FLASH), front = d => at.clone().addScaledVector(way, d);
       fire.age = 0; fire.power = fierce; fire.life = life;
-      lamp.position.copy(front(0.07));
+      spot.copy(front(0.07));
+      lamp.position.copy(spot); lamp.color.copy(tint); lamp.userData.fire = fire;   // it belongs to the last shot
       heat = Math.min(6, heat + 1); quiet = 0;
       // Fire: a white heart at the muzzle, tongues to the sides and a torn ball in front
       const lit = flash > 0.1;   // under that it all stays inside
@@ -106,11 +113,11 @@ export function createGunfire(scene, { brightness = 26, color = '#ffb066', floor
     // After them
     draw() {
       const k = fire.age < fire.life * 1.3 ? (1 - fire.age / (fire.life * 1.3)) ** 1.5 * fire.power : 0;
-      lamp.intensity = brightness * k;
-      particles.flash(lamp.position, [tint.r * k * 0.5, tint.g * k * 0.5, tint.b * k * 0.5]);
+      if (lamp.userData.fire === fire) lamp.intensity = brightness * k;
+      particles.flash(spot, [tint.r * k * 0.5, tint.g * k * 0.5, tint.b * k * 0.5]);
       particles.draw();
     },
     clear() { particles.clear(); fire.age = 1; heat = 0; quiet = 1; wisps = 0; },
-    dispose() { particles.dispose(); lamp.removeFromParent(); }
+    dispose() { particles.dispose(); if (!shared) lamp.removeFromParent(); }
   };
 }
