@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { joinCode } from './join.mjs';
 import { pageFiles } from './list.mjs';
 import { fonts, libraries } from './offline.mjs';
+import { toSlim } from '../3d/slim.js';
 import { settingsOf } from '../export/settings.mjs';
 
 const BAR = /<script src="(?:\.\/)?engine\/lib\/loading-bar\.js"><\/script>/;
@@ -16,7 +17,7 @@ if (!page.includes('<html')) throw new Error('index.html has no <html> element')
 for (const f of files) {
   const out = join(to, f.as);
   mkdirSync(dirname(out), { recursive: true });
-  copyFileSync(f.path, out);
+  if (!slim(f.path, out)) copyFileSync(f.path, out);
 }
 writeFileSync(join(to, 'index.html'), page.replace('<html', '<html data-dev="off"'));
 libraries(to);
@@ -26,6 +27,18 @@ writeFileSync(join(to, 'index.html'), withLoading(aboutGame(made.page)).replace(
 if (made.kept.length) console.log(`Not imported by anything, left as they are: ${made.kept.join(', ')}`);
 const all = readdirSync(to, { recursive: true }).map(f => statSync(join(to, f))).filter(s => s.isFile());
 console.log(`${all.length} files in ${to}, ${(all.reduce((sum, s) => sum + s.size, 0) / 2 ** 20).toFixed(1)} MB, ${made.ahead.length} of code at the start`);
+
+// Geometry of models gets two or three times smaller (3d/slim.js). false = nothing to do
+function slim(path, out) {
+  if (!path.endsWith('.gltf.json')) return false;
+  const gltf = JSON.parse(readFileSync(path, 'utf8')), uri = gltf.buffers?.length === 1 && gltf.buffers[0].uri;
+  if (gltf.slim || !uri || !uri.startsWith('data:')) return false;
+  const made = toSlim(gltf, Buffer.from(uri.slice(uri.indexOf(',') + 1), 'base64'));
+  if (!made) return false;
+  const { size, parts, bytes } = made;
+  writeFileSync(out, JSON.stringify({ ...gltf, buffers: [{ byteLength: gltf.buffers[0].byteLength }], slim: { size, parts, data: Buffer.from(bytes).toString('base64') } }));
+  return true;
+}
 
 // What the browser, search and links on social networks say about the game, from its export/export.json. A picture in a link needs the whole address, so it is there only with `url`
 function aboutGame(page) {

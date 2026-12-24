@@ -258,6 +258,8 @@ export function createStage3d(host, options = {}) {
     // Light of the surroundings again, after a large change of the scene
     relight(at = eyes()) { lightFromScene(picture.renderer, scene, at); },
     get place() { return here; },
+    // After things were added to a running stage: their programs and pictures are made ready before they are seen, the page goes on meanwhile
+    async settle() { await picture.compile(scene, person.camera); await picture.upload(scene); },
     still: false,   // true = the world is not drawn, for example when something else covers it
     get arriving() { return !!busy; },   // the picture stands still, a place is being prepared
     // Another place instead of this one, see places.js. Bullets and cases have to be told too, see firearm.js, forget(). Not twice at once
