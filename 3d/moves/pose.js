@@ -1,0 +1,21 @@
+// One posture of a figure as plain numbers, and how two of them are mixed. Everything is seen from the figure: metres, radians, x to its right, y up, front to -Z, zero = on the ground under the eyes.
+// Angles: pitch grows when the front goes up (a bow is negative), yaw to the left, roll to the left (the right side goes up)
+//   eyes       where the head is besides the eyes of the person. Only somebody seen from the outside: the arms and the weapon go with it, the view of a player never does
+//   pelvis, chest   how they are turned in space, not against each other: the back between them bends by itself. Where the pelvis is follows from the eyes and from these turns
+//   head       turned besides where the person looks. It looks there whatever the chest does
+//   hands      how both hands with the weapon are moved and turned around the middle of the chest, on top of first person. Only from the outside too
+//   R, L       a foot: x, z = the ankle of a flat foot, y = how high the lowest point of the sole is, pitch = the toes up (rolls over the heel) or the heel up (rolls over the ball), yaw, roll,
+//              down = 1 it carries weight and stays where it is in the world, 0 it swings, slack = metres it may be from its place before it takes a step there,
+//              out = where the knee goes to the side (0 = over the toes, positive = outwards), kneel = 1 the knee is put on the ground, also when the ankle has to move a little for it, pivot = 0: x, y, z are the ankle itself and the foot only turns around it
+const turned = () => ({ pitch: 0, yaw: 0, roll: 0 }), placed = () => ({ x: 0, y: 0, z: 0, ...turned() }), foot = () => ({ ...placed(), down: 1, slack: 0.12, out: 0, kneel: 0, pivot: 1 });
+export const createPose = () => ({ eyes: { x: 0, y: 0, z: 0 }, pelvis: turned(), chest: turned(), head: turned(), hands: placed(), R: foot(), L: foot() });
+const EMPTY = createPose(), PLACES = Object.keys(EMPTY).map(k => [k, Object.keys(EMPTY[k])]);
+export function copyPose(to, from) { for (const [k, keys] of PLACES) { const a = to[k], b = from[k]; for (const n of keys) a[n] = b[n]; } return to; }
+export const clearPose = to => copyPose(to, EMPTY);
+// Goes from `to` towards `from` by k
+export function mixPose(to, from, k) {
+  if (k <= 0) return to;
+  if (k >= 1) return copyPose(to, from);
+  for (const [name, keys] of PLACES) { const a = to[name], b = from[name]; for (const n of keys) a[n] += (b[n] - a[n]) * k; }
+  return to;
+}
