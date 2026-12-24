@@ -7,7 +7,7 @@ const OUT = 'code';   // all joined files lie in this one folder, so ../ is alwa
 const WORKER = /new URL\(\s*(['"])(\.[^'"]+\.js)\1\s*,\s*import\.meta\.url\s*\)/g;   // a module that runs on its own: a worker or a worklet
 const PICTURES = ['woff2', 'woff', 'ttf', 'png', 'jpg', 'jpeg', 'webp', 'svg', 'gif'];
 
-// site = folder with a finished page, whose libraries are already next to it. Returns { page: new text of index.html, ahead: files to load with the page, kept: modules left as they were }
+// site = folder with a finished page, whose libraries are already next to it. Returns { page: new text of index.html, ahead: files to load with the page, kept: modules left as they were, joined: modules that are inside }
 // Code is split where the game loads it by import(), so what players do not open is not downloaded. Names carry a hash of the content: a browser never mixes files of two versions
 export function joinCode(site, page) {
   const out = join(site, OUT);
@@ -86,5 +86,5 @@ export function joinCode(site, page) {
   const kept = [];
   for (const path of scripts) if (joined.has(name(path)) || /^(engine|vendor)\//.test(name(path))) rmSync(path); else kept.push(name(path));
   for (const f of joined) if (f.endsWith('.css') || /^vendor\/.*\.woff2$/.test(f)) rmSync(resolve(site, f), { force: true });   // fonts from the styles lie in code/ too
-  return { page, ahead: [...ahead], kept };
+  return { page, ahead: [...ahead], kept, joined };
 }

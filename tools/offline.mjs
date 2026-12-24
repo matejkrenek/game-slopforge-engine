@@ -3,13 +3,11 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdir
 import { tmpdir } from 'node:os';
 import { dirname, join, posix } from 'node:path';
 
-// The page takes libraries from a CDN and fonts from Google. A game that runs without the internet (an app, desktop/build.mjs) or on somebody else's page (export/formats/itch.mjs) has both laid next to it and the developer mode off for good
+// The page takes libraries from a CDN and fonts from Google. A game that runs without the internet (an app, desktop/build.mjs) or on somebody else's page (export/formats/itch.mjs) has both laid next to it
 export function offline(site) {
   libraries(site);
   fonts(site);
-  const path = join(site, 'index.html'), page = readFileSync(path, 'utf8').replace('data-dev="off"', 'data-dev="locked"');
-  if (/(?:src|href)="https?:/.test(page)) throw new Error('index.html still loads something from the internet');
-  writeFileSync(path, page);
+  if (/(?:src|href)="https?:/.test(readFileSync(join(site, 'index.html'), 'utf8'))) throw new Error('index.html still loads something from the internet');
 }
 
 // Lays the fonts that the page takes from Google next to it, from the same fonts in npm (Fontsource) with their licenses. The page knows only upright fonts by weight: family=Barlow+Condensed:wght@500;600

@@ -1,7 +1,7 @@
 // Puts the page for players into a folder, for a server of plain files such as GitHub Pages: node tools/site.mjs <folder of the project> <new folder>
-// It is the same page with the developer mode off (lib/dev.js). Its code is joined into a few small files (tools/join.mjs), libraries from a CDN and fonts from Google are inside (all of it needs npm), so that the game starts whenever its own server answers
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+// Players get only the game: every x.players.js of the engine and the game takes the place of its x.js, which turns off the developer mode for good and leaves the editors out, and of the views in project.js only the game itself stays. Its code is joined into a few small files (tools/join.mjs), libraries from a CDN and fonts from Google are inside (all of it needs npm), so that the game starts whenever its own server answers
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, posix, resolve } from 'node:path';
 import { joinCode } from './join.mjs';
 import { pageFiles } from './list.mjs';
 import { fonts, libraries } from './offline.mjs';
@@ -12,22 +12,51 @@ const BAR = /<script src="(?:\.\/)?engine\/lib\/loading-bar\.js"><\/script>/;
 const [from, to] = process.argv.slice(2).map(p => resolve(p));
 if (!from || !to) throw new Error('Usage: node tools/site.mjs <folder of the project> <new folder>');
 if (existsSync(to)) throw new Error(to + ' already exists');
-const game = settingsOf(from), files = pageFiles(from), page = readFileSync(join(from, 'index.html'), 'utf8');
-if (!page.includes('<html')) throw new Error('index.html has no <html> element');
+const game = settingsOf(from), files = pageFiles(from);
 for (const f of files) {
   const out = join(to, f.as);
   mkdirSync(dirname(out), { recursive: true });
   const model = f.path.endsWith('.gltf.json') && slim(JSON.parse(readFileSync(f.path, 'utf8')));
-  if (model) writeFileSync(out, JSON.stringify(model)); else copyFileSync(f.path, out);
+  const forPlayers = f.path.replace(/\.js$/, '.players.js');
+  if (model) writeFileSync(out, JSON.stringify(model)); else copyFileSync(f.path !== forPlayers && existsSync(forPlayers) ? forPlayers : f.path, out);
 }
-writeFileSync(join(to, 'index.html'), page.replace('<html', '<html data-dev="off"'));
+const editors = [...editorsOfEngine(), ...onlyGame()];
 libraries(to);
 fonts(to);
 const made = joinCode(to, readFileSync(join(to, 'index.html'), 'utf8'));
 writeFileSync(join(to, 'index.html'), withLoading(aboutGame(made.page)).replace('</head>', () => made.ahead.map(m => `<link rel="modulepreload" href="${m}">\n`).join('') + '</head>'));
+const inside = editors.filter(f => made.joined.has(f));
+if (inside.length) throw new Error(`The game itself imports an editor, players would get it: ${inside.join(', ')}`);
+const gone = left(made.kept);
+made.kept = made.kept.filter(f => !gone.has(f));
 if (made.kept.length) console.log(`Not imported by anything, left as they are: ${made.kept.join(', ')}`);
 const all = readdirSync(to, { recursive: true }).map(f => statSync(join(to, f))).filter(s => s.isFile());
 console.log(`${all.length} files in ${to}, ${(all.reduce((sum, s) => sum + s.size, 0) / 2 ** 20).toFixed(1)} MB, ${made.ahead.length} of code at the start`);
+
+// Modules of the views that players do not get
+function editorsOfEngine() {
+  return [...readFileSync(new URL('../lib/editors.js', import.meta.url), 'utf8').matchAll(/\bimport\('([^']+)'\)/g)].map(m => posix.join('engine/lib', m[1]));
+}
+// Takes all views but the game out of project.js. Each has to be on a line of its own, otherwise they cannot be told apart
+function onlyGame() {
+  const path = join(to, 'project.js'), text = readFileSync(path, 'utf8'), play = text.match(/\bstart\(\{[^}]*\bplay:\s*['"]([\w-]+)/)[1], out = [];
+  const rest = text.replace(/^[ \t]*\{ id: '([\w-]+)',.*\bload: \(\) => import\('([^']+)'\).*\n/gm, (line, id, file) => { if (id === play) return line; out.push(posix.normalize(file)); return ''; });
+  const loads = [...rest.matchAll(/\bload\b.*\bimport\(/g)].length;
+  if (loads !== 1) throw new Error(`project.js: write every view on a line of its own as { id: 'name', … load: () => import('./file.js')… }, so that players get only the view ${play}`);
+  writeFileSync(path, rest);
+  return out;
+}
+// The views that were taken out and what only they import. Nothing of the game asks for them, so they are not left lying next to it either
+function left(kept) {
+  const gone = new Set(), take = f => {
+    if (gone.has(f) || !kept.includes(f)) return;
+    gone.add(f);
+    for (const [, next] of readFileSync(join(to, f), 'utf8').matchAll(/(?:from|import)\s*\(?\s*['"](\.[^'"]+)['"]/g)) take(posix.join(posix.dirname(f), next));
+  };
+  editors.forEach(take);
+  gone.forEach(f => rmSync(join(to, f)));
+  return gone;
+}
 
 // What the browser, search and links on social networks say about the game, from its export/export.json. A picture in a link needs the whole address, so it is there only with `url`
 function aboutGame(page) {
