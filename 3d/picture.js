@@ -280,6 +280,8 @@ export function createPicture(canvas, { quality = 'high', details, ...look } = {
       renderer.setRenderTarget(before);
       await ready;
     },
+    // One picture goes to the graphics card and the page draws before the next one
+    async ready(texture) { if (renderer.properties.get(texture).__version === texture.version) return; renderer.initTexture(texture); await breath(); },
     // Pictures of materials go to the graphics card, a few between two pictures of the page
     async upload(scene) {
       const found = new Set();

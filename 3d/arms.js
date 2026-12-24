@@ -11,7 +11,8 @@
 // The model has bones upper, fore, twist (lower forearm, turns with the hand), hand and thumb1 to little3. In each +Y runs along it and +Z is the back of the finger or hand.
 import * as THREE from 'three';
 import { copyOf, dressed, flesh } from './fabric.js';
-import { loadModel, loadPicture, pieceOf } from './models.js';
+import { loadModel, loadShape, pieceOf } from './models.js';
+import { keyOf, openPiece } from './pieces.js';
 import { glide } from './spring.js';
 import { dye } from './dye.js';
 
@@ -198,8 +199,11 @@ export async function createArms(url, { shoulder = [0.19, -0.2, 0.18], elbow = [
     }
   }
   function paint(name, color, spots = null) { paints.set(name, { color, spots }); painted(); }
-  async function dressed(url, only, map) {
-    const models = await Promise.all([loadModel(url), loadModel(url)]);
+  // only = the name of the one mesh that is wanted, pictures = instead of those of the model
+  async function dressed(url, only, pictures) {
+    let models;
+    if (only) { const { clone } = await import('three/addons/utils/SkeletonUtils.js'), { scene } = await loadShape(url); models = [{ root: clone(scene) }, { root: clone(scene) }]; }
+    else models = await Promise.all([loadModel(url), loadModel(url)]);
     for (const f of models) materialsOf(f.root);
     mirrored(models[1].root);
     return [right, left].map((arm, i) => {
@@ -207,7 +211,7 @@ export async function createArms(url, { shoulder = [0.19, -0.2, 0.18], elbow = [
       models[i].root.updateMatrixWorld(true);
       models[i].root.traverse(o => { if (o.isSkinnedMesh && (!only || o.name === only)) list.push(o); });
       for (const o of list) {
-        if (map) { o.material = o.material.clone(); o.material.map = map; }
+        if (pictures) { o.material = Object.assign(o.material.clone(), pictures); o.castShadow = o.receiveShadow = true; }
         const { bones, boneInverses } = o.skeleton;
         o.bind(new THREE.Skeleton(bones.map(b => arm.bones[b.name]), boneInverses), o.bindMatrix);
         o.frustumCulled = false; o.material.side = THREE.DoubleSide;
@@ -235,15 +239,25 @@ export async function createArms(url, { shoulder = [0.19, -0.2, 0.18], elbow = [
     });
     painted();
   }
-  async function dress(name, piece, color, spots) {
-    const turn = (turns.get(name) ?? 0) + 1, { model, map } = pieceOf(piece), key = `${name} ${model} ${map ?? ''}`;
-    turns.set(name, turn);
-    if (model && !sets.has(key)) { const set = Promise.resolve(map && loadPicture(map)).then(picture => dressed(model, name, picture)); sets.set(key, set); set.catch(() => sets.delete(key)); }
-    const set = model && await sets.get(key);
-    if (turns.get(name) !== turn) return false;
-    if (set) pieces.set(name, set); else pieces.delete(name);
-    if (color !== undefined) paints.set(name, { color, spots });
+  // Asking again for what is there or on its way only changes its colour, see also pieces.js
+  function dress(name, piece, color, spots) {
+    const it = turns.get(name) ?? { key: '', wanted: 0, going: Promise.resolve(true), open: null }, key = keyOf(piece);
+    turns.set(name, it);
+    if (color !== undefined) { it.color = { color, spots }; if (key === it.key && it.there) paint(name, color, spots); }
+    if (key !== it.key) { it.key = key; it.there = false; it.going = change(it, name, piece, ++it.wanted); it.going.catch(() => { if (it.key === key) it.key = null; }); }
+    return it.going;
+  }
+  async function change(it, name, piece, turn) {
+    const open = piece ? openPiece(piece) : null;
+    try {
+      const pictures = open && (await open.shape(name), await open.pictures()), set = open && await dressed(pieceOf(piece).model, name, pictures);
+      if (it.wanted !== turn) { open?.close(); return false; }
+      if (set) pieces.set(name, set); else pieces.delete(name);
+    } catch (e) { open?.close(); throw e; }
+    it.there = true;
+    if (it.color) paints.set(name, it.color);
     put();
+    it.open?.close(); it.open = open;
     arms.onDress?.();
     return true;
   }
