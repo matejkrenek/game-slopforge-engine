@@ -17,7 +17,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
   heldCamera.layers.set(1);
   const hand = new THREE.Group();   // moves with the eyes, the thing in the hand is in it
   const tilted = [0, 0, 0].map(() => spring(130, 15)), shifted = { at: [0, 0, 0].map(() => glide(0.3)), turn: [0, 0, 0].map(() => glide(0.3)) }, shift = { at: ORIGIN, turn: ORIGIN };
-  let item = null, pose = null, vx = 0, vz = 0, aim = 0, aimSeen = 0, tuck = 0, phase = 0, moving = 0, haste = 0, lean = 0, leanSpeed = 0, room = 1, time = 0, foot = 0, carry = 0, work = 0, bent = 0, focus = null, side3 = 0, ahead = 0, vy = 0, leaping = 0, air = 0, hurried = false, rise = 0, sliding = false, slideWish = false, slideRest = 0;
+  let item = null, pose = null, vx = 0, vz = 0, aim = 0, aimSeen = 0, tuck = 0, phase = 0, moving = 0, haste = 0, lean = 0, leanSpeed = 0, room = 1, time = 0, foot = 0, carry = 0, work = 0, bent = 0, focus = null, side3 = 0, ahead = 0, vy = 0, leaping = 0, air = 0, hurried = false, rise = 0, sliding = false, slideWish = false, slideRest = 0, fell = 0;
   const slid = glide(0.3);
   slid.set(0);
   camera.rotation.order = 'YXZ';
@@ -25,6 +25,9 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
   const person = {
     camera, heldCamera, hand, walls,
     position: new THREE.Vector3(x, 0, z),   // of the feet
+    // Somebody whose place comes from elsewhere, such as a friend in multiplayer: { x, y, z, vx, vy, vz, crouching, leaning, sliding, air }, read in every update, null = walks by itself. yaw and pitch are set directly.
+    // Steps, the crouch, slides and the sway of the hands go on by themselves, walls do not stop such a person
+    led: null,
     yaw, pitch: 0, eye, sense, sway, zoom, fov, heldFov,
     kick: null,                         // what a shot does: { turn: [up, left, roll] of the thing around the wrist, push: [right, up, back], head: [up, left, roll] }, see recoil.js. After changing it call place()
     ready: false,                       // true = the thing is needed now (shooting, loading), so hurrying does not lower it
@@ -127,19 +130,22 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     time += dt;
     // Crouching. Starting to hurry stands up, there must be room for the head
     slideRest -= dt;
-    if (sliding && (!person.crouching || person.speed < slip.least)) { if (run) person.crouching = false; endSlide(); }
-    if (!sliding) { if (run && !hurried) person.crouching = false; hurried = run; }
+    const { led } = person;
+    if (led) { person.crouching = led.crouching; person.leaning = led.leaning; if (led.sliding !== sliding) { if (led.sliding) { sliding = true; person.onSlide?.(Math.hypot(led.vx, led.vz)); } else endSlide(); } }
+    else if (sliding && (!person.crouching || person.speed < slip.least)) { if (run) person.crouching = false; endSlide(); }
+    if (!sliding) { if (run && !hurried && !led) person.crouching = false; hurried = run; }
     if (person.crouching || squat.x > 0.4) run = false;
     const down = person.crouching || squat.x > 0.02 && roof() < person.position.y + person.eye + 0.1 ? 1 : 0;
     squat.x -= down; squat.step(dt); squat.x += down;
     // Walking: quick to start, quicker to stop, in the air the body only flies on
     const s = sin(person.yaw), c = cos(person.yaw), squatted = max(0, min(1, squat.x)), usual = mix(run ? runSpeed : speed, aimSpeed, aimSeen) * mix(1, lowSpeed / speed, squatted), top = air && hurried ? max(usual, person.speed) : usual, tx = (move.x * c + move.y * s) * top, tz = (-move.x * s + move.y * c) * top;
     const k = 1 - exp(-dt * (air ? 1.2 : move.x || move.y ? 9 : 13));
-    if (sliding) glideOn(dt, move.x * c + move.y * s, -move.x * s + move.y * c);
+    if (led) { vx = led.vx; vz = led.vz; }
+    else if (sliding) glideOn(dt, move.x * c + move.y * s, -move.x * s + move.y * c);
     else { vx += (tx - vx) * k; vz += (tz - vz) * k; }
     const p = person.position, ox = p.x, oz = p.z, meant = person.speed;
-    p.x += vx * dt; p.z += vz * dt;
-    for (let round = 0; round < 2; round++) for (const b of walls) {
+    if (led) { p.x = led.x; p.z = led.z; } else { p.x += vx * dt; p.z += vz * dt; }
+    if (!led) for (let round = 0; round < 2; round++) for (const b of walls) {
       if (b.min.y > p.y + mix(person.eye, low, squat.x) + 0.1 || b.max.y < p.y + STEP) continue;
       const nx = max(b.min.x, min(p.x, b.max.x)), nz = max(b.min.z, min(p.z, b.max.z)), dx = p.x - nx, dz = p.z - nz, d = Math.hypot(dx, dz);
       if (d >= radius) continue;
@@ -147,10 +153,10 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
       const out = [[p.x - b.min.x, -1, 0], [b.max.x - p.x, 1, 0], [p.z - b.min.z, 0, -1], [b.max.z - p.z, 0, 1]].sort((a, b) => a[0] - b[0])[0];   // inside: out by the shortest way
       p.x += out[1] * (out[0] + radius); p.z += out[2] * (out[0] + radius);
     }
-    vx = (p.x - ox) / dt; vz = (p.z - oz) / dt;
+    if (!led) { vx = (p.x - ox) / dt; vz = (p.z - oz) / dt; }
     const v = person.speed;
     if (v > meant * 1.01) { vx *= meant / v; vz *= meant / v; }   // pushed out of a wall, not walking
-    fly(dt);
+    if (led) flyLed(dt, led); else fly(dt);
     moving += ((air || sliding ? 0 : min(1, v / speed)) - moving) * (1 - exp(-dt * 8));
     haste += (max(0, min(1, (v - speed) / (runSpeed - speed))) * !sliding - haste) * (1 - exp(-dt * 8));
     if (!air && !sliding) phase += min(v, meant) * dt / (stride * mix(1, 0.8, squatted) * max(1, v / speed) ** 0.7) * PI;   // quicker steps are longer too
@@ -164,7 +170,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     const q = 1 - exp(-dt * 6);
     side3 += ((vx * c - vz * s) / speed - side3) * q; ahead += ((-vx * s - vz * c) / speed - ahead) * q;
     // Leaning to the side, as far as there is room for the head
-    if (run) person.leaning = 0;
+    if (run && !led) person.leaning = 0;
     room += (sideRoom(person.leaning || lean) - room) * (1 - exp(-dt * 40));
     leanSpeed += ((person.leaning * room - lean) * 256 - leanSpeed * 32) * dt;
     lean += leanSpeed * dt;
@@ -215,6 +221,14 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     person.onLand?.(-vy);
     vy = 0;
     if (slideWish) { slideWish = false; if (canSlide()) startSlide(); }
+  }
+  // The same for somebody who is led: only what is heard and how the body gives way
+  function flyLed(dt, led) {
+    const p = person.position;
+    vy = led.vy; p.y = led.y;
+    if (led.air) { if (!air) { fell = 0; if (vy > 0.5) person.onJump?.(); } air += dt; fell = max(fell, -vy); }
+    else if (air) { air = 0; fell = min(fell, 8); knees.v -= fell * 0.55; dip.v -= fell * 0.28; person.onLand?.(fell); }
+    if (!led.air) vy = 0;
   }
   const over = b => { const p = person.position; return Math.hypot(p.x - max(b.min.x, min(p.x, b.max.x)), p.z - max(b.min.z, min(p.z, b.max.z))) < radius - 0.01; };
   // The highest thing under the feet and the lowest over the head

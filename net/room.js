@@ -7,6 +7,8 @@ const SILENCE = 10, TRIES = 20;   // seconds without a word after which a player
 const LETTERS = 'abcdefghjkmnpqrstuvwxyz23456789';   // without those that look alike
 const now = () => performance.now() / 1000;
 const word = (n = 10) => Array.from(crypto.getRandomValues(new Uint32Array(n)), v => LETTERS[v % LETTERS.length]).join('');
+// Servers that tell a browser its address in the internet. More of them, so that one may be out of order. The TURN servers of PeerJS, which used to pass data on, no longer exist
+const REACH = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }] };
 const EVENTS = new Set(['join', 'leave', 'close']);   // of the room itself, no message can pretend to be one
 const nameOf = v => typeof v === 'string' ? v.trim().slice(0, 24) : '';
 const idOf = (game, code) => `slop-${String(game).replace(/[^a-z0-9]+/gi, '')}-${code}`;
@@ -46,7 +48,7 @@ async function meet(id, server) {
   if (!globalThis.RTCPeerConnection) throw new RoomError('page');
   await import('./peerjs.js');
   return new Promise((done, fail) => {
-    const peer = new globalThis.peerjs.Peer(id, { debug: 0, ...server });
+    const peer = new globalThis.peerjs.Peer(id, { debug: 0, config: REACH, ...server });
     let refused = false;
     const see = e => { if (/^(connect-src|webrtc)/.test(e.effectiveDirective)) { refused = true; end('page'); } };
     const timer = setTimeout(() => end('server'), TRIES * 1000);
