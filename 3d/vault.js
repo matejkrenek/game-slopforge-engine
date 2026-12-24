@@ -3,9 +3,10 @@
 //   const plan = findVault(walls, { x, y, z, dx, dz, speed, eye, low, radius });   null = nothing to go over there, or no room behind it
 //   placeAt(plan, t, out) = where the feet of the person are t seconds later: { x, y, z, vx, vy, vz, u }, whoever hangs under the eyes goes with them
 // walls = boxes { min, max }, (dx, dz) = the way it goes, a unit vector, y = of the feet, low = height of the eyes in a crouch
-// plan = { kind, x, y, z, dx, dz, near, far, top, land, floor, time, speed, out, peak, hand, at: { near, far } }
+// plan = { kind, x, y, z, dx, dz, near, far, top, thing, land, floor, time, speed, out, peak, hand, at: { near, far } }
 //   kind    'swing' both legs fly past at the side, for something narrow in a run, 'step' one foot steps on it, 'climb' up onto it and there it ends
 //   near, far, land   metres from the beginning: both edges of the thing and where the feet are on the ground again. top, floor = heights in the world of the thing and of the ground behind it
+//   thing   the box of `walls` it goes over, where the hand is
 //   time    s it takes, speed and out = m/s at the beginning and at the end, peak = how high the person is over it, hand = false: too low to lean on, only the legs go over, at = s when the body is over the edges
 export const VAULT = {
   least: 0.42, most: 1.4,    // m, what is lower is only jumped on, what is higher stops everybody
@@ -52,7 +53,9 @@ export function findVault(walls, { x, y, z, dx, dz, speed = 0, eye = 1.65, low =
     top = max(top, h);
   }
   const v = min(speed, 7), rise = max(0, top - y), quick = clamp(v / 5.5, 0, 1);
-  const plan = { kind: '', x, y, z, dx, dz, near, far, top, land: 0, floor: 0, time: 0, speed: v, out: 0, peak: 0, hand: true, at: { near: 0, far: 0 } };
+  const plan = { kind: '', x, y, z, dx, dz, near, far, top, thing: null, land: 0, floor: 0, time: 0, speed: v, out: 0, peak: 0, hand: true, at: { near: 0, far: 0 } };
+  const px = x + dx * (near + FLAT), pz = z + dz * (near + FLAT), away = b => hypot(px - clamp(px, b.min.x, b.max.x), pz - clamp(pz, b.min.z, b.max.z));
+  for (const b of close) if (abs(b.max.y - top) < FLAT && away(b) < WIDE * 2 && !(plan.thing && away(plan.thing) <= away(b))) plan.thing = b;
   if (far !== null) {
     const land = [0.62, 0.5, 0.4, 0.34].map(more => far + more).find(u => { const h = height(u); return h < top - VAULT.drop && fits(u, h); });
     if (land !== undefined) {

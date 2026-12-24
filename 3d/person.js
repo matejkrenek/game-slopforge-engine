@@ -60,6 +60,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     get crouch() { return squat.x; },   // how far it is, 0 standing, 1 crouched
     get height() { return mix(person.eye, low, squat.x) - slid.x * slip.down; },   // of the eyes over the feet now
     get airborne() { return air > 0; },
+    get on() { return under(); },       // the solid box under the feet, null = the ground
     get vy() { return vy; },            // m/s up
     get above() { return air ? max(0, person.position.y - floor()) : 0; },   // m between the feet and what is under them
     // The key of crouching: down, up again, and out of a run a slide. In the air it waits for the ground
@@ -101,9 +102,10 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
       const heavy = pose?.heavy ?? 1;
       lagX.v += dx * k * 1.5 * heavy; lagY.v += dy * k * 1.5 * heavy;
     },
-    // Something the body cannot pass through: an object of the scene or { min: [x, y, z], max: [x, y, z] }
-    solid(o) {
+    // Something the body cannot pass through: an object of the scene or { min: [x, y, z], max: [x, y, z], surface }. surface = what it is made of, for sounds, stays on the box
+    solid(o, surface = o.surface) {
       const b = o.isObject3D ? new THREE.Box3().setFromObject(o) : new THREE.Box3(new THREE.Vector3(...o.min), new THREE.Vector3(...o.max));
+      if (surface) b.surface = surface;
       walls.push(b);
       return b;
     },
@@ -300,7 +302,8 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
   }
   const above = b => { const p = person.position; return Math.hypot(p.x - max(b.min.x, min(p.x, b.max.x)), p.z - max(b.min.z, min(p.z, b.max.z))) < radius - 0.01; };
   // The highest thing under the feet and the lowest over the head
-  function floor() { let y = 0; for (const b of walls) if (b.max.y > y && b.max.y <= person.position.y + STEP && above(b)) y = b.max.y; return y; }
+  function under() { let y = 0, on = null; for (const b of walls) if (b.max.y > y && b.max.y <= person.position.y + STEP && above(b)) { y = b.max.y; on = b; } return on; }
+  function floor() { return under()?.max.y ?? 0; }
   function roof() { const head = person.position.y + low; let y = Infinity; for (const b of walls) if (b.min.y < y && b.min.y >= head && above(b)) y = b.min.y; return y; }
   // The middle of the head without steps and breath, `far` = how much it leans
   function headAt(to, far = lean) {
