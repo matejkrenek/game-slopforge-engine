@@ -24,11 +24,26 @@ function pack(gltf) {
   view.setUint32(start + 4, 0x004e4942, true);   // BIN chunk
   return glb.buffer;
 }
+// Pictures written into the model as text (tools/pack.mjs) are decoded away from the page like those beside it, without fetching their data: addresses
+function within(loader) {
+  const beside = loader.load;
+  loader.load = function (url, done, progress, failed) {
+    const [, type, data] = url.match(/^data:([^;]+);base64,([^]*)$/) ?? [];
+    if (!data) return beside.call(this, url, done, progress, failed);
+    this.manager.itemStart(url);
+    createImageBitmap(new Blob([bytes(data)], { type }), { ...this.options, colorSpaceConversion: 'none' }).then(picture => { done(picture); this.manager.itemEnd(url); }, e => { failed?.(e); this.manager.itemError(url); this.manager.itemEnd(url); });
+  };
+}
 async function open(from) {
   const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');   // only for games that need it
   const loader = new GLTFLoader();
-  // Pictures beside a model are decoded away from the page, so it does not stand still. Those inside a model are read as ordinary pictures, not fetched: a published page may not fetch blob: addresses either
-  loader.register(parser => { if (parser.json.images?.some(i => i.bufferView !== undefined)) parser.textureLoader = new THREE.TextureLoader(parser.options.manager); return { name: 'pictures' }; });
+  // Pictures beside a model are decoded away from the page, so it does not stand still. Those inside the geometry are read as ordinary pictures, not fetched: a published page may not fetch blob: addresses either
+  loader.register(parser => {
+    const { images } = parser.json;
+    if (images?.some(i => i.bufferView !== undefined)) parser.textureLoader = new THREE.TextureLoader(parser.options.manager);
+    else if (parser.textureLoader.isImageBitmapLoader && images?.some(i => i.uri?.startsWith('data:'))) within(parser.textureLoader);
+    return { name: 'pictures' };
+  });
   if (from instanceof ArrayBuffer) return loader.parseAsync(from, '');
   const url = new URL(from, document.baseURI), r = await fetch(url);
   if (!r.ok) throw new Error(`${url} HTTP ${r.status}`);
