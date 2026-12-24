@@ -34,7 +34,8 @@ function within(loader) {
     createImageBitmap(new Blob([bytes(data)], { type }), { ...this.options, colorSpaceConversion: 'none' }).then(picture => { done(picture); this.manager.itemEnd(url); }, e => { failed?.(e); this.manager.itemError(url); this.manager.itemEnd(url); });
   };
 }
-async function open(from) {
+// bare = without its pictures: only their list goes to `sources`, as { <name of a material>: { map, normalMap, ... } }, see pieces.js
+async function open(from, sources = null) {
   const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');   // only for games that need it
   const loader = new GLTFLoader();
   // Pictures beside a model are decoded away from the page, so it does not stand still. Those inside the geometry are read as ordinary pictures, not fetched: a published page may not fetch blob: addresses either
@@ -50,7 +51,35 @@ async function open(from) {
   const base = new URL('.', url).href;
   if (!/\.json$/.test(url.pathname)) return loader.parseAsync(await r.arrayBuffer(), base);
   const gltf = await r.json();
+  if (sources) strip(gltf, base, url, sources);
   return loader.parseAsync(gltf.slim || gltf.buffers?.length === 1 && gltf.buffers[0].uri?.startsWith('data:') ? pack(gltf) : JSON.stringify(gltf), base);
+}
+// Takes the pictures out of a model and says what each material had: { id, blob() }. id = where it is in a sheet of drafts: <file>-<name of the picture>
+function strip(gltf, base, url, sources) {
+  const { textures = [], images = [], materials = [] } = gltf, file = url.pathname.split('/').pop().replace(/\.gltf\.json$/, '');
+  const source = at => {
+    if (!at) return null;
+    const t = textures[at.index], { uri, name } = images[t.extensions?.EXT_texture_webp?.source ?? t.source], [, type, data] = uri.match(/^data:([^;]+);base64,([^]*)$/) ?? [];
+    return data ? { key: `${url} ${name}`, id: `${file}-${name}`, blob: async () => new Blob([bytes(data)], { type }) } : fileOf(new URL(uri, base));
+  };
+  for (const m of materials) {
+    const p = m.pbrMetallicRoughness ?? {}, rough = source(p.metallicRoughnessTexture);
+    sources[m.name] = { map: source(p.baseColorTexture), normalMap: source(m.normalTexture), roughnessMap: rough, metalnessMap: rough, aoMap: source(m.occlusionTexture) };
+    delete p.baseColorTexture; delete p.metallicRoughnessTexture; delete m.normalTexture; delete m.occlusionTexture;
+  }
+  delete gltf.textures; delete gltf.images; delete gltf.samplers;
+  gltf.extensionsUsed = gltf.extensionsUsed?.filter(name => name !== 'EXT_texture_webp');
+}
+// A picture that is a file of its own, for pieces.js
+export const fileOf = at => {
+  const url = String(at);
+  return { key: url, id: url.split('/').pop().replace(/\.\w+$/, ''), blob: async () => { const r = await fetch(url); if (!r.ok) throw new Error(`${url} HTTP ${r.status}`); return r.blob(); } };
+};
+// A skinned model without its pictures: { scene, sources }, `sources` as in open(). Everybody shares it, clone it before a change
+export async function loadShape(from) {
+  const key = 'bare ' + from;
+  if (!files.has(key)) { const sources = {}, file = open(from, sources).then(({ scene }) => ({ scene, sources })); files.set(key, file); file.catch(() => files.delete(key)); }
+  return files.get(key);
 }
 // from = address or the data of a file (ArrayBuffer). Every call gives a copy of its own, geometry and textures are shared.
 // Returns { root, part(name), parts: Map, clips }; an unknown part is an error, so a renamed one is found at once
