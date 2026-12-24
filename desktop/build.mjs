@@ -9,11 +9,12 @@ import { offline } from '../tools/offline.mjs';
 import { settingsOf } from '../export/settings.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url)), PLATFORMS = ['win32', 'linux'];
+export const ELECTRON = JSON.parse(readFileSync(join(HERE, 'package.json'), 'utf8')).devDependencies.electron;
 
 // Makes the apps and returns their folders by platform. With run it starts the game right away instead
 export async function build(folder, platforms = PLATFORMS, { run = false } = {}) {
   const root = resolve(folder), out = join(root, 'node_modules', '.desktop'), app = join(out, 'app'), site = join(app, 'site');   // inside the project, but never published
-  const { name, program, company, copyright, background, version, icon } = settingsOf(root), made = {};
+  const { name, program, company, copyright, background, version, icon, id } = settingsOf(root), made = {};
 
   rmSync(app, { recursive: true, force: true });
   mkdirSync(app, { recursive: true });
@@ -21,19 +22,18 @@ export async function build(folder, platforms = PLATFORMS, { run = false } = {})
   offline(site);
   for (const f of ['main.mjs', 'preload.cjs']) copyFileSync(join(HERE, f), join(app, f));
   copyFileSync(icon, join(app, 'icon.png'));
-  writeFileSync(join(app, 'package.json'), JSON.stringify({ name: program.toLowerCase(), productName: name, version, type: 'module', main: 'main.mjs', desktop: { name, program, company, copyright, background } }, null, 2));
+  writeFileSync(join(app, 'package.json'), JSON.stringify({ name: program.toLowerCase(), productName: name, version, type: 'module', main: 'main.mjs', desktopName: program + '.desktop', desktop: { name, program, company, copyright, background, id: idOf({ id }) } }, null, 2));
 
   if (run) {
     const { default: electron } = await import('electron');
     process.exit(spawnSync(electron, [app], { stdio: 'inherit' }).status ?? 1);
   }
-  const electron = JSON.parse(readFileSync(join(HERE, 'package.json'), 'utf8')).devDependencies.electron;
   const { packager } = await import('@electron/packager'), { flipFuses, FuseV1Options: F, FuseVersion } = await import('@electron/fuses');
   const ico = join(out, 'icon.ico');
   writeFileSync(ico, icoOf(icon));
   for (const platform of platforms) {
     const [packed] = await packager({
-      dir: app, out: join(out, 'packed'), overwrite: true, platform, arch: 'x64', electronVersion: electron, asar: true, prune: false, quiet: true, icon: ico, name, executableName: program, appVersion: version, appCopyright: copyright,
+      dir: app, out: join(out, 'packed'), overwrite: true, platform, arch: 'x64', electronVersion: ELECTRON, asar: true, prune: false, quiet: true, icon: ico, name, executableName: program, appVersion: version, appCopyright: copyright,
       win32metadata: { CompanyName: company, FileDescription: name, ProductName: name, InternalName: program, OriginalFilename: program + '.exe' }
     });
     // The program runs only the game: it cannot be used as Node or opened by a debugger
@@ -47,8 +47,11 @@ export async function build(folder, platforms = PLATFORMS, { run = false } = {})
   return made;
 }
 
+// What Windows knows the program by: an update finds the old version by it, and its shortcut and window are one icon on the taskbar
+export const idOf = ({ id }) => 'slopforge.' + id.replace(/[^\w-]+/g, '-').replace(/^-/, '');
+
 // Windows wants an .ico, which can hold a PNG of 256 x 256
-function icoOf(icon) {
+export function icoOf(icon) {
   const png = readFileSync(icon);
   if (png.readUInt32BE(16) !== 256 || png.readUInt32BE(20) !== 256) throw new Error(icon + ' has to be 256 x 256');
   const head = Buffer.alloc(22);

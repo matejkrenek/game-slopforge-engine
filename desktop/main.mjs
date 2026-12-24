@@ -11,6 +11,7 @@ const { desktop: game } = JSON.parse(readFileSync(join(HERE, 'package.json'), 'u
 const test = process.argv.find(a => a.startsWith('--smoke='))?.slice(8);   // --smoke=<picture>: starts, takes a picture and ends, 0 = nothing went wrong
 
 app.setName(game.name);
+if (process.platform === 'win32') app.setAppUserModelId(game.id);
 app.setPath('userData', join(app.getPath('appData'), game.name));
 app.commandLine.appendSwitch('force_high_performance_gpu');   // laptops with two
 // Without WebGL 2 there is no picture at all: cards that Chromium does not trust are tried anyway, and the processor draws where there is none
@@ -91,7 +92,11 @@ async function smoke(page) {
   page.on('console-message', e => { console.log(`[${e.level}] ${e.message}`); if (e.level === 'error') wrong.push(e.message); });
   page.on('did-fail-load', (e, code, text) => wrong.push(text));
   await new Promise(r => page.once('did-finish-load', r));
-  await wait(20000);
+  // The game itself may take long on a slow computer: first the page (#loading of tools/site.mjs), then whatever it says it is loading
+  const ready = () => page.executeJavaScript('!document.getElementById("loading") && !!document.querySelector("canvas") && !/Loading…/.test(document.body.innerText)');
+  for (const end = performance.now() + 120000; !await ready() && performance.now() < end;) await wait(500);
+  if (!await ready()) wrong.push('The game is still loading after two minutes');
+  await wait(10000);
   writeFileSync(test, (await page.capturePage()).toPNG());
   if (!await page.executeJavaScript('!!document.querySelector("canvas")')) wrong.push('There is no picture of the game');
   console.log(wrong.length ? 'Failed: ' + wrong.join('\n') : 'The game runs');

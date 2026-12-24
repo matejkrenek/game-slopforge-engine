@@ -59,3 +59,76 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
+
+  # Players begin with the files as they are: the installer installs, the game runs, a newer one goes over it and uninstalling leaves saved games
+  windows:
+    needs: [plan, make]
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.formats), 'desktop') }}
+    name: desktop on Windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: desktop
+          path: desktop
+      - name: Install, play, install again, uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Run($file, $arguments, $seconds) {
+            $p = Start-Process -FilePath $file -ArgumentList $arguments -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+            $null = $p.Handle
+            if (-not $p.WaitForExit($seconds * 1000)) { $p.Kill(); Get-Content out.txt, err.txt; throw "$file did not end" }
+            Get-Content out.txt, err.txt
+            if ($p.ExitCode) { throw "$file ended with $($p.ExitCode)" }
+          }
+          function Installed { Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object { $_.UninstallString -like "*$env:LOCALAPPDATA\Programs\*" } }
+          $setup = (Get-ChildItem desktop -Filter *-windows-setup.exe).FullName
+          Run $setup '/S' 300
+          $entry = Installed
+          if (@($entry).Count -ne 1) { throw 'The game is not among installed programs' }
+          $folder = Split-Path ($entry.UninstallString -replace '^"([^"]+)".*', '$1')
+          $game = (Get-ChildItem $folder -Filter *.exe | Where-Object Name -notlike 'Uninstall*').FullName
+          "$($entry.DisplayName) $($entry.DisplayVersion) is in $folder"
+          $links = "$env:USERPROFILE\Desktop\$($entry.DisplayName).lnk", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\$($entry.DisplayName).lnk"
+          foreach ($l in $links) { if (-not (Test-Path $l)) { throw "There is no $l" } }
+          Run $game "--smoke=$env:RUNNER_TEMP\windows.png" 240
+          $save = "$env:APPDATA\$($entry.DisplayName)\saves\kept.json"
+          New-Item -Force $save -Value '{}' | Out-Null
+          Run $setup '/S' 300
+          if (@(Installed).Count -ne 1) { throw 'Installing again has made a second program' }
+          Run "$folder\$((Get-ChildItem $folder -Filter 'Uninstall*.exe').Name)" '/S' 120
+          for ($i = 0; (Test-Path $game) -and $i -lt 60; $i++) { Start-Sleep 1 }   # it goes on from a copy of itself
+          if (Test-Path $game) { throw 'The program is still there' }
+          Start-Sleep 3
+          if (Installed) { throw 'It is still among installed programs' }
+          foreach ($l in $links) { if (Test-Path $l) { throw "$l is still there" } }
+          if (-not (Test-Path $save)) { throw 'Saved games are gone' }
+          'Everything works'
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: picture-windows
+          path: ${{ runner.temp }}/windows.png
+          retention-days: 14
+
+  linux:
+    needs: [plan, make]
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.formats), 'desktop') }}
+    name: desktop on Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: desktop
+          path: desktop
+      # As a player starts it, without --no-sandbox. An artifact forgets which files are programs
+      - run: chmod +x desktop/*.AppImage && xvfb-run -a -s "-screen 0 1280x720x24" desktop/*.AppImage --smoke="$RUNNER_TEMP/linux.png"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: picture-linux
+          path: ${{ runner.temp }}/linux.png
+          retention-days: 14
