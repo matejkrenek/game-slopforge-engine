@@ -8,4 +8,5 @@ const walk = dir => readdirSync(dir, { withFileTypes: true }).flatMap(e => {
   const path = join(dir, e.name);
   return e.isDirectory() ? walk(path) : SERVED.test(e.name) ? [path] : [];
 });
-export const pageFiles = root => walk(root).map(path => ({ as: relative(root, path).split(sep).join('/'), path })).filter(f => !/^engine\/(demo\/|index\.html)/.test(f.as));
+// x.players.js stands in for x.js on the page for players only (site.mjs)
+export const pageFiles = root => walk(root).map(path => ({ as: relative(root, path).split(sep).join('/'), path })).filter(f => !/^engine\/(demo\/|index\.html)|\.players\.js$/.test(f.as));
