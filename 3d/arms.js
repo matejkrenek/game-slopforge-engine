@@ -7,6 +7,7 @@
 //   await arms.dress('sleeve', url) puts on another piece beside the gloves: only the mesh of that name from a model whose bones are called as those here, they may stand elsewhere. { model, map } = with another picture of colours. null = the first one
 //   arms.paint('skin', '#c08a6a') colours the meshes of that name on both arms, also those of gloves put on later. null = as they were made. A name that is not worn is no error.
 //   The meshes have to be light and grey for it, see dye.js. arms.paint('sleeve', [four colours], url of the spots) is camouflage
+// picture: that of the stage, puts the pictures of new gloves on the graphics card one by one before they are worn, seen() = false: that stage is not drawn now, so nothing is sent there
 // outside: true = arms of somebody who is seen: the shoulders stay where they are and the wrists bend as they must (figure.js)
 // The model has bones upper, fore, twist (lower forearm, turns with the hand), hand and thumb1 to little3. In each +Y runs along it and +Z is the back of the finger or hand.
 import * as THREE from 'three';
@@ -25,8 +26,21 @@ const BONE = new THREE.Quaternion().setFromAxisAngle(X, -Math.PI / 2);
 const eased = (a, limit) => Math.sign(a) * limit * (1 - Math.exp(-Math.abs(a) / limit));
 // Parts of the turn of the hand that the upper arm and the upper forearm take, and where the turn starts from the other side, radians for the right arm
 const SHARE = [0.5, 0.75], CUT = -0.75 * Math.PI;
+const flipped = new WeakMap();   // geometry: the same in a mirror, for everybody who has it
 const flip = o => { o.position.x *= -1; o.quaternion.y *= -1; o.quaternion.z *= -1; };
 
+function turnedOver(geometry) {
+  const g = geometry.clone();
+  for (const name of ['position', 'normal', 'tangent']) {
+    const a = g.attributes[name]; if (!a) continue;
+    const { array, itemSize } = a;   // floats, a copy of its own
+    for (let i = 0; i < array.length; i += itemSize) { array[i] = -array[i]; if (name === 'tangent') array[i + 3] = -array[i + 3]; }
+  }
+  const { array } = g.index;
+  for (let i = 0; i < array.length; i += 3) { const a = array[i]; array[i] = array[i + 1]; array[i + 1] = a; }
+  g.boundingBox = g.boundingSphere = null;
+  return g;
+}
 // The other hand: the shape, its bones and their rest are seen in a mirror. In a mirrored bone +X is turned round, so that its axes stay right-handed
 function mirrored(root) {
   root.updateMatrixWorld(true);
@@ -35,17 +49,8 @@ function mirrored(root) {
   const done = new Map();
   root.traverse(o => {
     if (!o.isSkinnedMesh) return;
-    const g = o.geometry.clone();
-    for (const name of ['position', 'normal', 'tangent']) {
-      const a = g.attributes[name]; if (!a) continue;
-      const b = a.clone();
-      for (let i = 0; i < b.count; i++) { b.setX(i, -b.getX(i)); if (name === 'tangent') b.setW(i, -b.getW(i)); }
-      g.setAttribute(name, b);
-    }
-    const index = g.index.clone();
-    for (let i = 0; i < index.count; i += 3) { const a = index.getX(i); index.setX(i, index.getX(i + 1)); index.setX(i + 1, a); }
-    g.setIndex(index);
-    g.boundingBox = g.boundingSphere = null;
+    let g = flipped.get(o.geometry);
+    if (!g) flipped.set(o.geometry, g = turnedOver(o.geometry));
     o.geometry = g;
     let skeleton = done.get(o.skeleton);
     if (!skeleton) done.set(o.skeleton, skeleton = new THREE.Skeleton(o.skeleton.bones));   // the new rest is what the bones show now
@@ -178,7 +183,7 @@ function materialsOf(root) {
 }
 
 // shoulder = where the right one is, elbow = the way the right elbow points, wrist = degrees it bends at most: to the palm or back, and to the sides
-export async function createArms(url, { shoulder = [0.19, -0.2, 0.18], elbow = [0.45, -1, 0.1], wrist = [10, 24], outside = false } = {}) {
+export async function createArms(url, { shoulder = [0.19, -0.2, 0.18], elbow = [0.45, -1, 0.1], wrist = [10, 24], outside = false, picture = null, seen = () => true } = {}) {
   const files = await Promise.all([loadModel(url), loadModel(url)]), root = new THREE.Group();
   root.name = 'arms';
   for (const f of files) materialsOf(f.root);
@@ -223,6 +228,7 @@ export async function createArms(url, { shoulder = [0.19, -0.2, 0.18], elbow = [
     const turn = ++wanted;
     if (url && !sets.has(url)) { const set = dressed(url); sets.set(url, set); set.catch(() => sets.delete(url)); }
     const set = url ? await sets.get(url) : [[], []];
+    if (picture && seen()) for (const t of new Set(set.flat().flatMap(o => Object.values(o.material)).filter(v => v?.isTexture))) { if (turn !== wanted) return false; await picture.ready(t); }
     if (turn !== wanted) return false;
     gloves = set;
     put();
