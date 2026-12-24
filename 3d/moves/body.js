@@ -1,0 +1,194 @@
+// How a person stands and goes, seen from the outside: puts the moves of index.js together and finds where every part of the puppet is. puppet.js calls it for a figure with a `posture`.
+//   const body = createBody({ at, hip, upper, lower, ankle, eyes });  body.update(dt, one, P, Q, along);  body.clear();
+// at = joints of the puppet, P and Q = places and turns of its parts, they are written in the world.
+//
+// A move is a function that makes { weight(b), pose(p, b), clear() } for one figure, so it may keep springs and times of its own; clear() forgets them when the figure stands up somewhere else.
+//   weight(b)   0 to 1, how much of it there is now. 0 = pose() is not called
+//   pose(p, b)  p is the posture (pose.js) as the moves before left it. It changes what it wants, the result is mixed in by the weight
+// b = what the person does now:
+//   dt, time, sides = [['R', 1], ['L', -1]], size = { hip, upper, lower, ankle, eyes }, own = the body of the player: nobody sees it but its shadow, `eyes` and `hands` of the pose are left out
+//   speed m/s, vx, vz the same with its direction seen from the figure (-vz = ahead), gx, gz only the direction (the last one when it stands), gust = { x, z } m/s how much quicker it goes than a moment ago, minus = it brakes, spin rad/s to the left
+//   phase, long = steps, see gait.js: 2 PI are two, `long` metres each. moving 0 to 1, haste 0 walking to 1 running. skip = radians added to the phase of the person for this figure, a move may set it, it goes back to a whole step by itself
+//   crouch, slide, lean, pitch, aim, carry (1 = the weapon is lowered in a hurry) as in person.js, onward = wants to run, also in a slide
+//   which foot is in the air: cycle(b.phase, o) of gait.js says for each one how far it is since it landed
+//   air 0 to 1, flying (true), airTime s since the feet left the ground, vy m/s, high = metres above where it jumped, landed = s since the last landing, fell = its speed in m/s
+//   hips = where the pelvis was in the last frame, feet = { R, L } where the ankles were
+//
+// Every foot with down = 1 is held where it stands in the world until it swings again, or until its place is further than `slack` or turned more than TURN away: then it steps there, one foot at a time
+import * as THREE from 'three';
+import { spring } from '../spring.js';
+import { clamp, soft } from './gait.js';
+import { MOVES } from './index.js';
+import { clearPose, copyPose, createPose, mixPose } from './pose.js';
+
+const { sin, cos, min, max, abs, sqrt, PI, exp, hypot, round } = Math, SIDES = [['R', 1], ['L', -1]];
+const TURN = 0.6, STEP = 0.24, LIFT = 0.07, HEEL = 0.055, BALL = 0.135, KNEE = 0.06, FAR = 1;   // rad, s and m of a step on the spot, m from the ankle back to the heel and forward to the ball, how high the middle of a knee is that lies on the ground, m of a leap that is no walking
+const wrap = a => a - round(a / (2 * PI)) * 2 * PI;
+const yaws = { R: 0, L: 0 };
+const v = new THREE.Vector3(), w = new THREE.Vector3(), q = new THREE.Quaternion(), e = new THREE.Euler(), root = new THREE.Quaternion(), foot = new THREE.Vector3(), knee = new THREE.Vector3(), bend = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), m = new THREE.Matrix4();
+const turnOf = (to, t) => to.setFromEuler(e.set(t.pitch, t.yaw, t.roll, 'YXZ'));
+
+export function createBody({ at, hip, upper, lower, ankle, eyes }) {
+  const pose = createPose(), next = createPose(), moves = MOVES.map(make => make()), dip = spring(260, 30);
+  const feet = Object.fromEntries(SIDES.map(([s]) => [s, { x: 0, z: 0, y: 0, yaw: 0, held: false, step: -1, fx: 0, fz: 0, fyaw: 0, ox: 0, oz: 0, oyaw: 0 }]));   // held at x, z; step = how long it steps from fx, fz; ox, oz = how far from its place it was when it began to swing
+  const b = {
+    dt: 0, time: 0, sides: SIDES, size: { hip, upper, lower, ankle, eyes }, own: false, speed: 0, vx: 0, vz: 0, gx: 0, gz: -1, gust: { x: 0, z: 0 }, spin: 0, phase: 0, long: 0.74, moving: 0, haste: 0, skip: 0,
+    crouch: 0, slide: 0, lean: 0, pitch: 0, aim: 0, carry: 0, onward: false, air: 0, flying: false, airTime: 0, vy: 0, high: 0, landed: 9, fell: 0, hips: { x: 0, y: hip, z: 0 }, feet: { R: { x: 0, y: 0, z: 0 }, L: { x: 0, y: 0, z: 0 } }
+  };
+  let fresh = true, before = 0, facing = 0, lx = 0, lz = 0, lastY = 0, from = 0, ax = 0, az = 0;   // speed a moment ago in the world, where the figure was
+
+  function clear() {
+    fresh = true; dip.x = dip.v = 0;
+    Object.assign(b, { moving: 0, haste: 0, skip: 0, spin: 0, air: 0, flying: false, airTime: 0, vy: 0, high: 0, landed: 9, fell: 0, time: 0 });
+    for (const f of Object.values(feet)) { f.held = false; f.step = -1; f.ox = f.oz = f.oyaw = 0; }
+    for (const move of moves) move.clear?.();
+  }
+  function read(dt, one) {
+    const { crouch = 0, slide = 0, lean = 0, pitch = 0, aim = 0, carry = 0, air = false, onward = false, gait } = one.posture, k = one.scale, ease = x => 1 - exp(-dt * x), s = sin(one.yaw), c = cos(one.yaw), { x, y, z } = one.position;
+    if (hypot(x - ax, z - az) > FAR && !fresh) clear();
+    if (fresh) { facing = one.yaw; before = gait.phase; lx = one.vx; lz = one.vz; lastY = y; }
+    ax = x; az = z;
+    b.dt = dt; b.time += dt; b.own = one.steady;
+    b.speed = one.speed / k; b.vx = (one.vx * c - one.vz * s) / k; b.vz = (one.vx * s + one.vz * c) / k;
+    if (b.speed > 0.05) { b.gx = b.vx / b.speed; b.gz = b.vz / b.speed; }
+    lx += (one.vx - lx) * ease(5); lz += (one.vz - lz) * ease(5);
+    b.gust.x = ((one.vx - lx) * c - (one.vz - lz) * s) / k; b.gust.z = ((one.vx - lx) * s + (one.vz - lz) * c) / k;
+    b.spin += (clamp(wrap(one.yaw - facing) / dt, -12, 12) - b.spin) * ease(9); facing = one.yaw;
+    const gone = gait.phase - before; before = gait.phase;
+    if (gone > 1e-4 && gone < 1) b.long += (min(2.2, b.speed * dt * PI / gone) - b.long) * ease(10);   // how far a step takes it, so that feet do not slide
+    b.skip = wrap(b.skip) * exp(-dt * 2 * b.moving);
+    b.phase = gait.phase + b.skip; b.moving = gait.moving;
+    b.haste += (clamp((b.speed - 2.4) / 1.9, 0, 1) - b.haste) * ease(8);
+    Object.assign(b, { crouch: clamp(crouch, 0, 1), slide, lean, pitch, aim, carry, onward });
+    if (air && !b.flying) { b.airTime = 0; from = lastY; b.vy = 0; }
+    if (air) { b.vy = clamp((y - lastY) / dt, -12, 12); b.airTime += dt; b.high = y - from; b.fell = max(0, -b.vy); } else { if (b.flying) b.landed = 0; else b.landed += dt; b.vy = b.high = 0; }
+    b.flying = air; lastY = y; b.air += ((air ? 1 : 0) - b.air) * ease(14);
+  }
+  // The trunk from the pelvis up. The head looks where the person looks, as far as the neck lets it
+  function trunk(P, Q, turned) {
+    const { pelvis, chest, head } = pose;
+    turnOf(Q.pelvis, pelvis); turnOf(Q.chest, chest);
+    P.chest.copy(at.chest).applyQuaternion(Q.pelvis).add(P.pelvis);
+    P.head.copy(at.head).applyQuaternion(Q.chest).add(P.chest);
+    Q.head.setFromEuler(e.set(chest.pitch + clamp(b.pitch + head.pitch - chest.pitch, -0.9, 0.95), head.yaw + turned, head.roll, 'YXZ'));
+  }
+  function hang(P, Q, n, parent, x, z) { P[n].copy(at[n]).applyQuaternion(Q[parent]).add(P[parent]); Q[n].copy(Q[parent]).multiply(q.setFromEuler(e.set(x, 0, z, 'YXZ'))); }
+  // Where a foot is now, in the figure: held in the world, on its way, or as the pose wants. To = { x, y, z, yaw }
+  const now = { x: 0, y: 0, z: 0, yaw: 0 };
+  function tread(side, one, dt) {
+    const p = pose[side], f = feet[side], other = feet[side === 'R' ? 'L' : 'R'], k = one.scale, s = sin(one.yaw), c = cos(one.yaw);
+    const tx = one.position.x + (p.x * c + p.z * s) * k, tz = one.position.z + (p.z * c - p.x * s) * k, tyaw = one.yaw + p.yaw;   // its place in the world
+    let x = tx, z = tz, yaw = tyaw, y = 0;
+    if (fresh) { f.held = p.down > 0.5; f.x = tx; f.z = tz; f.yaw = tyaw; f.step = -1; f.ox = f.oz = f.oyaw = 0; }
+    else if (f.step >= 0 && p.down > 0.5) {
+      f.step += dt / STEP;
+      const g = soft(f.step);
+      x = f.fx + (tx - f.fx) * g; z = f.fz + (tz - f.fz) * g; yaw = f.fyaw + wrap(tyaw - f.fyaw) * g; y = sin(PI * min(1, f.step)) * LIFT;
+      if (f.step >= 1) { f.step = -1; f.held = true; f.ox = f.oz = f.oyaw = 0; }
+    } else if (p.down > 0.5) {
+      const ease = exp(-dt * 14);
+      if (!f.held) { f.held = true; f.step = -1; f.x = tx + f.ox; f.z = tz + f.oz; f.yaw = tyaw + f.oyaw; }
+      x = f.x; z = f.z; yaw = f.yaw;
+      const off = hypot(x - tx, z - tz), most = p.slack * k;
+      if (b.moving > 0.5) {   // while it goes on, the leg only slips as much as it must
+        if (off > most) { x = tx + (x - tx) * most / off; z = tz + (z - tz) * most / off; }
+        yaw = tyaw + clamp(wrap(yaw - tyaw), -TURN, TURN);
+      } else if ((off > most || abs(wrap(yaw - tyaw)) > TURN) && other.step < 0) { f.step = 0; f.held = false; f.fx = x; f.fz = z; f.fyaw = yaw; }
+      else if (off > most * 4) { x = tx + (x - tx) * ease; z = tz + (z - tz) * ease; }
+    } else {   // it swings: from where it stood it comes to its way little by little
+      if (f.held || f.step >= 0) { f.held = false; f.step = -1; f.ox = f.x - tx; f.oz = f.z - tz; f.oyaw = wrap(f.yaw - tyaw); }
+      const ease = exp(-dt * 14);
+      f.ox *= ease; f.oz *= ease; f.oyaw *= ease;
+      x += f.ox; z += f.oz; yaw += f.oyaw;
+    }
+    f.x = x; f.z = z; f.yaw = yaw;
+    const dx = (x - one.position.x) / k, dz = (z - one.position.z) / k;
+    now.x = dx * c - dz * s; now.z = dx * s + dz * c; now.y = p.y + y; now.yaw = wrap(yaw - one.yaw);
+    return now;
+  }
+  // The ankle of a foot that rolls over its heel or its ball
+  function ankleOf(to, place, p) {
+    const r = p.pivot, a = p.pitch * r, l = p.roll * r, d = a > 0 ? HEEL : -BALL;   // z of the point it rolls over
+    const y = ankle * cos(a) + d * sin(a), z = d + ankle * sin(a) - d * cos(a);
+    const s = sin(place.yaw), c = cos(place.yaw), side = -sin(l) * ankle;
+    return to.set(place.x + side * c + z * s, place.y + ankle + (y - ankle) * r, place.z + z * c - side * s);
+  }
+
+  // shift = matrix in the world that the hands of somebody seen from the outside go by
+  function update(dt, one, P, Q, along, shift, turned = 0) {
+    read(dt, one);
+    clearPose(pose);
+    for (const move of moves) {
+      const k = move.weight(b);
+      if (k > 0) { copyPose(next, pose); move.pose(next, b); mixPose(pose, next, k); }
+    }
+    if (b.own) { const { eyes, hands } = pose; eyes.x = eyes.y = eyes.z = hands.x = hands.y = hands.z = hands.pitch = hands.yaw = hands.roll = 0; }
+    // Feet first: hips go half of the way after feet that still stand turned
+    const ankles = b.feet;
+    let off = 0;
+    for (const [side] of SIDES) { const n = tread(side, one, dt); off += (n.yaw - pose[side].yaw) / 4; yaws[side] = n.yaw; ankleOf(foot, n, pose[side]); ankles[side].x = foot.x; ankles[side].y = foot.y; ankles[side].z = foot.z; }
+    pose.pelvis.yaw += off;
+    // The body hangs under the eyes
+    P.pelvis.set(0, hip, 0);
+    trunk(P, Q, 0);
+    root.setFromAxisAngle(UP, one.yaw).invert();
+    v.copy(one.posture.eyes).sub(one.position).applyQuaternion(root).divideScalar(one.scale);
+    v.x += pose.eyes.x; v.y += pose.eyes.y; v.z += pose.eyes.z;
+    v.sub(w.copy(eyes).applyQuaternion(Q.head).add(P.head));
+    P.pelvis.add(v);
+    // Somebody seen from the outside sinks when a leg that carries them would not reach the ground
+    let low = 0;
+    const full = (upper + lower) * 0.995;
+    if (!b.own) for (const [side] of SIDES) {
+      if (pose[side].down < 0.5) continue;
+      foot.copy(at['thigh_' + side]).applyQuaternion(Q.pelvis).add(P.pelvis);
+      const a = ankles[side], flat = hypot(foot.x - a.x, foot.z - a.z);
+      low = max(low, min(0.12, foot.y - a.y - sqrt(max(0, full * full - flat * flat))));
+    }
+    dip.x += low; dip.step(dt); dip.x -= low;   // goes to -low
+    const sunk = b.own ? 0 : min(0, dip.x);
+    P.pelvis.y += sunk;
+    trunk(P, Q, turned);
+    b.hips.x = P.pelvis.x; b.hips.y = P.pelvis.y; b.hips.z = P.pelvis.z;
+    for (const [side, o] of SIDES) {
+      const p = pose[side], thigh = 'thigh_' + side, shin = 'shin_' + side, sole = 'foot_' + side, a = ankles[side], yaw = yaws[side];
+      P[thigh].copy(at[thigh]).applyQuaternion(Q.pelvis).add(P.pelvis);
+      v.subVectors(foot.set(a.x, a.y, a.z), P[thigh]);
+      let d = v.length();
+      if (d > full) { foot.copy(P[thigh]).addScaledVector(v, full / d); d = full; }
+      v.normalize();
+      const x = (upper * upper - lower * lower + d * d) / (2 * d);
+      // The knee looks between where the hip and the toes look
+      const way = (yaw + pose.pelvis.yaw) / 2 - o * p.out;
+      bend.set(-sin(way), 0, -cos(way)); bend.addScaledVector(v, -bend.dot(v)).normalize();
+      knee.copy(P[thigh]).addScaledVector(v, x).addScaledVector(bend, sqrt(max(0, upper * upper - x * x)));
+      if (knee.y < KNEE) {   // it lies on the ground, the lower leg goes from there
+        const high = P[thigh].y - KNEE, long = sqrt(max(0, upper * upper - high * high));
+        w.subVectors(knee, P[thigh]).setY(0);
+        if (w.lengthSq() < 1e-6) w.copy(bend).setY(0);
+        knee.copy(P[thigh]).addScaledVector(w.normalize(), long); knee.y = max(KNEE, P[thigh].y - upper);
+        foot.sub(knee).setLength(lower).add(knee);
+      }
+      w.copy(bend);
+      along(Q[thigh], P[thigh], knee, w); P[shin].copy(knee);
+      along(Q[shin], knee, foot, w); P[sole].copy(foot);
+      Q[sole].setFromEuler(e.set(p.pitch, yaw, p.roll, 'YXZ'));
+      // Until the real arms are known
+      if (!one.posture.arms) { hang(P, Q, 'arm_' + side, 'chest', 0.5, 0.15 * o); hang(P, Q, 'fore_' + side, 'arm_' + side, 1.2, 0); hang(P, Q, 'hand_' + side, 'fore_' + side, 0, 0); }
+      else P['arm_' + side].copy(at['arm_' + side]).applyQuaternion(Q.chest).add(P.chest);
+    }
+    // What the hands do in the world: around the middle of the chest, and with the head
+    if (shift) {
+      const { eyes, hands } = pose;
+      w.set(eyes.x, eyes.y + sunk, eyes.z);
+      v.copy(at.arm_R).setX(0).applyQuaternion(Q.chest).add(P.chest).sub(w);   // where the chest would be with the eyes of the person
+      turnOf(q, hands);
+      w.add(v).sub(knee.copy(v).applyQuaternion(q)); w.x += hands.x; w.y += hands.y; w.z += hands.z;
+      shift.makeRotationFromQuaternion(q).setPosition(w);
+      m.makeRotationAxis(UP, one.yaw).scale(foot.setScalar(one.scale)).setPosition(one.position);
+      shift.premultiply(m).multiply(m.invert());
+    }
+    fresh = false;
+  }
+  return { b, pose, update, clear };
+}
