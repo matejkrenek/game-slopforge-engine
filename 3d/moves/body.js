@@ -174,10 +174,7 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
         knee.copy(P[thigh]).addScaledVector(w.normalize(), long); knee.y = max(KNEE, P[thigh].y - upper);
         foot.sub(knee).setLength(lower).add(knee);
       }
-      if (p.kneel > 0 && foot.y < ankle * 0.8) {   // nor does the foot go under it
-        const drop = clamp(ankle * 0.8 - knee.y, -lower, lower);
-        w.subVectors(foot, knee).setY(0).setLength(sqrt(lower * lower - drop * drop)); foot.copy(knee).add(w); foot.y += drop;
-      }
+      if (p.kneel > 0) foot.y = max(foot.y, ankle * 0.7);   // nor does the foot go under it
       w.copy(bend);
       along(Q[thigh], P[thigh], knee, w); P[shin].copy(knee);
       along(Q[shin], knee, foot, w); P[sole].copy(foot);
