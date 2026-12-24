@@ -9,6 +9,7 @@
 // outside: true = arms of somebody who is seen: the shoulders stay where they are and the wrists bend as they must (figure.js)
 // The model has bones upper, fore, twist (lower forearm, turns with the hand), hand and thumb1 to little3. In each +Y runs along it and +Z is the back of the finger or hand.
 import * as THREE from 'three';
+import { copyOf, dressed, flesh } from './fabric.js';
 import { loadModel } from './models.js';
 import { glide } from './spring.js';
 import { dye } from './dye.js';
@@ -162,10 +163,23 @@ function createArm(root, side, { shoulder, elbow, wrist, outside }) {
   return arm;
 }
 
+// A mesh `skin` is the bare hand, and a glove has in the alpha of its colours what every place is made of (fabric.js). One material for both hands and everybody who wears it
+const materials = new WeakMap();
+function materialsOf(root) {
+  root.traverse(o => {
+    const how = o.isSkinnedMesh && { glove: dressed, skin: flesh }[o.name];
+    if (!how) return;
+    let m = materials.get(o.material);
+    if (!m) { materials.set(o.material, m = how(o.material)); m.side = THREE.DoubleSide; }
+    o.material = m;
+  });
+}
+
 // shoulder = where the right one is, elbow = the way the right elbow points, wrist = degrees it bends at most: to the palm or back, and to the sides
 export async function createArms(url, { shoulder = [0.19, -0.2, 0.18], elbow = [0.45, -1, 0.1], wrist = [10, 24], outside = false } = {}) {
   const files = await Promise.all([loadModel(url), loadModel(url)]), root = new THREE.Group();
   root.name = 'arms';
+  for (const f of files) materialsOf(f.root);
   mirrored(files[1].root);
   const [right, left] = files.map((f, i) => { const g = new THREE.Group(); g.add(f.root); root.add(g); return createArm(f.root, i ? 'left' : 'right', { shoulder: [shoulder[0] * (i ? -1 : 1), shoulder[1], shoulder[2]], elbow: [elbow[0] * (i ? -1 : 1), elbow[1], elbow[2]], wrist, outside }); });
   // Other gloves hang on the same bones. A later call wins even when its model loads sooner
@@ -177,7 +191,7 @@ export async function createArms(url, { shoulder = [0.19, -0.2, 0.18], elbow = [
     for (const arm of [right, left]) for (const o of arm.meshes) {
       if (!paints.has(o.name)) continue;
       const { color, spots } = paints.get(o.name);
-      if (!plain.has(o)) { plain.set(o, o.material); o.material = o.material.clone(); }
+      if (!plain.has(o)) { plain.set(o, o.material); o.material = copyOf(o.material); }
       dye(o.material, color ?? '#fff', spots);
       if (color === null) o.material.color.copy(plain.get(o).color);
     }
@@ -185,6 +199,7 @@ export async function createArms(url, { shoulder = [0.19, -0.2, 0.18], elbow = [
   function paint(name, color, spots = null) { paints.set(name, { color, spots }); painted(); }
   async function dressed(url) {
     const models = await Promise.all([loadModel(url), loadModel(url)]);
+    for (const f of models) materialsOf(f.root);
     mirrored(models[1].root);
     return [right, left].map((arm, i) => {
       const list = [];
