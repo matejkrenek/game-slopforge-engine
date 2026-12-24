@@ -40,7 +40,7 @@ const FALLEN = 0, ASIDE = 4, SPRAY = 8, POOL = 12;
 function createSpots(scene, most) {
   const geo = new THREE.PlaneGeometry(1, 1), kind = new THREE.InstancedBufferAttribute(new Float32Array(most * 2), 2).setUsage(THREE.DynamicDrawUsage);   // shape, how much of it is wet
   geo.setAttribute('kind', kind);
-  const material = new THREE.MeshStandardMaterial({ color: '#ffffff', transparent: true, depthWrite: false, roughness: 0.3, envMapIntensity: 0.45, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 });
+  const material = new THREE.MeshStandardMaterial({ color: '#ffffff', transparent: true, depthWrite: false, roughness: 0.3, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 });
   material.onBeforeCompile = s => {
     s.uniforms.shapes = { value: shapes() };
     s.vertexShader = 'attribute vec2 kind;\nvarying vec4 vSpot;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\nvSpot = vec4((vec2(mod(kind.x, ${CELLS}.0), floor(kind.x / ${CELLS}.0)) + uv) / ${CELLS}.0, kind);`);
@@ -48,7 +48,8 @@ function createSpots(scene, most) {
       float kind_ = vSpot.z, high = texture2D(shapes, vSpot.xy).r, level = 1.0 - 0.5 * vSpot.w, soft = clamp(fwidth(high), kind_ > 11.5 ? 0.004 : 0.012, 0.25);
       float seen = smoothstep(level - soft, level + soft, high), deep = smoothstep(level, level + (kind_ > 11.5 ? 0.07 : 0.22), high);
       if (seen < 0.01) discard;
-      diffuseColor = vec4(mix(vec3(0.17, 0.006, 0.004), vec3(0.052, 0.0012, 0.001), deep), seen * mix(0.86, 0.97, deep));`);
+      diffuseColor = vec4(mix(vec3(0.17, 0.006, 0.004), vec3(0.052, 0.0012, 0.001), deep), seen * mix(0.86, 0.97, deep));`)
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor *= 0.3;');   // a blue sky in it would make it purple
   };
   material.customProgramCacheKey = () => 'blood';
   const mesh = new THREE.InstancedMesh(geo, material, most), o = new THREE.Object3D(), to = new THREE.Vector3(), up = new THREE.Vector3();
