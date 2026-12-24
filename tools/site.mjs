@@ -78,6 +78,15 @@ function withLoading(page) {
   try { sessionStorage.removeItem('loading'); } catch {}   // the player may try again
   document.querySelector('#loading[data-plain]')?.remove();
   throw e;
+});
+// Code that is loaded later (every import() of the game, tools/join.mjs). When it does not come because a newer version is out, the page loads again and is the new one. Once for a version, so that it never goes round
+window.laterCode = load => load().catch(async e => {
+  const mine = ${JSON.stringify(made.ahead[0])}, page = await fetch(location.href, { cache: 'no-store' }).then(r => r.ok ? r.text() : '', () => '');
+  let again = !page.includes('laterCode') || page.includes(mine);
+  try { again ||= sessionStorage.getItem('left') === mine; if (!again) sessionStorage.setItem('left', mine); } catch { again = true; }
+  if (again) throw e;
+  location.reload();
+  return new Promise(() => {});
 });`;
   const own = /<[^>]*\bid="loading"/.test(page), size = made.ahead.reduce((sum, f) => sum + statSync(join(to, f)).size, 0);
   if (own) page = page.replace(/\bid="loading"/, all => `${all} data-code="${size}"`).replace(BAR, () => `<script>\n${readFileSync(new URL('../lib/loading-bar.js', import.meta.url), 'utf8')}</script>`);
