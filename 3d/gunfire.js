@@ -20,12 +20,19 @@ const HITS = {
   foam: { dust: [3, [0.25, 0.25, 0.26]], bits: [8, [0.16, 0.16, 0.17], 0.005] }
 };
 
+// Lamps for weapons that come into the scene later. The number of lights is a part of every program of the graphics card, so with these there from the start nothing has to be made again when createGunfire takes one
+export function spareLamps(scene, count) {
+  const lamps = scene.userData.lamps ??= [];
+  for (let i = 0; i < count; i++) { const lamp = new THREE.PointLight('#ffffff', 0, 0, 2); lamps.push(lamp); scene.add(lamp); }
+}
+
 // held: false = the weapon is not in a hand but in the world, brightness of the lamp in candelas
 export function createGunfire(scene, { brightness = 26, color = '#ffb066', floor = 0, random = Math.random, held = true, ...options } = {}) {
   const rnd = (a, b) => a + random() * (b - a), ball = k => new THREE.Vector3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(k);
   const particles = createParticles3d(scene, { random, ...options }), emit = particles.emit;
   // Always in the scene: a new light would mean new shaders and a hitch at the first shot
-  const lamp = new THREE.PointLight(color, 0, 0, 2), fire = { age: 1, power: 0, life: FLASH }, tint = new THREE.Color(color);
+  const lamp = scene.userData.lamps?.pop() ?? new THREE.PointLight(color, 0, 0, 2), fire = { age: 1, power: 0, life: FLASH }, tint = new THREE.Color(color);
+  lamp.color.copy(tint);
   lamp.userData.held = 0.025;   // the weapon and the hands shade the arms behind them
   scene.add(lamp);
   let heat = 0, quiet = 1, wisps = 0;
