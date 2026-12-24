@@ -56,6 +56,8 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     get crouch() { return squat.x; },   // how far it is, 0 standing, 1 crouched
     get height() { return mix(person.eye, low, squat.x) - slid.x * slip.down; },   // of the eyes over the feet now
     get airborne() { return air > 0; },
+    get vy() { return vy; },            // m/s up
+    get above() { return air ? max(0, person.position.y - floor()) : 0; },   // m between the feet and what is under them
     // The key of crouching: down, up again, and out of a run a slide. In the air it waits for the ground
     duck() {
       if (sliding || person.crouching) { person.crouching = slideWish = false; return; }
