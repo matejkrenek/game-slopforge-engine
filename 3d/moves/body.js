@@ -172,7 +172,8 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
       const x = (upper * upper - lower * lower + d * d) / (2 * d);
       // The knee looks between where the hip and the toes look
       const way = (yaw + pose.pelvis.yaw) / 2 - o * p.out;
-      bend.set(-sin(way), 0, -cos(way)); bend.addScaledVector(v, -bend.dot(v)).normalize();
+      bend.set(-sin(way), min(1, p.kneel * 3), -cos(way));   // a leg that gets up from its knee: up too, so the knee does not turn over when the foot goes past the hip
+      bend.addScaledVector(v, -bend.dot(v)).normalize();
       knee.copy(P[thigh]).addScaledVector(v, x).addScaledVector(bend, sqrt(max(0, upper * upper - x * x)));
       if (p.kneel > 0) {   // the thigh turns to where its knee lies on the ground in the way it looks
         const high = clamp(P[thigh].y - KNEE, 0, upper), long = sqrt(upper * upper - high * high);
