@@ -195,11 +195,12 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
       if (!limp) {
         const { position, yaw, camera } = person, { vx, vz } = person.gait;
         one.position.copy(position); one.yaw = yaw; one.vx = vx; one.vz = vz;
-        Object.assign(posture, { pitch: person.pitch, lean: person.lean, crouch: person.crouch, slide: person.slide ?? 0, air: person.airborne, gait: person.gait });
+        Object.assign(posture, { pitch: person.pitch, lean: person.lean, crouch: person.crouch, slide: person.slide ?? 0, air: person.airborne, vy: person.vy, height: person.above, gait: person.gait });
         posture.eyes.copy(camera.position);
         one.posture = posture;
       }
       puppets.update(dt);
+      person.sag = one.leap.sag * scale;
       if (!arms || limp || own) return;
       arms.root.updateWorldMatrix(true, false);
       m.copy(arms.root.matrixWorld);

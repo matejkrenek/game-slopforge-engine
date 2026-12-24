@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { spring } from './spring.js';
 import { createFlinch } from './flinch.js';
+import { createLeap } from './moves/leap.js';
 import { createRagdoll } from './ragdoll.js';
 
 const { sin, cos, min, max, abs, sqrt, PI, exp, hypot } = Math, soft = k => { k = max(0, min(1, k)); return k * k * (3 - 2 * k); }, mix = (a, b, k) => a + (b - a) * k;
@@ -48,7 +49,8 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
   function create() {
     const P = Object.fromEntries(PARTS.map(n => [n, new THREE.Vector3()])), Q = Object.fromEntries(PARTS.map(n => [n, new THREE.Quaternion()])), was = Object.fromEntries(PARTS.map(n => [n, new THREE.Vector3()]));
     const S = Object.fromEntries(['turn'].map(n => [n, spring(90, 11)])), root = new THREE.Quaternion(), foot = new THREE.Vector3(), knee = new THREE.Vector3(), bend = new THREE.Vector3();
-    let doll = null, planted = 0, turning = 0, air = 0, long = 0.74, phase = 0, step = 0, blow = -1, landed = false, moving = 0, haste = 0, near = 0, last = 1 / 60, habit = {}, steady = false, down = 0, tries = 0;   // s it lies, how many times it was helped down
+    let doll = null, planted = 0, turning = 0, long = 0.74, phase = 0, step = 0, blow = -1, landed = false, moving = 0, haste = 0, near = 0, last = 1 / 60, habit = {}, steady = false, down = 0, tries = 0;   // s it lies, how many times it was helped down
+    const leap = createLeap(), feet = { R: new THREE.Vector3(), L: new THREE.Vector3() };
     const flinch = createFlinch(LIVELY), T = JOINTS.map(() => new THREE.Vector3()), N = JOINTS.map(() => new THREE.Vector3());   // where the points are by the animation, and with what blows did
     const one = {
       parts: P, turns: Q, position: new THREE.Vector3(), yaw: 0, scale: 1, color: new THREE.Color(), vx: 0, vz: 0,
@@ -67,6 +69,7 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
       strike() { if (blow < 0 && !doll) { blow = 0; landed = false; habit.hand = -habit.hand; } },
       // How the blows moved what is in both hands: { from, to: middle between the wrists, turn }, null = not at all
       given: null,
+      leap,
       get steady() { return steady; }, set steady(on) { steady = on; },   // true = it never steps aside after a blow
       // A blow into a part: way = unit vector in the world, power about 1 for a pistol, at = Vector3 where in the world, none = the middle of the part
       hit(part, way, power = 1, at = null) {
@@ -111,7 +114,7 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
     });
     one.reset = ({ x = 0, z = 0, yaw = 0, scale = 1, color = '#fff' } = {}) => {
       doll = null; blow = -1; near = moving = haste = 0; phase = Math.random() * 6; step = Math.floor(phase / PI);
-      one.position.set(x, 0, z); one.yaw = yaw; one.scale = scale; one.color.set(color); one.vx = one.vz = one.look = one.reach = one.sunk = 0; one.data = {}; one.posture = null; planted = yaw; turning = air = 0;
+      one.position.set(x, 0, z); one.yaw = yaw; one.scale = scale; one.color.set(color); one.vx = one.vz = one.look = one.reach = one.sunk = 0; one.data = {}; one.posture = null; planted = yaw; turning = 0; leap.clear();
       for (const s of Object.values(S)) s.x = s.v = 0;
       flinch.clear(); one.given = null;
       const rnd = k => (Math.random() * 2 - 1) * k;
@@ -177,23 +180,24 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
       const { eyes, pitch = 0, lean = 0, crouch = 0, slide = 0, gait, arms } = one.posture, ease = k => 1 - exp(-dt * k);
       const gone = gait.phase - phase;
       if (gone > 1e-4 && gone < 1) long += (min(1.6, speed * dt * PI / gone) - long) * ease(10);   // how far a step takes it, so that feet do not slide
-      phase = gait.phase; moving = gait.moving;
+      const sy = sin(one.yaw), cy = cos(one.yaw);
+      leap.update(dt, { air: !!one.posture.air, vy: one.posture.vy ?? 0, height: one.posture.height ?? 0, vx: (one.vx * cy - one.vz * sy) / one.scale, vz: (one.vx * sy + one.vz * cy) / one.scale, phase: gait.phase, stance: 0.6 - 0.2 * haste, feet, ankle: ANKLE });
+      phase = gait.phase; moving = max(gait.moving, leap.keep * min(1, speed / 1.7));
       haste += (max(0, min(1, (speed - 2.2) / 2.4)) - haste) * ease(6);
-      air += ((one.posture.air ? 1 : 0) - air) * ease(14);
       // Feet stay where they are while the body turns a little, then they step after it
       let off = planted - one.yaw; off -= Math.round(off / (2 * PI)) * 2 * PI;
       if (abs(off) > 0.6) turning = 1;
       if (turning || moving > 0.05) off *= exp(-dt * (moving > 0.05 ? 14 : 7));
       if (abs(off) < 0.04) turning = 0;
       planted = one.yaw + off;
-      const lift = turning ? min(1, abs(off) * 2.4) * 0.07 : 0, swing = cos(phase) * moving, up = 1 - slide;
+      const lift = turning ? min(1, abs(off) * 2.4) * 0.07 : 0, steps = phase + leap.shift, swing = cos(steps) * moving, up = 1 - slide;
       // The trunk, first to know where the body hangs, then in its place
       const chain = turned => {
-        const low = mix(-0.04 - 0.12 * crouch - 0.08 * haste, 0.5, slide), high = mix(-0.1 - 0.34 * crouch - 0.16 * haste + pitch * 0.3, 0.16, slide);
-        Q.pelvis.setFromEuler(e.set(low, off * 0.5 - swing * 0.1, cos(phase) * 0.03 * moving - lean * 0.1, 'YXZ'));
+        const low = mix(-0.04 - 0.12 * crouch - 0.08 * haste + leap.pelvis[0], 0.5, slide), high = mix(-0.1 - 0.34 * crouch - 0.16 * haste + pitch * 0.3 + leap.chest[0], 0.16, slide);
+        Q.pelvis.setFromEuler(e.set(low, off * 0.5 - swing * 0.1 + leap.pelvis[1], cos(steps) * 0.03 * moving - lean * 0.1 + leap.pelvis[2], 'YXZ'));
         const turn = (name, x, y, z) => { const p = parentOf(name); P[name].copy(at[name]).applyQuaternion(Q[p]).add(P[p]); Q[name].copy(Q[p]).multiply(q.setFromEuler(e.set(x, y, z, 'YXZ'))); };
-        turn('chest', high, -off * 0.5 + swing * 0.12, -lean * 0.3);
-        turn('head', max(-0.9, min(0.95, pitch - low - high)), -swing * 0.02 + turned, lean * 0.18);
+        turn('chest', high, -off * 0.5 + swing * 0.12 + leap.chest[1], -lean * 0.3 + leap.chest[2]);
+        turn('head', max(-0.9, min(0.95, pitch - low - high)), -swing * 0.02 + turned - leap.pelvis[1] - leap.chest[1], lean * 0.18);
         return turn;
       };
       P.pelvis.set(0, HIP, 0);
@@ -204,25 +208,28 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
       const turn = chain(S.turn.x), back = 0.1 + 0.1 * crouch, stance = 0.6 - 0.2 * haste;
       for (const [side, o] of [['R', 1], ['L', -1]]) {
         turn('arm_' + side, 0.5, 0, 0.15 * o); turn('fore_' + side, 1.2, 0, 0); turn('hand_' + side, 0, 0, 0);   // until the real ones are known
-        const thigh = 'thigh_' + side, shin = 'shin_' + side, sole = 'foot_' + side, u = (((phase / (2 * PI) - (o > 0 ? 0 : 0.5)) % 1) + 1) % 1, on = u < stance, k = on ? u / stance : (u - stance) / (1 - stance), f = k * k * (3 - 2 * k);
+        const thigh = 'thigh_' + side, shin = 'shin_' + side, sole = 'foot_' + side, u = (((steps / (2 * PI) - (o > 0 ? 0 : 0.5)) % 1) + 1) % 1, on = u < stance, k = on ? u / stance : (u - stance) / (1 - stance), f = k * k * (3 - 2 * k);
         const far = long * moving * stance * 2 * (on ? 0.5 - k : f - 0.5), high = on ? 0 : sin(PI * k) * (0.08 + 0.24 * haste) * moving, rear = o > 0 ? 1 : 0, still = 1 - moving, kneel = crouch * rear * still;
         P[thigh].copy(at[thigh]).applyQuaternion(Q.pelvis).add(P.pelvis);
         // Standing: the right foot a little behind and turned out, wider and further apart in a crouch
         const x = o * (0.13 + 0.05 * crouch - 0.05 * haste * moving), z = (rear ? 0.13 : -0.12) * (1 + 0.9 * crouch) * still, s = sin(off), c = cos(off);
-        foot.set(x * c + z * s + gx * far, ANKLE + high + lift * (rear ? max(0, sin(off * 9)) : max(0, -sin(off * 9))) + 0.075 * kneel + air * (rear ? 0.2 : 0.1) + (on && k > 0.7 ? (k - 0.7) * 0.2 * moving : 0), z * c - x * s + gz * far + back);
+        foot.set(x * c + z * s + gx * far, ANKLE + high + lift * (rear ? max(0, sin(off * 9)) : max(0, -sin(off * 9))) + 0.075 * kneel + (on && k > 0.7 ? (k - 0.7) * 0.2 * moving : 0), z * c - x * s + gz * far + back);
+        const jump = leap.leg(side, P[thigh], foot, UPPER, LOWER);
         if (slide) foot.lerp(v.set(o * 0.13, ANKLE + 0.02, P.pelvis.z + (rear ? 0.09 : 0.05)), slide);   // on the knees, the feet behind
         v.subVectors(foot, P[thigh]);
         let d = v.length();
         const full = (UPPER + LOWER) * 0.998;
         if (d > full) { foot.copy(P[thigh]).addScaledVector(v, full / d); d = full; }
         v.normalize();
-        const a = (UPPER * UPPER - LOWER * LOWER + d * d) / (2 * d), out = o * (0.16 + 0.16 * crouch) + sin(-off) * 0.7;
+        feet[side].copy(foot);
+        const a = (UPPER * UPPER - LOWER * LOWER + d * d) / (2 * d), out = o * (0.16 + 0.16 * crouch + leap.wide) + sin(-off) * 0.7;
         bend.set(out, 0, -1); bend.addScaledVector(v, -bend.dot(v)).normalize();
         knee.copy(P[thigh]).addScaledVector(v, a).addScaledVector(bend, sqrt(max(0, UPPER * UPPER - a * a)));
         w.copy(bend);
         along(Q[thigh], P[thigh], knee, w); P[shin].copy(knee);
         along(Q[shin], knee, foot, w); P[sole].copy(foot);
-        Q[sole].setFromEuler(e.set((on ? (k < 0.2 ? 0.25 * (1 - k * 5) : k > 0.6 ? -(k - 0.6) * 1.5 : 0) : mix(-0.6, 0.25, f) - high) * moving * up - 0.65 * kneel - 0.5 * air - 1.35 * slide, off - o * (0.12 + 0.2 * rear * still), 0, 'YXZ'));
+        const flat = 1 - jump.k;
+        Q[sole].setFromEuler(e.set(((on ? (k < 0.2 ? 0.25 * (1 - k * 5) : k > 0.6 ? -(k - 0.6) * 1.5 : 0) : mix(-0.6, 0.25, f) - high) * moving * up - 0.65 * kneel) * flat + jump.pitch * jump.k - 1.35 * slide, off - o * (0.12 + 0.2 * rear * still), 0, 'YXZ'));
       }
       toWorld();
       if (!arms) return;

@@ -55,6 +55,9 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     get crouch() { return squat.x; },   // how far it is, 0 standing, 1 crouched
     get height() { return mix(person.eye, low, squat.x) - slid.x * slip.down; },   // of the eyes over the feet now
     get airborne() { return air > 0; },
+    get vy() { return vy; },            // m/s up
+    get above() { return air ? max(0, person.position.y - floor()) : 0; },   // m between the feet and what is under them
+    sag: 0,                             // m the head of somebody seen from outside is lower, when the whole body bends in a jump (moves/leap.js). The eyes of the player stay where they are
     // The key of crouching: down, up again, and out of a run a slide. In the air it waits for the ground
     duck() {
       if (sliding || person.crouching) { person.crouching = slideWish = false; return; }
@@ -264,7 +267,8 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     const breath = sin(time * 1.5) * w, slow = (sin(time * 0.83 + 1) + sin(time * 1.37) * 0.6 + sin(time * 2.9) * 0.18) * w, other = (sin(time * 0.71) + sin(time * 1.13 + 2) * 0.7 + sin(time * 3.3) * 0.15) * w;
     // The ground is felt in a slide, the more the quicker it is
     const fast = min(1, person.speed / runSpeed), rough = sliding && !air ? (sin(time * 61) + sin(time * 97 + 1) * 0.7) * slid.x * fast * w * mix(1, 0.3, aimSeen) : 0;
-    headAt(camera.position).add(way.set(side * 0.009 * walk * cos(person.yaw), breath * 0.0015 - (1 - up) * 0.022 * walk + max(-0.2, knees.x) + rough * 0.0035, -side * 0.009 * walk * sin(person.yaw)));
+    headAt(camera.position); if (outside) camera.position.y -= person.sag;
+    camera.position.add(way.set(side * 0.009 * walk * cos(person.yaw), breath * 0.0015 - (1 - up) * 0.022 * walk + max(-0.2, knees.x) + rough * 0.0035, -side * 0.009 * walk * sin(person.yaw)));
     const kick = person.kick, head = kick?.head ?? ORIGIN;
     camera.rotation.set(person.pitch + breath * 0.0008 + head[0], person.yaw + head[1], side * 0.0022 * walk - lean * tilt[2] + slid.x * slip.roll * mix(1, 0.4, aimSeen) + rough * 0.0025 + head[2]);
     const b = focus ? soft(bent) : 0;
