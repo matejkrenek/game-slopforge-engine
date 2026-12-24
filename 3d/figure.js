@@ -2,9 +2,10 @@
 //   const actor = createDouble(stage, { person: { eye: 1.62 }, sfx });              a stage of his own in the same scene: his person, his hand, nobody's eyes
 //     with outside: false his arms are those of first person, for what is only looked at, see take.js
 //   const gun = await createFirearm(actor, weapon);                                  the same data as for the player
-//   const figure = await createFigure(actor, { model, parts, tint: { shirt: '#222', trousers: ['#a98', '#564', '#432', '#111'] }, spots: { trousers: url } });
+//   const figure = await createFigure(actor, { model, parts, tint: { shirt: '#222', trousers: ['#a98', '#564', '#432', '#111'] }, spots: { trousers: url }, lift: { eyes: 0.1 } });     lift = how much light a mesh has of its own
 //   every frame: actor.person.update(dt, move, aim, run); figure.pose(dt, gun.hands.arms); gun.update(dt); figure.draw();
 //   player.target(mesh, 'foam', { marks: 0, onHit }) for figure.targets;  figure.hit(part, way, power, { at, normal }); figure.fall({ part, way, power, at, normal }); figure.rise();
+//   figure.wear('mask', url, '#334') puts on another piece instead of the mesh `mask`, see wear() below
 //   figure.onHit = ({ part, at, normal, way, power, deadly, limp }) => ... after every blow, also into one who lies there (limp). at, normal = Vector3 in the world on the parts that bullets hit, null = nobody knows; deadly = he falls because of it
 // The player can have the same body: createFigure(stage, { own: true, ... }). Nobody sees it from the inside, but its shadow falls into the world with those of the real arms and the weapon,
 //   and figure.targets are where bullets of others hit the player. It never moves the arms of first person: figure.pose(dt, gun.hands.arms); gun.update(dt); figure.draw(dt); show(false) hides the shadow
@@ -20,6 +21,7 @@ import { loadModel } from './models.js';
 import { createPerson } from './person.js';
 import { SHADE } from './picture.js';
 import { createPuppets } from './puppet.js';
+import { createStains } from './stains.js';
 
 const { min, max, asin } = Math, SIDES = [['R', 'right', 1], ['L', 'left', -1]];
 const LOOSE = { thumb: [12, 14, 10, 0, 0], index: [22, 28, 16, 0, 0], middle: [28, 34, 20, 0, 0], ring: [32, 38, 22, 0, 0], little: [34, 40, 24, 0, 0] };   // fingers that hold nothing
@@ -122,27 +124,44 @@ export function createDouble(stage, { person: options = {}, outside = true } = {
   return actor;
 }
 
-export async function createFigure(actor, { model, parts, tint = {}, spots = {}, scale = 1, own = false }) {
+// The geometry of a piece for a skeleton that has the same bones and more of them
+const fitted = new WeakMap();
+function fit(geometry, from, to) {
+  const order = from.bones.map(b => to.bones.findIndex(o => o.name === b.name)), lost = order.indexOf(-1);
+  if (lost >= 0) throw new Error(`The body has no bone "${from.bones[lost].name}" for what it should wear`);
+  const known = fitted.get(geometry) ?? {}, key = order.join();
+  fitted.set(geometry, known);
+  if (known[key]) return known[key];
+  const out = geometry.clone(), index = out.attributes.skinIndex;
+  for (let i = 0; i < index.count; i++) index.setXYZW(i, order[index.getX(i)], order[index.getY(i)], order[index.getZ(i)], order[index.getW(i)]);
+  return known[key] = out;
+}
+
+export async function createFigure(actor, { model, parts, tint = {}, spots = {}, lift = {}, scale = 1, own = false }) {
   const { scene, person } = actor, [body, inside] = await Promise.all([loadModel(model), loadModel(parts)]), puppets = createPuppets(scene, inside, { most: 1, solids: person.walls, onThud: (one, part, speed, at) => figure.onThud?.(part, speed, at) });
   for (const o of puppets.sheets) o.visible = false;
-  const one = puppets.add({}), rig = createRig(body.root, inside), painted = new Map(), m = new THREE.Matrix4(), v = new THREE.Vector3(), w = new THREE.Vector3(), q = new THREE.Quaternion(), X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3(), flat = new THREE.Quaternion();
+  const one = puppets.add({}), rig = createRig(body.root, inside), painted = new Map(), worn = new Map(), m = new THREE.Matrix4(), v = new THREE.Vector3(), w = new THREE.Vector3(), q = new THREE.Quaternion(), X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3(), flat = new THREE.Quaternion();
   one.scale = scale; one.steady = own;   // the eyes of the player do not go with the body
   body.root.traverse(o => {
     if (!o.isSkinnedMesh) return;
     o.frustumCulled = false; o.material = o.material.clone();
     if (own) { o.layers.set(SHADE); o.castShadow = true; }
     painted.set(o.name, o.material);
+    if (lift[o.name] && !own) { o.material.emissiveMap = o.material.map; o.material.emissive.copy(o.material.color); o.material.emissiveIntensity = lift[o.name]; }   // the shade under a cap would swallow the eyes
+    worn.set(o.name, { mesh: o, first: { geometry: o.geometry, material: { ...o.material } }, wanted: 0 });
   });
   const eyes = own ? null : createEyes(rig.bones, person);
   scene.add(body.root);
+  const stains = own ? null : createStains(body.root);
   const reach = { R: { elbow: new THREE.Vector3(), wrist: new THREE.Vector3(), palm: new THREE.Vector3() }, L: { elbow: new THREE.Vector3(), wrist: new THREE.Vector3(), palm: new THREE.Vector3() } };
   const posture = { eyes: new THREE.Vector3(), pitch: 0, lean: 0, crouch: 0, slide: 0, air: false, gait: person.gait, arms: null };
   let limp = false, arms = null;
 
   const figure = {
-    one, body, targets: one.targets,
+    one, body, targets: one.targets, own,
     onHit: null,                                                     // see at the top
     eyes,                                                            // see eyes.js, null when the model has none or nobody sees them
+    stains,                                                          // blood on the clothes, see blood.js. null = nobody sees them
     onThud: null,                                                    // (part, speed, [x, y, z]) something of him hits the ground
     get limp() { return limp; },
     // The colour of one mesh of the model, multiplied with its picture. A list of four colours = camouflage, for meshes that have their `spots`, see dye.js
@@ -150,6 +169,25 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
       const mat = painted.get(name);
       if (!mat) throw new Error(`The figure has no "${name}", it has: ${[...painted.keys()].join(', ')}`);
       dye(mat, color, spots[name]);
+      if (lift[name]) mat.emissive.copy(mat.color);
+    },
+    // Another piece instead of one mesh of the model: a file with a skinned mesh of the same name whose bones are called as those of the body and stand in the same place, null = back to what the model has.
+    // `color` as in paint(), given once it is there. The old one is worn until then. false = meanwhile something else was asked for
+    async wear(name, url, color) {
+      const it = worn.get(name), turn = ++it.wanted;
+      let { geometry, material } = it.first;
+      if (url) {
+        const piece = (await loadModel(url)).part(name);
+        if (turn !== it.wanted) return false;
+        geometry = fit(piece.geometry, piece.skeleton, it.mesh.skeleton); ({ material } = piece);
+      }
+      it.mesh.geometry = geometry;
+      const { material: mat } = it.mesh;   // it stays, blood and colours are drawn in it
+      for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'roughness', 'metalness', 'side']) mat[k] = material[k];
+      if (mat.emissiveMap) mat.emissiveMap = material.map;
+      mat.needsUpdate = true;
+      if (color !== undefined) figure.paint(name, color);
+      return true;
     },
     // The body goes under the eyes of the person and the arms get their shoulders. After the person moved, before the weapon
     pose(dt, worn = arms) {
@@ -205,7 +243,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
     },
     // On his feet again, where the person is now
     rise() {
-      limp = false;
+      limp = false; stains?.clear();
       const { x, z } = person.position;
       one.reset({ x, z, yaw: person.yaw, scale });
       posture.arms = null;
