@@ -7,7 +7,7 @@ The engine stands on its own. It knows nothing about any particular game, games 
 **The rule:** a change that belongs to the engine is made here, even when it comes up while working on a game. A game never copies or patches engine code. When a game needs something the engine cannot do, the engine gets a general feature or a new hook in `extend.js`, never a special case for that game.
 
 ## Run
-`npm start`, then open http://localhost:8080. The engine opens with small demo content (`demo/project.js`). Without the artifact database the editors work, they just do not save.
+`npm start`, then open http://localhost:8080 (`tools/serve.mjs`, a game starts it by `node engine/tools/serve.mjs`). The engine opens with small demo content (`demo/project.js`). Without the artifact database the editors work, they just do not save.
 
 ## Build a game on it
 1. Add the engine to the game repository as a submodule in the folder `engine`: `git submodule add ../game-slopforge-engine.git engine`. The submodule commit is the engine version the game runs on.
@@ -26,7 +26,9 @@ An artifact holds at most 512 files. A game that has more lists them with `node 
 `node tools/site.mjs <project> <new folder>` makes the same page for players, for a server of plain files such as GitHub Pages: the developer mode is off there and saved games stay in the browser. `tools/join.mjs` joins its code, the engine and libraries into a few small files in `code/`, named by their content, so a browser never mixes two versions. What the game loads by `import()` stays apart and is downloaded only when it is needed. Sounds, pictures and models lie where they were, so take their addresses from `new URL('./file.ogg', import.meta.url)`. A module that is loaded by an address put together in the code cannot be joined and is left as it is, the command lists such files. Fonts from Google come along, until the first view is open the page shows the name of the game on its `background`, and it loads again, twice at most, when its code does not come. The icon, `description` and `url` of `export/export.json` go to its head for browsers and links. All this needs npm. There is no database, so edits made in the editors have to come with the project: `extend({ edits: { tables: [documents] } })`, by the collections of Saved edits. Where there is a database, they are not used.
 
 ## Export
-One command makes a game for players in any format, in `dist/<format>/` of the game (git and publishing pass it over):
+In the editors it is the view **Export** at the bottom of the bar: choose formats and get files. Started by `npm start` it makes them right there. A published page cannot, so it leads to the workflow Export of the game on GitHub, `extend({ project: { repo: 'owner/name' } })` says where that is.
+
+One command does the same, in `dist/<format>/` of the game (git and publishing pass it over):
 - `node engine/export/export.mjs .` lists the formats, their options and what the game still lacks for them
 - `node engine/export/export.mjs . web desktop` makes those two, `all` everything that is ready
 
@@ -34,7 +36,7 @@ Works on Windows and Linux with Node 22 or newer and npm, what else is needed in
 
 **The game** needs `start({ play })` (see Developer mode), otherwise players would get the editors, and three numbers in `version` of `package.json`. Everything else is optional, in `export/export.json`: `name` (from `<title>` if missing; also the folder of saved games of the app, never change it after a release), `program` the name of files (from `name`), `description`, `url` where the game is played, `company` (from `name`), `copyright`, `background` the colour before the first picture, and what belongs to one format under its name, such as `steam: { app, depots: { win32, linux } }`. `export/icon.png` is 256 x 256, without it the icon of the engine is used. The folder is never published on the web.
 
-**A new format** is one file, `export/formats/<id>.mjs`:
+**A new format** is one file, `export/formats/<id>.mjs`, and a line in `FORMATS` of `lib/export.js` for the view:
 ```js
 export default {
   about: 'One line for the list',
