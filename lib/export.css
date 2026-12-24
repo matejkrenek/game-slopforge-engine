@@ -1,0 +1,26 @@
+/* The Export view */
+#export{overflow-y:auto}
+.ex-page{display:grid;gap:16px;max-width:680px;margin:0 auto;padding:32px 20px}
+.ex-page h2{font-size:18px}
+.ex-list{display:grid;gap:3px}
+.ex-list label{display:flex;gap:12px;align-items:flex-start;padding:14px;border-radius:4px;background:var(--panel);color:var(--dim);cursor:pointer}
+.ex-list label:hover{background:var(--hover)}
+.ex-list input{flex:none;width:18px;height:18px;margin:1px 0 0;accent-color:var(--time)}
+.ex-list b{display:block;color:var(--ink);font-weight:600}
+.ex-list small{display:block;margin-top:4px;font-size:13px;color:var(--x)}
+.ex-list small:empty{display:none}
+.ex-page svg{width:16px;height:16px;fill:currentColor;flex:none}
+.ex-how{display:grid;justify-items:start;gap:12px}
+.ex-how .main{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 20px;border-radius:4px;background:var(--time);color:#06182c;font-weight:600;text-decoration:none}
+.ex-how a.main:hover{background:#78b8ff}
+.ex-how ol{margin:0;padding-left:20px;color:var(--dim)}
+.ex-how li{padding:3px 0}
+.ex-how li b{color:var(--ink)}
+.ex-how p{font-weight:400;color:var(--dim)}
+.ex-page code,.ex-page pre{padding:10px 12px;border-radius:4px;background:var(--field);font:13px/1.5 ui-monospace,Consolas,monospace;user-select:text}
+.ex-page pre{margin:0;max-height:320px;overflow:auto;white-space:pre-wrap;color:var(--dim)}
+.ex-made{display:grid;justify-items:start;gap:8px}
+.ex-made:empty{display:none}
+.ex-made a,.ex-made p{display:flex;align-items:center;gap:8px;font-weight:500;color:var(--time)}
+.ex-made p{color:var(--ink)}
+.ex-made small{color:var(--dim)}
