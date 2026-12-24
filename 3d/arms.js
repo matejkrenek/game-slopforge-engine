@@ -4,12 +4,14 @@
 // `at` is the wrist and `turn` the hand in the space of arms.root: an unturned hand has its fingers to -Z and its back up. Metres; fingers in degrees added to the resting hand:
 // three joints from the knuckle to the tip, more = closed, spread = to the thumb, roll = around the finger. The same numbers mean the same shape on both hands.
 //   await arms.wear(url) puts on other gloves: a model with the same skeleton, its meshes come instead of those with the same name, the rest stays. Nothing = back to what the model has
-//   arms.paint('skin', '#c08a6a') colours the meshes of that name on both arms, also those of gloves put on later. null = as they were made. A name that is not worn is no error
+//   arms.paint('skin', '#c08a6a') colours the meshes of that name on both arms, also those of gloves put on later. null = as they were made. A name that is not worn is no error.
+//   The meshes have to be light and grey for it, see dye.js. arms.paint('sleeve', [four colours], url of the spots) is camouflage
 // outside: true = arms of somebody who is seen: the shoulders stay where they are and the wrists bend as they must (figure.js)
 // The model has bones upper, fore, twist (lower forearm, turns with the hand), hand and thumb1 to little3. In each +Y runs along it and +Z is the back of the finger or hand.
 import * as THREE from 'three';
 import { loadModel } from './models.js';
 import { glide } from './spring.js';
+import { dye } from './dye.js';
 
 export const FINGERS = ['thumb', 'index', 'middle', 'ring', 'little'];
 const RAD = Math.PI / 180, { min, max } = Math, V = () => new THREE.Vector3(), Q = () => new THREE.Quaternion();
@@ -173,13 +175,14 @@ export async function createArms(url, { shoulder = [0.19, -0.2, 0.18], elbow = [
   const paints = new Map(), plain = new WeakMap();
   function painted() {
     for (const arm of [right, left]) for (const o of arm.meshes) {
-      const color = paints.get(o.name);
-      if (color === undefined) continue;
+      if (!paints.has(o.name)) continue;
+      const { color, spots } = paints.get(o.name);
       if (!plain.has(o)) { plain.set(o, o.material); o.material = o.material.clone(); }
-      if (color === null) o.material.color.copy(plain.get(o).color); else o.material.color.set(color);
+      dye(o.material, color ?? '#fff', spots);
+      if (color === null) o.material.color.copy(plain.get(o).color);
     }
   }
-  function paint(name, color) { paints.set(name, color); painted(); }
+  function paint(name, color, spots = null) { paints.set(name, { color, spots }); painted(); }
   async function dressed(url) {
     const models = await Promise.all([loadModel(url), loadModel(url)]);
     mirrored(models[1].root);
