@@ -4,18 +4,23 @@
 //   dye(material, null)                                      only the picture, for one that has its own colours
 // WHITE = how light the cloth in the pictures is. A colour given here comes out as it is, not darker
 import * as THREE from 'three';
+import { fileOf } from './models.js';
 
-const WHITE = 0.6, pictures = new Map(), dyed = new WeakMap();
+const WHITE = 0.6, pictures = new Map(), loading = new Map(), dyed = new WeakMap();
 
 function pictureOf(url) {
   const key = String(url);
   if (!pictures.has(key)) {
-    const t = new THREE.TextureLoader().load(key);
+    const t = new THREE.Texture();
+    loading.set(key, fileOf(key).blob().then(blob => createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })).then(image => { t.image = image; t.needsUpdate = true; }).catch(e => { pictures.delete(key); console.error(e); }));   // decoded away from the page
     t.flipY = false; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
     pictures.set(key, t);
   }
   return pictures.get(key);
 }
+
+// Ends when the picture of the spots is there, so that a camouflage is right from its first moment
+export function loadSpots(url) { pictureOf(url); return loading.get(String(url)); }
 
 export function dye(material, color, spots = null) {
   const many = Array.isArray(color), at = (to, c) => to.set(c).multiplyScalar(1 / WHITE);

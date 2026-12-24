@@ -6,7 +6,7 @@
 //   weight(b)   0 to 1, how much of it there is now. 0 = pose() is not called
 //   pose(p, b)  p is the posture (pose.js) as the moves before left it. It changes what it wants, the result is mixed in by the weight
 // b = what the person does now:
-//   dt, time, sides = [['R', 1], ['L', -1]], size = { hip, upper, lower, ankle, eyes, thigh, drop: how far the joint of a leg is to the side of the pelvis and over it }, own = the body of the player: nobody sees it but its shadow, `eyes` and `hands` of the pose are left out
+//   dt, time, sides = [['R', 1], ['L', -1]], size = { hip, upper, lower, ankle, eyes, thigh, drop: how far the joint of a leg is to the side of the pelvis and over it }, own = the body of the player: the eyes and the arms of first person do not go with it, `eyes` and `hands` of the pose are left out. The player sees it by looking down, so `pitch` goes only as low as UPRIGHT: who bows over the own feet has the chest behind the eyes
 //   speed m/s, vx, vz the same with its direction seen from the figure (-vz = ahead), gx, gz only the direction (the last one when it stands, it turns smoothly), gust = { x, z } m/s how much quicker it goes than a moment ago, minus = it brakes, spin rad/s to the left
 //   phase, long = steps, see gait.js: 2 PI are two, `long` metres each. moving 0 to 1, haste 0 walking to 1 running. skip = radians added to the phase of the person for this figure, a move may set it, it goes back to a whole step by itself
 //   crouch, slide, lean, pitch, aim, carry (1 = the weapon is lowered in a hurry) as in person.js, onward = wants to run, also in a slide
@@ -25,7 +25,7 @@ import { MOVES } from './index.js';
 import { clearPose, copyPose, createPose, mixPose } from './pose.js';
 
 const { sin, cos, min, max, abs, sqrt, PI, exp, hypot, round } = Math, SIDES = [['R', 1], ['L', -1]];
-const TURN = 0.6, STEP = 0.24, LIFT = 0.07, HEEL = 0.055, BALL = 0.135, KNEE = 0.06, FAR = 1;   // rad, s and m of a step on the spot, m from the ankle back to the heel and forward to the ball, how high the middle of a knee is that lies on the ground, m of a leap that is no walking
+const TURN = 0.6, STEP = 0.24, LIFT = 0.07, HEEL = 0.055, BALL = 0.135, KNEE = 0.06, FAR = 1, UPRIGHT = -0.2, BOW = 0.7, TOES = 0.13;   // rad, s and m of a step on the spot, m from the ankle back to the heel and forward to the ball, how high the middle of a knee is that lies on the ground, m of a leap that is no walking, rad the player's body bows at most for looking down, share of a bow that is left of it, m its feet stand further ahead: so its chest does not cover its legs and shoes
 const wrap = a => a - round(a / (2 * PI)) * 2 * PI;
 const yaws = { R: 0, L: 0 };
 const v = new THREE.Vector3(), w = new THREE.Vector3(), q = new THREE.Quaternion(), e = new THREE.Euler(), root = new THREE.Quaternion(), foot = new THREE.Vector3(), knee = new THREE.Vector3(), bend = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), m = new THREE.Matrix4();
@@ -38,7 +38,7 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
     dt: 0, time: 0, sides: SIDES, size: { hip, upper, lower, ankle, eyes, thigh: at.thigh_R.x, drop: at.thigh_R.y }, own: false, speed: 0, vx: 0, vz: 0, gx: 0, gz: -1, gust: { x: 0, z: 0 }, spin: 0, phase: 0, long: 0.74, moving: 0, haste: 0, skip: 0,
     crouch: 0, kneel: 0, slide: 0, lean: 0, pitch: 0, aim: 0, carry: 0, grip: 0.4, onward: false, vault: null, air: 0, flying: false, airTime: 0, vy: 0, high: 0, over: 0, landed: 9, fell: 0, hips: { x: 0, y: hip, z: 0 }, feet: { R: { x: 0, y: 0, z: 0 }, L: { x: 0, y: 0, z: 0 } }
   };
-  let fresh = true, before = 0, facing = 0, lx = 0, lz = 0, lastY = 0, from = 0, ax = 0, az = 0, going = 0;   // speed a moment ago in the world, where the figure was
+  let fresh = true, before = 0, facing = 0, lx = 0, lz = 0, lastY = 0, from = 0, looks = 0, ax = 0, az = 0, going = 0;   // speed a moment ago in the world, where the figure was
 
   function clear() {
     fresh = true; dip.x = dip.v = going = 0;
@@ -66,7 +66,8 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
     if (air) going = max(going, steps); else going *= exp(-dt * (b.speed > 1 ? 3 : 20));
     b.moving = max(steps, going);
     b.haste += (clamp((b.speed - 2.4) / 1.9, 0, 1) - b.haste) * ease(8);
-    Object.assign(b, { crouch: clamp(crouch, 0, 1), slide, lean, pitch, aim, carry, onward });
+    Object.assign(b, { crouch: clamp(crouch, 0, 1), slide, lean, pitch: b.own ? max(UPRIGHT, pitch) : pitch, aim, carry, onward });
+    looks = pitch;
     b.vault = vault && { plan: vault.plan, t: vault.t, u: vault.u, left: vault.left, y, yaw: wrap(Math.atan2(-vault.plan.dx, -vault.plan.dz) - one.yaw) };
     b.grip += (grip - b.grip) * (fresh ? 1 : ease(10));
     if (air && !b.flying) { b.airTime = 0; from = lastY; b.vy = 0; }
@@ -79,7 +80,7 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
     turnOf(Q.pelvis, pelvis); turnOf(Q.chest, chest);
     P.chest.copy(at.chest).applyQuaternion(Q.pelvis).add(P.pelvis);
     P.head.copy(at.head).applyQuaternion(Q.chest).add(P.chest);
-    Q.head.setFromEuler(e.set(chest.pitch + clamp(b.pitch + head.pitch - chest.pitch, -0.9, 0.95), head.yaw + turned, head.roll, 'YXZ'));
+    Q.head.setFromEuler(e.set(chest.pitch + clamp(looks + head.pitch - chest.pitch, -0.9, 0.95), head.yaw + turned, head.roll, 'YXZ'));
   }
   function hang(P, Q, n, parent, x, z) { P[n].copy(at[n]).applyQuaternion(Q[parent]).add(P[parent]); Q[n].copy(Q[parent]).multiply(q.setFromEuler(e.set(x, 0, z, 'YXZ'))); }
   // Where a foot is now, in the figure: held in the world, on its way, or as the pose wants. To = { x, y, z, yaw }
@@ -136,7 +137,12 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
       const k = move.weight(b);
       if (k > 0) { copyPose(next, pose); move.pose(next, b); mixPose(pose, next, k); }
     }
-    if (b.own) { const { eyes, hands } = pose; eyes.x = eyes.y = eyes.z = hands.x = hands.y = hands.z = hands.pitch = hands.yaw = hands.roll = 0; }
+    if (b.own) {
+      const { eyes, hands, chest } = pose, ahead = TOES * (1 - b.moving * b.haste) * (1 - b.air);
+      eyes.x = eyes.y = eyes.z = hands.x = hands.y = hands.z = hands.pitch = hands.yaw = hands.roll = 0;
+      chest.pitch = max(chest.pitch, chest.pitch * BOW);
+      pose.R.z -= ahead; pose.L.z -= ahead;
+    }
     // Feet first: hips go half of the way after feet that still stand turned
     const ankles = b.feet;
     let off = 0;
@@ -150,17 +156,17 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
     v.x += pose.eyes.x; v.y += pose.eyes.y; v.z += pose.eyes.z;
     v.sub(w.copy(eyes).applyQuaternion(Q.head).add(P.head));
     P.pelvis.add(v);
-    // Somebody seen from the outside sinks when a leg that carries them would not reach the ground
+    // The body sinks when a leg that carries it would not reach the ground. Under the eyes of the player too: they stay where they are, the neck is not seen
     let low = 0;
     const full = (upper + lower) * 0.995;
-    if (!b.own) for (const [side] of SIDES) {
+    for (const [side] of SIDES) {
       if (pose[side].down < 0.5) continue;
       foot.copy(at['thigh_' + side]).applyQuaternion(Q.pelvis).add(P.pelvis);
       const a = ankles[side], flat = hypot(foot.x - a.x, foot.z - a.z);
-      low = max(low, min(0.12, foot.y - a.y - sqrt(max(0, full * full - flat * flat))));
+      low = max(low, min(b.own ? 0.25 : 0.12, foot.y - a.y - sqrt(max(0, full * full - flat * flat))));
     }
     dip.x += low; dip.step(dt); dip.x -= low;   // goes to -low
-    const sunk = b.own ? 0 : min(0, dip.x);
+    const sunk = min(0, dip.x);
     P.pelvis.y += sunk;
     trunk(P, Q, turned);
     b.hips.x = P.pelvis.x; b.hips.y = P.pelvis.y; b.hips.z = P.pelvis.z;
