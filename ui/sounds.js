@@ -49,6 +49,7 @@ export function createUiSounds(onChange = () => {}) {
     stop: () => { seen = null; mixer.stop(); },
     prepareIds: keys => mixer.prepare(keys.map(common)),
     prepare: (screens = []) => mixer.prepare([...Object.keys(DEFAULTS).map(common), ...screens.flatMap(s => [common('open:' + s.id), ...s.els.flatMap(e => Object.values(e.snd ?? {}))])]),
+    ready: ids => mixer.ready(ids),   // ids of sounds needed right now, a promise
     // Events from runtime.js: 'open' with a screen id, 'hover' and 'enter' with an element
     on(what, x) { if (what === 'open') play(common('open:' + x)); else play(of(x, what), VOL[what]); },
     use: (el, ok = true) => ok ? play(of(el, 'press')) : shout('deny'),

@@ -10,6 +10,7 @@ import { createRinging } from './ringing.js';
 import { RATE, render } from './synth.js';
 import { sounds } from './sounds.js';
 import { openStore } from '../lib/store.js';
+import { onSound, soundAllowed } from './allowed.js';
 
 const files = new Map();   // address: a promise with the bytes, shared by all samplers
 const bytes = url => files.get(url) ?? files.set(url, fetch(url).then(r => { if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.arrayBuffer(); }).catch(e => { files.delete(url); throw e; })).get(url);
@@ -232,7 +233,7 @@ export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random
   }
   // What is left of a sound goes silent in `time` s, for one that belongs to a move which was broken off
   function fade(id, time = 0.12) { for (const c of live) if (c.id === id) { c.gain.gain.setTargetAtTime(0, ctx.currentTime, time / 4); c.echoed.gain.setTargetAtTime(0, ctx.currentTime, time / 4); c.src.stop(ctx.currentTime + time * 2); } }
-  // A sound that lasts and follows its values all the time. Before the first click it waits silently
+  // A sound that lasts and follows its values all the time. Until sound is allowed it waits silently
   function loop(id) {
     let nodes = null, ended = false;
     const handle = {
@@ -270,9 +271,10 @@ export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random
     return handle;
   }
 
-  // The browser allows audio only after the first click or key
+  // At once where the browser allows it, otherwise after the first click or key
   const wake = () => { open(); if (ctx.state === 'suspended') ctx.resume().catch(() => {}); };
-  const awake = () => { if (given) { open(); return true; } if (!ctx || ctx.state !== 'running') { if (navigator.userActivation?.hasBeenActive) wake(); } return ctx?.state === 'running'; };
+  const awake = () => { if (given) { open(); return true; } if (!ctx || ctx.state !== 'running') { if (soundAllowed()) wake(); } return ctx?.state === 'running'; };
+  const deaf = given ? null : onSound(wake);
   if (!given) for (const type of ['pointerdown', 'keydown']) addEventListener(type, wake, true);
   return {
     prepare, play, fade, loop, cueOf, ears, calm,
@@ -284,7 +286,7 @@ export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random
     get context() { open(); return ctx; },
     stop() { calm(); for (const l of [...loops]) l.stop(); for (const c of live) try { c.src.stop(); } catch {} },
     // For good, for a sampler of one view
-    async dispose() { this.stop(); if (!given) { for (const type of ['pointerdown', 'keydown']) removeEventListener(type, wake, true); await ctx?.close(); } }
+    async dispose() { this.stop(); if (!given) { deaf(); for (const type of ['pointerdown', 'keydown']) removeEventListener(type, wake, true); await ctx?.close(); } }
   };
 }
 

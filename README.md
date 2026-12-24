@@ -285,8 +285,11 @@ sfx.fade('step', 0.12);                                       // what is left of
 - **Room**: with `size: [width, height, length]` in m and `at` (the ears) the first reflections are computed from the walls, otherwise they are at `first` in ms. The echo of loud sounds is squeezed, as ears do it. A shot should have a `bus` of its own, so its `duck` also covers the mechanics after it. Loudness of the echo is `wet`, how much of a layer goes there is `room`. Its other numbers are values for layers too, so `open` can bring in a recorded echo outdoors
 - **Weapon**: `createWeaponSound(weapon, sfx)` plays the adaptive sound with the name of every event and passes the event as values, `pan` of the event (-1 to 1) is the side it is heard from. `slide-move`, `magazine-move`, `trigger-move` and `spring-move` follow `weapon.feel()`. Call `update(dt)` after `weapon.update(dt)`. There are no times in it, so a slow movement sounds slow
 
+### When sound may start
+In the exported app sound plays at once, and so it does on a page opened from another page of the same site or trusted by the browser. Anywhere else a browser allows it only after the first click or key, no page can get around that. The engine finds out by itself (`sound/allowed.js`) and everything that plays starts at the first moment it can. `soundAllowed()` says whether that is now, `onSound(fn)` calls once at that moment, for a game that wants to wait with something. Never decide by `navigator.userActivation`, it knows only about clicks.
+
 ### Music
-A song (`SONGS`) is a loop of aligned stems that always play together, a situation (`SITUATIONS`) picks a song and mixes the stems. All stems of a song must have exactly the same length. `const music = createMusic(); await music.play(); music.set(situation)`, `music.prepare([ids])` loads ahead, `music.muffle(true)` takes the treble away smoothly and `false` gives it back, `music.linger(9)` before a `set` lets the song that plays now ring out for about 9 s under the next one. It can only start after a click.
+A song (`SONGS`) is a loop of aligned stems that always play together, a situation (`SITUATIONS`) picks a song and mixes the stems. All stems of a song must have exactly the same length. `const music = createMusic(); await music.play(); music.set(situation)`, `music.prepare([ids])` loads ahead, `music.muffle(true)` takes the treble away smoothly and `false` gives it back, `music.linger(9)` before a `set` lets the song that plays now ring out for about 9 s under the next one. Started before sound is allowed, it is heard as soon as it is.
 
 **Music that follows how much is going on** (`sound/score.js`): give the situations of a song a `level`, 0 = nothing happens, 1 = the worst. Between two of them it is mixed from both, so it grows and calms down without steps.
 ```js
@@ -295,7 +298,7 @@ score.play('hall');                   // a song by its id, another one comes in 
 score.level(0.6); score.update(dt);   // every frame. The level is followed quickly up and slowly down
 score.muffle(true); score.volume(0.5); score.prepare('street');
 ```
-It waits for the first click by itself, is silent in a hidden tab, and mixes changed in the Sounds view apply. `mixAt(song, level)` is the mix alone.
+It waits by itself until sound is allowed, is silent in a hidden tab, and mixes changed in the Sounds view apply. `mixAt(song, level)` is the mix alone.
 
 ## Story
 The Story view has two halves, and a third one in projects with voices. **Script** is writing for the author, such as the background of the world and of characters: files in folders, in Markdown that looks formatted while writing (`story/writer.js`). A game does not read it. **Dialogues** is a tree of what characters say: characters, situations under them as deep as needed, lines, and questions the player can ask with answers and further questions. The panel Try it plays the talk.

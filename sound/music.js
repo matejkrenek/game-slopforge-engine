@@ -1,6 +1,7 @@
 // Game music. A song = a loop of matching tracks that always run together; a situation picks the song and how much each track is heard.
 // In a game: const music = createMusic(); await music.play(); music.set(SITUATIONS.find(s => s.id === 'combat'))
 import { RATE } from './synth.js';
+import { wakeUp } from './allowed.js';
 
 // Songs and situations come from the game: extend({ songs, situations }).
 // Song: { id, dir: address of the folder with recordings, file: start of the file name, name, title, bpm, fresh: always plays from the beginning, credit: text about its origin, stems: [{ id, name, color }] }, track file = dir + file + id + .ogg
@@ -45,7 +46,7 @@ export function createMusic({ keep = KEEP } = {}) {
   const loaded = new Map(), places = new Map();   // song: a promise with recordings; where it stopped playing
 
   const open = () => ready ??= (async () => {
-    ctx = new AudioContext({ sampleRate: RATE });
+    ctx = wakeUp(new AudioContext({ sampleRate: RATE }));
     let into;
     ({ into, out, tone, muffle, pixel } = await chain(ctx, mix, volume));
     if (muffled) muffle.detune.value = MUFFLED;

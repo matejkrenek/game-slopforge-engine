@@ -1,5 +1,6 @@
 // Sound playback. Anyone in the app: createPlayer().play(sound)
 import { RATE, render, masterOf } from './synth.js';
+import { wakeUp } from './allowed.js';
 
 export function createPlayer() {
   let ctx, live = null;
@@ -9,7 +10,7 @@ export function createPlayer() {
     // data = an already computed wave; vary = a slightly different pitch each time
     play(sound, { data = render(sound), vary = true, loop = false, onEnd } = {}) {
       stop();
-      ctx ??= new AudioContext();
+      ctx ??= wakeUp(new AudioContext());
       if (ctx.state !== 'running') ctx.resume().catch(() => {});
       const m = masterOf(sound), buf = ctx.createBuffer(1, data.length, RATE), src = ctx.createBufferSource();
       buf.copyToChannel(data, 0);

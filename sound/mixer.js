@@ -1,6 +1,7 @@
 // Playing several sounds at once. Waves are computed in a worker (workshop.js), ahead or when they are needed, and remembered until the sound changes.
 import { RATE, masterOf } from './synth.js';
 import { waveOf } from './workshop.js';
+import { onSound, soundAllowed } from './allowed.js';
 
 const LATE = 0.25;   // a sound whose wave was not ready in so many seconds is not played any more
 
@@ -16,11 +17,12 @@ export function createMixer(get) {
     }
     return ctx.state === 'running' ? Promise.resolve() : ctx.resume();
   };
-  // The browser allows audio only after the first click or key
+  // At once where the browser allows it, otherwise after the first click or key
+  onSound(() => start().catch(() => {}));
   for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => start().catch(() => {}), true);
 
   // A view opened by a click is made after it, then the audio can start by itself
-  const awake = () => { if (!ctx && navigator.userActivation?.hasBeenActive) start().catch(() => {}); return ctx?.state === 'running'; };
+  const awake = () => { if (!ctx && soundAllowed()) start().catch(() => {}); return ctx?.state === 'running'; };
 
   // The wave of a sound, or nothing when it is not ready, done() is then called once it is. looped = without a gap, for loop()
   function wave(id, done, looped = false) {
@@ -55,7 +57,7 @@ export function createMixer(get) {
     }
     live = live.filter(s => !which(s));
   }
-  // A sound that lasts: const engine = mixer.loop('engine'); engine.set({ vol, rate, pan }) any time, engine.stop(). Before the first click it waits silently
+  // A sound that lasts: const engine = mixer.loop('engine'); engine.set({ vol, rate, pan }) any time, engine.stop(). Until sound is allowed it waits silently
   // Given at the start: lp = a low pass filter in Hz that set() can move (muffled to bright), anywhere: true = begins at a random place, so that it is not the same every time
   function loop(id, o = {}) {
     let now = { vol: 1, rate: 1, pan: 0, ...o }, nodes = null, ended = false;
@@ -89,7 +91,14 @@ export function createMixer(get) {
     stopLoops() { for (const l of [...loops]) l.stop(); },
     volume(v) { volume = v; if (master) master.gain.setTargetAtTime(v, ctx.currentTime, 0.03); },
     prepare(ids) { for (const id of new Set(ids)) { const sound = id && get(id); if (sound) waveOf(sound); } },
-    play(id, o) { if (awake()) begin(id, o); },
+    // Before all that is only computed ahead. A promise, done when every one of them can be heard without a delay
+    ready: ids => Promise.all([...new Set(ids)].map(id => id && get(id)).filter(Boolean).map(sound => new Promise(done => waveOf(sound, { soon: true, done })))),
+    play(id, o) {
+      if (awake()) return begin(id, o);
+      if (!soundAllowed()) return;
+      const asked = performance.now(), then = stops;   // the audio is just starting
+      start().then(() => { if (then === stops && performance.now() - asked < LATE * 1000) begin(id, o); }).catch(() => {});
+    },
     // On a click: waits until the browser wakes the audio up
     async click(id, o) { try { await start(); begin(id, o, 5); } catch (e) { console.error(e); } },
     stop,
