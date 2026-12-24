@@ -20,7 +20,9 @@ body{padding-left:calc(var(--rail) + 3px)}
 body.only-game{padding:0}
 body.only-game>*{visibility:hidden}
 body.only-game>.view:not([hidden]){visibility:visible;inset:0}
-/* The loading page (loading.js) leaves the bar free, so that another view can be chosen */
+/* The loading page (loading.js) leaves the bar free, so that another view can be chosen. A press goes through it, the game may already listen */
+#loading{pointer-events:none}
+#loading button{pointer-events:auto}
 body.only-game>#loading{visibility:visible}
 body:not(.only-game)>#rail~#loading{left:calc(var(--rail) + 3px)}
 @media(max-width:600px){body:not(.only-game)>#rail~#loading{left:0;bottom:59px}}
