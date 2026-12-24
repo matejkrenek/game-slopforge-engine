@@ -25,7 +25,7 @@ An artifact holds at most 512 files. A game that has more lists them with `node 
 
 `node tools/site.mjs <project> <new folder>` makes the same page for players, for a server of plain files such as GitHub Pages: the developer mode is off there and saved games stay in the browser. It names all modules of the page in its head, so that a browser loads them together, and lays libraries from the CDN next to it (needs npm). There is no database, so edits made in the editors have to come with the project: `extend({ edits: { tables: [documents] } })`, by the collections of Saved edits. Where there is a database, they are not used.
 
-`node tools/itch.mjs <project> <new file.zip>` packs that page for itch.io (kind of project HTML): libraries from the CDN are inside, the developer mode is off for good and saved games are kept under `name` of the project's `package.json`, which must not change after a release. It checks the limits of itch.io.
+`node tools/itch.mjs <project> <new file.zip>` packs that page for itch.io (kind of project HTML): libraries from the CDN and fonts from Google are inside, the developer mode is off for good and saved games are kept under `name` of the project's `package.json`, which must not change after a release. It checks the limits of itch.io.
 
 ## Export
 One command makes a game for players in any format, in `dist/<format>/` of the game (git and publishing pass it over):
@@ -72,7 +72,7 @@ Only in projects with `start({ play })`, the others always show their editors. O
 
 What the game says about itself is in `export/export.json` and `export/icon.png`, see Export.
 
-`main.mjs` is the program, `preload.cjs` gives the page `window.desktop`, which the engine offers as `desktop` (null in a browser): `desktop.quit()`, the whole screen (used by `fullscreen`) and files for `openStore`, so saved games are plain JSON files with a backup. `tools/offline.mjs` lays libraries from the CDN next to the page, so the app never needs the internet, and turns the developer mode off for good (`data-dev="locked"`). `--smoke=<picture>` starts the app, takes a picture after 20 seconds and ends with 0 when there was no error.
+`main.mjs` is the program, `preload.cjs` gives the page `window.desktop`, which the engine offers as `desktop` (null in a browser): `desktop.quit()`, the whole screen (used by `fullscreen`) and files for `openStore`, so saved games are plain JSON files with a backup. `tools/offline.mjs` lays libraries from the CDN and fonts from Google next to the page, so the app never needs the internet, and turns the developer mode off for good (`data-dev="locked"`). `--smoke=<picture>` starts the app, takes a picture after 20 seconds and ends with 0 when there was no error.
 
 ## Folders
 - `lib/`: `kit` building blocks, `shapes` shared shapes, `forge` armor tools, `bake` joins gear parts into one mesh, `types` model types and slots, `item` item preview, `gear` who wears what, `ik` second hand on two-handed weapons, `viewer` 3D canvas, `fx` particles, trails and dust, `pixel` the pixel art look, `impact` hits, `editor` animation editor, `timeline`, `library` list with folders, `download` files made in the page, `sheet` large pictures of sprites, `clip` custom animations, `store` saving, `views` the bar of views, `dev` the developer mode, `app` the Models view
