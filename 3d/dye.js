@@ -24,12 +24,14 @@ export function dye(material, color, spots = null) {
   if (!own) {
     own = { spots: { value: pictureOf(spots) }, colors: { value: [0, 1, 2, 3].map(() => new THREE.Color()) }, on: { value: 0 } };
     dyed.set(material, own);
-    material.onBeforeCompile = shader => {
+    const before = material.onBeforeCompile, key = material.customProgramCacheKey();   // stains.js may draw in it too
+    material.onBeforeCompile = (shader, renderer) => {
+      before.call(material, shader, renderer);
       Object.assign(shader.uniforms, { spots: own.spots, spotColors: own.colors, spotted: own.on });
       shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D spots; uniform vec3 spotColors[4]; uniform float spotted;')
         .replace('#include <map_fragment>', '#include <map_fragment>\nif (spotted > 0.5) { vec3 s = smoothstep(0.25, 0.6, texture2D(spots, vMapUv).rgb); diffuseColor.rgb *= mix(mix(mix(spotColors[0], spotColors[1], s.r), spotColors[2], s.g), spotColors[3], s.b); }');
     };
-    material.customProgramCacheKey = () => 'dye';
+    material.customProgramCacheKey = () => 'dye ' + key;
     material.needsUpdate = true;
   }
   own.on.value = many ? 1 : 0;

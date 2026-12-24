@@ -20,6 +20,7 @@ import { loadModel } from './models.js';
 import { createPerson } from './person.js';
 import { SHADE } from './picture.js';
 import { createPuppets } from './puppet.js';
+import { createStains } from './stains.js';
 
 const { min, max, asin } = Math, SIDES = [['R', 'right', 1], ['L', 'left', -1]];
 const LOOSE = { thumb: [12, 14, 10, 0, 0], index: [22, 28, 16, 0, 0], middle: [28, 34, 20, 0, 0], ring: [32, 38, 22, 0, 0], little: [34, 40, 24, 0, 0] };   // fingers that hold nothing
@@ -135,14 +136,16 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
   });
   const eyes = own ? null : createEyes(rig.bones, person);
   scene.add(body.root);
+  const stains = own ? null : createStains(body.root);
   const reach = { R: { elbow: new THREE.Vector3(), wrist: new THREE.Vector3(), palm: new THREE.Vector3() }, L: { elbow: new THREE.Vector3(), wrist: new THREE.Vector3(), palm: new THREE.Vector3() } };
   const posture = { eyes: new THREE.Vector3(), pitch: 0, lean: 0, crouch: 0, slide: 0, air: false, gait: person.gait, arms: null };
   let limp = false, arms = null;
 
   const figure = {
-    one, body, targets: one.targets,
+    one, body, targets: one.targets, own,
     onHit: null,                                                     // see at the top
     eyes,                                                            // see eyes.js, null when the model has none or nobody sees them
+    stains,                                                          // blood on the clothes, see blood.js. null = nobody sees them
     onThud: null,                                                    // (part, speed, [x, y, z]) something of him hits the ground
     get limp() { return limp; },
     // The colour of one mesh of the model, multiplied with its picture. A list of four colours = camouflage, for meshes that have their `spots`, see dye.js
@@ -205,7 +208,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
     },
     // On his feet again, where the person is now
     rise() {
-      limp = false;
+      limp = false; stains?.clear();
       const { x, z } = person.position;
       one.reset({ x, z, yaw: person.yaw, scale });
       posture.arms = null;
