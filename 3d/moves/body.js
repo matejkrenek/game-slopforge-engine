@@ -166,6 +166,11 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
       const way = (yaw + pose.pelvis.yaw) / 2 - o * p.out;
       bend.set(-sin(way), 0, -cos(way)); bend.addScaledVector(v, -bend.dot(v)).normalize();
       knee.copy(P[thigh]).addScaledVector(v, x).addScaledVector(bend, sqrt(max(0, upper * upper - x * x)));
+      if (p.kneel > 0) {   // the thigh turns to where its knee lies on the ground in the way it looks
+        const high = clamp(P[thigh].y - KNEE, 0, upper), long = sqrt(upper * upper - high * high);
+        knee.sub(P[thigh]).lerp(w.set(-sin(way) * long, -high, -cos(way) * long), p.kneel).setLength(upper).add(P[thigh]);
+        foot.sub(knee).setLength(lower).add(knee);
+      }
       if (knee.y < KNEE) {   // it lies on the ground, the lower leg goes from there
         const high = P[thigh].y - KNEE, long = sqrt(max(0, upper * upper - high * high));
         w.subVectors(knee, P[thigh]).setY(0);
@@ -173,6 +178,7 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
         knee.copy(P[thigh]).addScaledVector(w.normalize(), long); knee.y = max(KNEE, P[thigh].y - upper);
         foot.sub(knee).setLength(lower).add(knee);
       }
+      if (p.kneel > 0) foot.y = max(foot.y, ankle * 0.7);   // nor does the foot go under it
       w.copy(bend);
       along(Q[thigh], P[thigh], knee, w); P[shin].copy(knee);
       along(Q[shin], knee, foot, w); P[sole].copy(foot);
