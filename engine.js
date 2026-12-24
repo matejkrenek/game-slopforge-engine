@@ -105,6 +105,7 @@ export { scatter } from './3d/scatter.js';
 export { SURFACES, createBodies } from './3d/bodies.js';
 // Somebody else with the same arms and weapon as the player, seen from the outside
 export { dye, loadSpots } from './3d/dye.js';
+export { createCoat, prepareFinish, warmFinish } from './3d/coat.js';
 export { createDouble, createFigure } from './3d/figure.js';
 export { TAKE_STEP, createTake } from './3d/take.js';
 // Figures on joints that walk, strike and fall, and the way for a crowd of them
