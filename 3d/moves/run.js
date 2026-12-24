@@ -6,7 +6,7 @@ import { clamp, cycle, loop, mix, soft } from './gait.js';
 const { sin, cos, atan2, abs, min, exp, hypot, PI } = Math;
 const TRAVEL = 0.9, MOST = 0.38, FORE = 0.4, HEEL = 0.055, BALL = 0.135, ANKLE = 0.073;   // m a foot stays under the body, the largest part of two steps it does so, which part of it is in front of the hips
 // Swing of a leg from the moment it leaves the ground (0) to the landing (1): where the ankle is in front of the hip and how high, m, and the pitch of the foot
-const SWING = [[0, -0.54, 0.16, -0.95], [0.11, -0.47, 0.235, -1.25], [0.25, -0.365, 0.4, -1.45], [0.42, -0.14, 0.4, -1.15], [0.6, 0.17, 0.275, -0.5], [0.76, 0.4, 0.2, 0.02], [0.89, 0.455, 0.135, 0.2], [1, 0.36, 0.0735, 0.08]]
+const SWING = [[0, -0.424, 0.152, -0.95], [0.11, -0.47, 0.235, -1.25], [0.25, -0.365, 0.4, -1.45], [0.42, -0.14, 0.4, -1.15], [0.6, 0.17, 0.275, -0.5], [0.76, 0.4, 0.2, 0.02], [0.89, 0.455, 0.135, 0.2], [1, 0.36, 0.0735, 0.08]]
   // As the pose wants it: the flat foot and the height of its lowest point
   .map(([k, ahead, high, a]) => { const d = a > 0 ? HEEL : -BALL; return [k, ahead + d + ANKLE * sin(a) - d * cos(a), high - ANKLE * cos(a) - d * sin(a), a]; });
 // The rest of the loop is only there for the right slopes at both ends
