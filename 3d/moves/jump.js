@@ -26,7 +26,7 @@ const curve = (t, t0, a, va, t1, b, vb) => { const h = t1 - t0, k = clamp((t - t
 
 export const jump = () => {
   let air = false, up = 0, run = 0, first = 'L', pushed = false, left = 0, since = 9, deep = 0, fly = 0, coming = 0, away = 0, lift = 0, bend = 0, sag = 0, sank = 0, off = 0, gx = 0, both = true;   // both = both legs push
-  const pins = { R: { x: 0, z: 0 }, L: { x: 0, z: 0 } };   // where a foot stood when it began to push
+  const pin = () => ({ x: 0, z: 0, ox: 0, oy: 0, oz: 0, pitch: 0, fresh: false }), pins = { R: pin(), L: pin() };   // where a foot was when the push began, ox, oy, oz = how far that was from the way it goes now
 
   function leave(b) {
     up = 0; pushed = false; left = sag; since = 0; coming = away = 0;
@@ -36,12 +36,12 @@ export const jump = () => {
       const r = cycle(b.phase, 1), l = cycle(b.phase, -1);
       first = r < STANCE ? 'L' : l < STANCE ? 'R' : r > l ? 'L' : 'R';
     }
-    for (const [s] of b.sides) { pins[s].x = b.feet[s].x; pins[s].z = b.feet[s].z; }
+    for (const [s] of b.sides) { pins[s].x = b.feet[s].x; pins[s].z = b.feet[s].z; pins[s].ox = pins[s].oy = pins[s].oz = pins[s].pitch = 0; }
   }
   function flying(b) {
     const { airTime: t, vy, over } = b, plan = {};
     // The first frames of somebody led from elsewhere may know only a part of the speed
-    if (t < 0.07) { up = max(up, vy + G * t); pushed = up > 0.5; }
+    if (t < 0.07) { up = max(up, vy + G * t); if (up > 0.5 && !pushed) { pushed = true; for (const [s] of b.sides) pins[s].fresh = true; } }
     for (const k in STAND) plan[k] = mix(STAND[k], RUN[k], run);
     const { down, dip, high, free } = plan, y = s => up * s - G * s * s / 2;
     off = b.own ? OWN : plan.off;
@@ -55,7 +55,7 @@ export const jump = () => {
     } else { sag = lift = bend = 0; away = 1; }
     const lands = max(0, (vy + sqrt(max(0, vy * vy + 2 * G * max(0, over)))) / G);   // s to the ground
     coming = vy < 0.4 || !pushed ? soft(1 - lands / REACH) : 0;
-    fly += (1 - fly) * (1 - exp(-b.dt * (pushed ? 40 : 12)));
+    fly += (1 - fly) * (pushed ? 1 : 1 - exp(-b.dt * 12));
     for (const [s] of b.sides) { pins[s].x -= b.vx * b.dt; pins[s].z -= b.vz * b.dt; }
     if (run > 0.3) { const to = first === 'R' ? 0 : PI, turn = to - (b.phase - b.skip); b.skip = turn - round(turn / (2 * PI)) * 2 * PI; }   // that foot touches the ground at the beginning of its step
   }
@@ -78,8 +78,12 @@ export const jump = () => {
       x = mix(x, p.x, k); y = mix(y, ground + BALL * sin(lift * HEELS), k); z = mix(z, p.z, k); pitch = mix(pitch, -HEELS * lift, k);
     } else if (air && pushed) { const t = b.airTime / 0.13, k = soft(t); x = mix(p.x, x, k); y = mix(ground + 0.18 * sin(PI * clamp(t)), y, k); z = mix(p.z, z, k); }
     y = max(y, ground + BALL * max(0, sin(-pitch)));   // the toes do not go under the ground
-    f.x = mix(f.x, x, fly); f.y = mix(f.y, y - ankle, fly); f.z = mix(f.z, z, fly);
-    f.pitch = mix(f.pitch, pitch, fly); f.roll *= 1 - fly; f.pivot = mix(f.pivot, 0, fly);
+    // From where the step had the foot it comes to this way little by little
+    if (air && p.fresh) { p.fresh = false; const { x: ax, y: ay, z: az } = b.feet[side]; p.ox = ax - b.vx * b.dt - x; p.oy = ay - b.vy * b.dt - y; p.oz = az - b.vz * b.dt - z; p.pitch = f.pitch - pitch; }
+    if (air) { x += p.ox; y += p.oy; z += p.oz; pitch += p.pitch; const k = exp(-b.dt * 22); p.ox *= k; p.oy *= k; p.oz *= k; p.pitch *= k; } else p.ox = p.oy = p.oz = p.pitch = 0;
+    const share = air || side === first ? fly : mix(fly, 1 - soft(b.landed / 0.24), run);   // the leg behind comes through more slowly than the first one takes the weight
+    f.x = mix(f.x, x, share); f.y = mix(f.y, y - ankle, share); f.z = mix(f.z, z, share);
+    f.pitch = mix(f.pitch, pitch, share); f.roll *= 1 - share; f.pivot = mix(f.pivot, 0, share);
     if (air) f.down = 0;
   }
   return {
@@ -98,7 +102,7 @@ export const jump = () => {
       p.pelvis.pitch += -0.17 * bend + 0.05 * open - 0.05 * near; p.pelvis.yaw += 0.2 * drive * o; p.pelvis.roll += 0.07 * drive * o;
       p.chest.pitch += -0.41 * bend + 0.05 * open * (2 - run) - 0.12 * near; p.chest.yaw -= 0.04 * drive * o; p.chest.roll += 0.02 * drive * o;
       p.eyes.y -= sag;
-      for (const [side, s] of b.sides) { p[side].out += 0.12 * bend; if (fly > 0) leg(p[side], side, s, b); }
+      for (const [side, s] of b.sides) { p[side].out += 0.12 * bend; if (fly > 0 || run > 0 && b.landed < 0.24) leg(p[side], side, s, b); }
       sank = sag;
     },
     clear() { air = false; run = left = deep = fly = coming = away = lift = bend = sag = sank = 0; since = 9; }
