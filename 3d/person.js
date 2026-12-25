@@ -5,7 +5,7 @@ import { stepLength } from './moves/gait.js';
 import { FALLS, fallAt, fallOf } from './falls.js';
 import { glide, spring } from './spring.js';
 import { swell } from './strikes.js';
-import { STUNTS, eyesOf, flightOf, pickStunt, startStunt, stepStunt, stuntFree, wayOf } from './stunts.js';
+import { STUNTS, eyesOf, flightOf, pickStunt, seedOf, seeded, startStunt, stepStunt, stuntFree, wayOf } from './stunts.js';
 import { findVault, placeAt, timeAt } from './vault.js';
 
 const G = 9.81, STEP = 0.12, SCOPE = 0.6, WAIT = 0.45, EARLY = 0.25;   // EARLY = s for which a dodge waits for its moment, WAIT = s the key of a slide is remembered on the ground, STEP = how high an edge is only stepped over, SCOPE = how far aiming is when the eye comes to the scope
@@ -126,8 +126,8 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
       if (person.led || !air || vy < -1.2 || since < 0.03 || act || vault) return false;
       return vaults && canVault() || trick('flip', move);
     },
-    // Exactly this one, by its id, whenever the person is on the feet or has just jumped. side = 1 or -1, vary = three numbers from -1 to 1, the same ones look the same
-    stunt(id, { move = STILL, side = 0, vary } = {}) { const kind = STUNTS[id]; return !!kind && begin(kind, wayTo(kind, move, side), vary); },
+    // Exactly this one, by its id, whenever the person is on the feet or has just jumped. seed = the one of a state, instead of `move`: it looks the same and goes the same way. vary = [-1 to 1, three times] instead of chance
+    stunt(id, { move = STILL, seed = null, vary = null } = {}) { const kind = STUNTS[id], same = seed === null ? null : seeded(seed); return !!kind && begin(kind, wayTo(kind, same?.move ?? move), vary, seed); },
     get stunting() { return act; },     // null, or its state, see stunts.js
     get tucked() { return tucked; },    // 0 to 1, how much the weapon is at the chest: from 0.3 it cannot shoot
     around: true,                       // the view of the player goes around with the body, false = it stays level
@@ -176,7 +176,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
       person.shove(x, z, 0.1);
       if (!vault && !person.focus) startFall(fallOf(person.yaw, x, z), vary);
     },
-    stand() { blow = tumble = hop = act = todo = null; actRest = tucked = 0; for (const k in rest) rest[k] = 0; thrown = hopRest = hopWish = 0; },   // on the feet at once, such as before a new round
+    stand() { blow = tumble = hop = act = todo = null; actRest = tucked = 0; for (const k in rest) rest[k] = gaze[k] = 0; thrown = hopRest = hopWish = 0; },   // on the feet at once, such as before a new round
     get tumble() { return tumble; },    // null, or { name, fall, t: s since the beginning, n, vary, yaw: where the body lies, in the world }
     get fallen() { return !!tumble && tumble.t > tumble.fall.ground * 0.6 && tumble.t < tumble.fall.up; },   // it lies there
     onFall: null,                       // (name) the body hits the ground
@@ -364,14 +364,14 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
   // --- Rolls and flips
   const upright = () => mix(person.eye, low, squat.x) - slid.x * slip.down;
   // Where the controls want it: a unit vector in the world and where the front of the body looks. Without a direction it goes where the person looks, back, or to its side
-  function wayTo({ way, of }, { x = 0, y = 0 }, side = 0) {
+  function wayTo({ way }, { x = 0, y = 0 }) {
     const s = sin(person.yaw), c = cos(person.yaw), long = Math.hypot(x, y), turn = (a, b) => ({ x: a * c + b * s, z: -a * s + b * c });
-    if (way === 'aside') { const o = side || Math.sign(x) || 1, d = turn(o, 0); return { ...d, side: o, yaw: person.yaw }; }
+    if (way === 'aside') { const o = Math.sign(x) || 1, d = turn(o, 0); return { ...d, side: o, yaw: person.yaw }; }
     const d = long > 0.3 && (way === 'back') === (y > 0.3) ? turn(x / long, y / long) : turn(0, way === 'back' ? 1 : -1), o = way === 'back' ? 1 : -1;
-    return { ...d, side: side || (abs(x) > 0.3 ? Math.sign(x) : 0), yaw: Math.atan2(o * d.x, o * d.z) };
+    return { ...d, side: abs(x) > 0.3 ? Math.sign(x) : 0, yaw: Math.atan2(o * d.x, o * d.z) };
   }
   function trick(of, move) {
-    const { way, side } = wayOf(of, move), fast = to => max(0, vx * to.x + vz * to.z), to = wayTo({ way, of }, move, side), kind = pickStunt(of, way, { speed: fast(to), high: fell, low: squat.x > 0.5 || sliding }, lastAct);
+    const way = wayOf(of, move), fast = to => max(0, vx * to.x + vz * to.z), to = wayTo({ way }, move), kind = pickStunt(of, way, { speed: fast(to), high: fell, low: squat.x > 0.5 || sliding }, lastAct);
     return !!kind && begin(kind, to);
   }
   // Room for the whole body that way, and over the head for whoever flies
@@ -382,7 +382,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     for (let d = 0.3; d <= far; d += 0.2) for (const b of walls) if (b.max.y > p.y + (flip ? 0.45 : STEP) && b.min.y < p.y + (flip ? 1.7 + up : 0.9) && Math.hypot(p.x + to.x * d - max(b.min.x, min(p.x + to.x * d, b.max.x)), p.z + to.z * d - max(b.min.z, min(p.z + to.z * d, b.max.z))) < radius * 0.8) return false;
     return true;
   }
-  function begin(kind, to, vary = [0, 0, 0].map(() => Math.random() * 2 - 1)) {
+  function begin(kind, to, vary = null, seed = null) {
     const { led } = person, flip = kind.of === 'flip';
     if (!led && (person.focus || vault || tumble || thrown > 0 || act || actRest > 0 || air && !flip || blow && blow.t < (blow.kind.free ?? blow.kind.time))) return false;
     const v = min(max(vx * to.x + vz * to.z, kind.go), kind.most ?? runSpeed);
@@ -390,8 +390,9 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     if (hop) endHop();
     if (sliding) endSlide();
     blow = todo = null; slideWish = false; if (!led) { person.crouching = false; person.leaning = 0; leaping = 0; }
-    const y = person.height;
-    act = startStunt(kind, { ...to, n: ++acts, vary, side: to.side || (vary[0] < 0 ? -1 : 1), speed: v, high: fell });
+    const y = person.height, s = sin(person.yaw), c = cos(person.yaw);
+    seed ??= seedOf({ x: to.x * c - to.z * s, y: to.x * s + to.z * c }, Math.random()); vary ??= seeded(seed).vary;
+    act = startStunt(kind, { ...to, n: ++acts, seed, vary, side: to.side || (vary[0] < 0 ? -1 : 1), speed: v, high: fell });
     lastAct = kind.id;
     eyesNow(); rest.y = y - gaze.y;
     if (air && !led) { act.off = true; vy = Math.sqrt(max(vy * vy, kind.leap ** 2 - 2 * G * person.above)); }   // out of a jump: as high as from the ground

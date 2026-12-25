@@ -1,5 +1,5 @@
 // Rolls and flips. Only numbers, no three.js, runs in Node. person.js moves the person and the eyes by them, moves/stunt.js the body of somebody seen from the outside.
-//   person.roll(move)  the second press of the dodge: a roll that way;  person.flip(move)  the second press of the jump: a flip that way;  person.stunt('roll-front', { move, vary, side })  exactly this one, false = not now
+//   person.roll(move)  the second press of the dodge: a roll that way;  person.flip(move)  the second press of the jump: a flip that way;  person.stunt('roll-front', { move })  exactly this one, false = not now
 //   person.stunting = null or the state below;  person.tucked = 1 the weapon is at the chest and cannot shoot;  person.around = false the view of the player stays level
 //
 // Every move has one file in moves/ with `kinds`, a list of its variants. A kind =
@@ -12,7 +12,7 @@
 //   rest(s): 1 = the lowest part of the body lies on the ground, whatever `middle` says, for a roll
 //   tuck(s): 0 to 1 the weapon at the chest
 //   pose(p, b, s): the posture as if the body stood upright, `whole` turns all of it with the head, the legs and the weapon. acrobat.js has hang() for legs and trunk() for the rest. p comes as the moves under this one left it, so feet with lift 0 go on running or standing
-// The state s = { kind, id, n, vary: [-1 to 1, three times], side: 1 or -1 which side it goes to or over, t: s since the beginning, speed: m/s, high,
+// The state s = { kind, id, n, seed, vary: [-1 to 1, three times] = how this one differs from the others, side: 1 or -1 which side it goes to or over, t: s since the beginning, speed: m/s, high,
 //   x, z: where it goes in the world, yaw: where its front looks in the world (in b.stunt both seen from the figure),
 //   off: the feet have left the ground, air: s since then, left: s until they are down again, u: 0 to 1 share of the flight, landed: s since the landing or -1, over: m over the ground, middle, loose: how much it goes by its middle }
 import { clamp, soft } from './moves/gait.js';
@@ -25,19 +25,24 @@ import { kinds as backflip } from './moves/backflip.js';
 export const STUNTS = Object.fromEntries([...rollFront, ...rollBack, ...frontflip, ...sideflip, ...backflip].map(k => [k.id, k]));
 const G = 9.81, STANDS = 1, REACH = 0.62, FACE = 0.09;   // m of the middle, from there to the eyes and how far they are in front of it
 
-// Which way of the controls it is: { way, side }. Rolls to a side are rolls ahead by somebody who turns that way
+// Which way of the controls it is. Rolls to a side are rolls ahead by somebody who turns that way
 export function wayOf(of, { x = 0, y = 0 } = {}) {
-  if (Math.hypot(x, y) < 0.3) return { way: of === 'roll' ? 'ahead' : 'back', side: 0 };
-  if (of === 'flip' && Math.abs(x) > Math.abs(y)) return { way: 'aside', side: Math.sign(x) };
-  return { way: y > 0.3 ? 'back' : 'ahead', side: 0 };
+  if (Math.hypot(x, y) < 0.3) return of === 'roll' ? 'ahead' : 'back';
+  return of === 'flip' && Math.abs(x) > Math.abs(y) ? 'aside' : y > 0.3 ? 'back' : 'ahead';
 }
 export function pickStunt(of, way, q, last = '', random = Math.random) {
   const all = Object.values(STUNTS).filter(k => k.of === of && k.way === way && (k.fits?.(q) ?? true)), other = all.filter(k => k.id !== last), list = other.length ? other : all;
   let left = random() * list.reduce((sum, k) => sum + (k.odds ?? 1), 0);
   return list.find(k => (left -= k.odds ?? 1) < 0) ?? list[0] ?? null;
 }
+// One number says all that another game needs to see the same: seed = degrees from where the person looks to where it goes, to the right, and behind the point what is chance in it
+export const seedOf = ({ x, y }, chance) => (Math.round(Math.atan2(x, -y) * 180 / Math.PI) + 360) % 360 + Math.min(0.999, chance);
+export function seeded(seed) {
+  const a = Math.floor(seed) * Math.PI / 180, k = seed - Math.floor(seed), off = n => { const v = Math.sin((k + 0.1) * n) * 43758.5453; return (v - Math.floor(v)) * 2 - 1; };
+  return { move: { x: Math.sin(a), y: -Math.cos(a) }, vary: [off(12.9898), off(78.233), off(37.719)] };
+}
 export const flightOf = (vy, over) => (vy + Math.sqrt(Math.max(0, vy * vy + 2 * G * Math.max(0, over)))) / G;   // s until it is down
-export const startStunt = (kind, { n = 1, vary = [0, 0, 0], side = 1, x = 0, z = -1, yaw = 0, speed = 0, high = 0 } = {}) => ({ kind, id: kind.id, n, vary, side: side || 1, t: 0, speed, high, x, z, yaw, off: false, air: 0, left: 0, u: 0, landed: -1, over: 0, middle: STANDS, loose: 0 });
+export const startStunt = (kind, { n = 1, vary = [0, 0, 0], side = 1, x = 0, z = -1, yaw = 0, speed = 0, high = 0, seed = 0 } = {}) => ({ kind, id: kind.id, n, seed, vary, side: side || 1, t: 0, speed, high, x, z, yaw, off: false, air: 0, left: 0, u: 0, landed: -1, over: 0, middle: STANDS, loose: 0 });
 // One step of its clock. flying = the feet are off the ground, vy m/s up, over = m over it. false = it is over
 export function stepStunt(s, dt, flying, vy, over) {
   const { kind } = s;
