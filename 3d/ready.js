@@ -111,6 +111,10 @@ export function createReady(renderer) {
   }
   const weigh = geometry => [geometry.index, ...Object.values(geometry.attributes)].reduce((n, a) => n + ((a?.array ?? a?.data?.array)?.byteLength ?? 0), 0);
 
+  // Programs of these do not know the lights, but three.js would make another one for every number of lights in the scene. A material that more places share, such as the one that draws only depths,
+  // would then be drawn with a program that is not done yet, and the picture waits for it: half a second on some cards
+  const DARK = new THREE.Scene(), blind = m => m.isMeshDepthMaterial || m.isMeshDistanceMaterial || m.isShaderMaterial && !m.lights && !m.fog;
+
   return {
     // Any other work, cut into pieces: for (...) await ready.piece(() => ...)
     piece,
@@ -122,7 +126,7 @@ export function createReady(renderer) {
         await piece(() => {
           const before = renderer.getRenderTarget();
           renderer.setRenderTarget(target);
-          try { renderer.compile(stand, camera, scene); } finally { renderer.setRenderTarget(before); }
+          try { renderer.compile(stand, camera, blind(material) ? DARK : scene); } finally { renderer.setRenderTarget(before); }
           properties.get(material).__version = material.version;   // three.js would look for the program again at the first drawing and could choose another one
         });
       }

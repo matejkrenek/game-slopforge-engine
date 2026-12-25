@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { SITUATIONS, createMusic } from '../sound/music.js';
 import { onSound } from '../sound/allowed.js';
 import { createEffects } from '../sound/effects.js';
+import { desktop } from '../lib/desktop.js';
 import { fullscreen } from '../lib/fullscreen.js';
 import { openStore } from '../lib/store.js';
 import { createUiSounds } from '../ui/sounds.js';
@@ -26,6 +27,7 @@ const isScreen = d => d?.id === 'theme' ? !!SKINS[d.skin] : typeof d?.name === '
 const LOCK_REST = 1300;   // a browser refuses to take the mouse again right after Esc
 
 // options:
+//   guard: true    keeps the player in the game: the whole screen when it begins, a question before the page closes in the middle of it
 //   build(stage)   async, once before the first start: fills stage.scene, may load models
 //   light          [x, y, z] the place from which the light of the surroundings is taken (the eyes at the start)
 //   look           values of the picture, see picture.js
@@ -70,8 +72,11 @@ export function createStage3d(host, options = {}) {
   openStore(list => { moods = Object.fromEntries(list.filter(s => s.kind === 'music' && s.mix).map(s => [s.situation, s.mix])); }, () => {}, 'sounds', s => !!s);
 
   function use(el) {
-    const [kind, id] = (el.action ?? '').split(':');
-    if (clicked && !id?.startsWith('fullscreen')) fullscreen.back();   // browsers let only a click do it, not Esc
+    const [kind, id] = (el.action ?? '').split(':'), click = clicked;
+    act(el, kind, id);
+    if (click && !taking && !id?.startsWith('fullscreen')) fullscreen.back();   // browsers let only a click do it, not Esc
+  }
+  function act(el, kind, id) {
     if (options.onUse?.(el, kind, id, stage) === false) return;
     if (kind === 'go') { uiSounds.use(el); return live.includes(id) ? enter(id) : stage.show(id); }
     const c = COMMANDS[id], ok = c?.run?.(data, () => sampleData(models), models) !== false;
@@ -82,13 +87,18 @@ export function createStage3d(host, options = {}) {
   const on = (target, type, fn, o) => target.addEventListener(type, fn, { signal: off.signal, ...o });
 
   // --- The mouse belongs to the game while it is locked. Where a page may not lock it, looking around is dragging
+  // The whole screen uses up the click, a mouse asked for after it would be refused. So the mouse goes first
+  let taking = false;
+  function whole() { taking = false; fullscreen.back(); if (options.guard && input.way !== 'touch' && input.way !== 'pad') fullscreen.play(); }
   function enter(id = last) {
+    if (free) whole();
     if (input.way === 'touch' || input.way === 'pad' || free || locked || !paper.requestPointerLock) return stage.show(id);
     clearTimeout(asking);
+    taking = true;
     const wait = released + LOCK_REST - performance.now();
     if (wait > 0) { asking = setTimeout(() => enter(id), wait); return; }
     last = id;
-    const failed = () => { free = true; stage.show(id); };
+    const failed = () => { free = true; whole(); stage.show(id); };
     // unadjustedMovement = without the acceleration of the system, not every system has it
     const ask = o => { try { return Promise.resolve(paper.requestPointerLock(o)); } catch (e) { return Promise.reject(e); } };
     ask({ unadjustedMovement: true }).catch(() => { if (!locked) return ask().catch(failed); });
@@ -97,7 +107,7 @@ export function createStage3d(host, options = {}) {
     const now = document.pointerLockElement === paper;
     if (now === locked) return;
     locked = now;
-    if (now) { if (loop.running) stage.show(last); else document.exitPointerLock(); return; }
+    if (now) { whole(); if (loop.running) stage.show(last); else document.exitPointerLock(); return; }
     released = performance.now();
     input.clear();
     if (loop.running && isLive() && away) stage.show(away);
@@ -199,16 +209,21 @@ export function createStage3d(host, options = {}) {
   for (const type of ['mousedown', 'mouseup', 'auxclick']) on(paper, type, e => { if (e.button > 2) e.preventDefault(); });   // the buttons at the side would leave the page
   on(paper, 'wheel', e => { e.preventDefault(); if (isLive()) input.wheel += Math.sign(e.deltaY); }, { passive: false });
   on(window, 'keydown', e => {
-    if (!loop.running || e.ctrlKey || e.metaKey || e.altKey || e.key === 'Tab' || e.target.matches?.('input,textarea,select')) return;
+    if (!loop.running || e.target.matches?.('input,textarea,select') || e.altKey && e.key === 'F4') return;
+    // Shortcuts of the browser must not end a game: while playing and on the whole screen they do nothing, and with Ctrl or Alt held the keys still belong to the game
+    const playing = isLive(), shortcut = e.ctrlKey || e.metaKey || e.altKey;
+    if ((shortcut || e.key === 'Tab') && !playing && !fullscreen.on) return;
     e.preventDefault();
-    e.stopImmediatePropagation();
-    const playing = isLive();
+    if (e.metaKey || shortcut && !playing) return;   // the system does not say when a key pressed with the Command key comes up
+    if (!(e.ctrlKey && e.altKey)) e.stopImmediatePropagation();   // the switch of the developer mode
     if (playing && e.key === 'Escape' && away) { stage.show(away); return; }   // only without a locked mouse, otherwise the browser takes Esc
     if (e.repeat && (playing || !e.key.startsWith('Arrow'))) return;
-    if (playing) { input.press(e.code); input.way = 'mouse'; if (/^Arrow|^Enter$/.test(e.key)) return; }
+    if (playing) { input.press(e.code); input.way = 'mouse'; if (shortcut || /^Arrow|^Enter$/.test(e.key)) return; }
     ui.key(/^Digit\d$/.test(e.code) ? e.code[5] : e.key);   // on a Czech keyboard digits need Shift
   }, { capture: true });
-  on(window, 'keyup', e => { input.release(e.code); }, { capture: true });
+  on(window, 'keyup', e => { input.release(e.code); if (loop.running && isLive() && e.key === 'Alt') e.preventDefault(); }, { capture: true });   // Alt alone would open the menu of the browser
+  // In a window nobody can refuse Ctrl + W, so the browser at least asks. An app would not close at all
+  if (options.guard && !desktop) on(window, 'beforeunload', e => { if (loop.running && isLive()) e.preventDefault(); });
   on(window, 'blur', () => input.clear());
   on(document, 'visibilitychange', () => { if (document.hidden && loop.running) { input.clear(); options.onLeave?.(stage); } });
 
