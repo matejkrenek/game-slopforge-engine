@@ -3,7 +3,7 @@
 //
 // Where the numbers are from: the push of one leg and the landing one foot after the other are those of a side flip on flat ground (freerunning tutorials of R. Shalvis and flashmavi). The rest is counted: nothing in the air can add to the turn,
 // so its speed follows only from how closed the body is, `turned(u)`. Around the axis from the back to the chest somebody tucked has about two fifths of the inertia of somebody stretched
-import { D, clamp, limb, mix, soft, track, trunk } from './acrobat.js';
+import { D, absorb, clamp, guard, limb, mix, soft, spread, track, trunk } from './acrobat.js';
 
 const { sin, cos, PI, min, floor } = Math;
 const OFF = 0.15, ENDS = 0.3, STEPS = 0.14;       // s on the ground before the feet leave it, s after the landing until it is over and until the second foot is on the ground
@@ -34,7 +34,7 @@ const angles = { hip: 0, knee: 0, out: 0 };
 function leg(p, b, side, first, u, s, k) {
   if (k <= 0) return;
   const { upper, lower, ankle, thigh, drop } = b.size, o = side === 'R' ? 1 : -1, f = p[side], { roll } = p.pelvis, closed = TUCK(u);
-  (first ? THROWN : PUSHES)(u, angles);
+  (first ? THROWN : PUSHES)(u, angles); spread(b, closed, angles);
   const a = angles.hip * (1 + 0.05 * s.vary[2] * o * closed), e = a - angles.knee, w = o * angles.out * (1 + 0.15 * s.vary[1]), long = upper * cos(a) + lower * cos(e), yaw = s.yaw, c = cos(yaw), i = sin(yaw);
   const lx = o * thigh + sin(w) * long, ly = drop - cos(w) * long, x = lx * cos(roll) - ly * sin(roll), y = lx * sin(roll) + ly * cos(roll), z = -upper * sin(a) - lower * sin(e);
   f.x = mix(f.x, b.hips.x + x * c + z * i, k); f.y = mix(f.y, b.hips.y + y - ankle, k); f.z = mix(f.z, b.hips.z + z * c - x * i, k);
@@ -58,19 +58,21 @@ export const kinds = [{
     // Down over the leg that will push, then the trunk opens
     trunk(p, { pelvis: HIPS(u) - 0.22 * q, chest: BACK(u) - 0.3 * q, chin: CHIN(u), yaw }, k);
     p.pelvis.roll -= o * lean * k; p.chest.roll -= o * (lean + DROPS(u) * (ground ? pushed(s) : 1)) * k; p.head.roll -= o * (lean + LOOKS(u) * (ground ? pushed(s) : 1)) * k; p.hands.roll -= o * (lean + DROPS(u)) * 0.8 * k * (ground ? pushed(s) : 1);
-    p.hands.z += 0.08 * TUCK(u); p.hands.y -= 0.08 * TUCK(u);
+    guard(p, b, TUCK(u) * k);
+    if (s.landed >= 0) absorb(p, b, s.landed, 1, -o);
+    const stops = b.own ? 0 : 1 - soft((s.speed - GO) / 1.2);   // whoever stops there stays on the two feet, the steps of the walk under this move would cross them
     for (const [name, i] of b.sides) {
       const f = p[name], first = i !== o;
       if (ground) {   // the other leg is on its way up before this one has pushed
         const up = first ? soft((s.t / OFF - 0.45) / 0.55) : 0;
         put(f, first ? -o * (0.16 + 0.4 * up) : o * 0.26, first ? 0.06 : 0, yaw, k);
-        f.y = mix(f.y, 0.26 * up, k); f.pitch = mix(f.pitch, first ? -0.5 * up : -0.75 * pushed(s), k); f.out = 0.16; f.down = up > 0 ? 0 : 1; f.slack = 0.05;
+        f.y = mix(f.y, 0.26 * up, k); f.pivot = mix(f.pivot, 1, k); f.pitch = mix(f.pitch, first ? -0.5 * up : -0.75 * pushed(s), k); f.out = 0.16; f.down = up > 0 ? 0 : 1; f.slack = 0.05;
       } else if (flies) {
         if (first) { const near = 1 - soft(s.left / 0.2); put(f, -o * 0.1, 0.02, yaw, near); f.y *= 1 - near; f.pitch *= 1 - near; }   // to where it will stand
         leg(p, b, name, first, u, s, soft(s.air / (leapt(s) ? 0.16 : 0.08)) * (first ? soft(s.left / 0.1) : 1));
       }
       else {   // the first one stands, the other one reaches out along the way
-        put(f, first ? -o * 0.1 : o * 0.32, first ? 0.02 : -0.04, yaw, k);
+        put(f, first ? -o * 0.1 : o * (0.32 + 0.12 * stops), first ? 0.02 : -0.04, yaw, mix(k, 1, stops));
         f.out = 0.16; f.slack = 0.3;
         if (!first) leg(p, b, name, false, 1, s, 1 - soft(s.landed / STEPS));
       }
