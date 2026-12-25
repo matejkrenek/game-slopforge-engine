@@ -11,7 +11,8 @@ import { shove } from './shove.js';
 import { slide } from './slide.js';
 import { stagger } from './stagger.js';
 import { kick } from './kick.js';
+import { stunt } from './stunt.js';
 import { floor } from './floor.js';
 import { vault } from './vault.js';
 
-export const MOVES = [stand, walk, run, rush, crouch, lean, jump, dodge, slide, stagger, shove, kick, vault, floor];
+export const MOVES = [stand, walk, run, rush, crouch, lean, jump, dodge, slide, stagger, shove, kick, vault, stunt, floor];

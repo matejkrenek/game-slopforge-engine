@@ -4,12 +4,14 @@
 //   pelvis, chest   how they are turned in space, not against each other: the back between them bends by itself. Where the pelvis is follows from the eyes and from these turns
 //   head       turned besides where the person looks. It looks there whatever the chest does
 //   hands      how both hands with the weapon are moved and turned around the middle of the chest, on top of first person. Only from the outside too
+//   whole      the body as it stands in this pose is turned around its middle, all of it with the legs, the head and the weapon, any angle: pitch, yaw, roll, axis = yaw of the front they are meant from. own = 0 to 1 how much its middle is at x, y, z
+//              (m from the ground under the person) instead of hanging under the eyes, feet must be in the air then, rest = 1 the lowest part of it lies on the ground
 //   R, L       a foot: x, z = the ankle of a flat foot, y = how high the lowest point of the sole is, pitch = the toes up (rolls over the heel) or the heel up (rolls over the ball), yaw, roll,
 //              down = 1 it carries weight and stays where it is in the world, 0 it swings, slack = metres it may be from its place before it takes a step there,
 //              out = where the knee goes to the side (0 = over the toes, positive = outwards), up = how much it looks up, for a foot that comes as high as the hip, kneel = 1 the knee is put on the ground, also when the ankle has to move a little for it, pivot = 0: x, y, z are the ankle itself and the foot only turns around it,
 //              turns = 1: on the ground it turns on its ball with the pose instead of standing as it stood, limb = 1: the foot goes on in the line of the shin instead of the angles above, with the toes up by flex, for legs that are thrown high
 const turned = () => ({ pitch: 0, yaw: 0, roll: 0 }), placed = () => ({ x: 0, y: 0, z: 0, ...turned() }), foot = () => ({ ...placed(), down: 1, slack: 0.12, out: 0, up: 0, kneel: 0, pivot: 1, turns: 0, limb: 0, flex: 0 });
-export const createPose = () => ({ eyes: { x: 0, y: 0, z: 0 }, pelvis: turned(), chest: turned(), head: turned(), hands: placed(), R: foot(), L: foot() });
+export const createPose = () => ({ eyes: { x: 0, y: 0, z: 0 }, pelvis: turned(), chest: turned(), head: turned(), hands: placed(), whole: { ...placed(), axis: 0, own: 0, rest: 0 }, R: foot(), L: foot() });
 const EMPTY = createPose(), PLACES = Object.keys(EMPTY).map(k => [k, Object.keys(EMPTY[k])]);
 export function copyPose(to, from) { for (const [k, keys] of PLACES) { const a = to[k], b = from[k]; for (const n of keys) a[n] = b[n]; } return to; }
 export const clearPose = to => copyPose(to, EMPTY);
