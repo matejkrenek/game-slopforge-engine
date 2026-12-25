@@ -17,6 +17,7 @@
 import * as THREE from 'three';
 import { dye, loadSpots } from './dye.js';
 import { createEyes } from './eyes.js';
+import { closeRims } from './lid.js';
 import { loadModel } from './models.js';
 import { createPerson } from './person.js';
 import { keyOf, openPiece } from './pieces.js';
@@ -168,11 +169,17 @@ function withoutArms(geometry, skeleton) {
   for (let i = 0; i < position.count; i++) { let k = 0; for (let n = 0; n < 4; n++) k += away[bone.getComponent(i, n)] * weight.getComponent(i, n); gone[i] = k > 0.8 ? 1 : 0; }
   for (let i = 0; i < (index ?? position).count; i += 3) { const [a, b, c] = [0, 1, 2].map(n => index ? index.getX(i + n) : i + n); if (!gone[a] && !gone[b] && !gone[c]) left.push(a, b, c); }
   const out = new THREE.BufferGeometry();
-  Object.assign(out.attributes, geometry.attributes);   // the same numbers on the graphics card, only another list of triangles
+  Object.assign(out.attributes, geometry.attributes);   // the same numbers on the graphics card, only another list of triangles and of bones:
+  // what is left of the shoulders and the collar stays with the chest. The arms reach for the hands of first person, so the edge would be torn after them
+  const chest = skeleton.bones.findIndex(b => b.name === 'Spine2'), hold = skeleton.bones.map((b, i) => away[i] || /Shoulder$/.test(b.name) ? chest : i), held = out.attributes.skinIndex = bone.clone();
+  for (let i = 0; i < held.count; i++) held.setXYZW(i, hold[bone.getX(i)], hold[bone.getY(i)], hold[bone.getZ(i)], hold[bone.getW(i)]);
   out.setIndex(left);
   open.set(geometry, out);
   return out;
 }
+
+// Who looks down looks right into the holes that are left there, and into the waist of the trousers, so the body is full. Only a hem and a cuff stay open, they look down
+const LID = { wants: ({ main, up }) => !/(Leg|Foot|ToeBase)$/.test(main.name) && up.y > -0.8 };
 
 export async function createFigure(actor, { model, parts, tint = {}, spots = {}, lift = {}, scale = 1, own = false, picture = actor.picture }) {
   const { scene, person } = actor, [body, inside] = await Promise.all([loadModel(model), loadModel(parts)]), puppets = createPuppets(scene, inside, { most: 1, solids: person.walls, onThud: (one, part, speed, at) => figure.onThud?.(part, speed, at) });
@@ -194,6 +201,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
     seen.bind(mesh.skeleton, mesh.bindMatrix);
     mesh.parent.add(seen);
     seen.position.copy(mesh.position); seen.quaternion.copy(mesh.quaternion); seen.scale.copy(mesh.scale);
+    closeRims(seen, LID);
   }
   const eyes = own ? null : createEyes(rig.bones, person);
   scene.add(body.root);
@@ -292,20 +300,17 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
   };
   // The own body costs nothing in a picture where none of it is
   const view = new THREE.Frustum(), ball = new THREE.Sphere(), near = ['Hips', 'Spine2', ...['Right', 'Left'].flatMap(s => ['UpLeg', 'Leg', 'Foot'].map(n => s + n))].map(n => rig.bones[n]);
-  const trunk = it => it.seen.geometry.index.count < (it.mesh.geometry.index ?? it.mesh.geometry.attributes.position).count;   // only what has arms or a head lost something
   function glance() {
     const { camera } = person, on = !limp && person.bent < 0.01;   // bent over a table the eyes are not where the neck is
     view.setFromProjectionMatrix(m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     const seen = on && near.some(bone => { ball.center.setFromMatrixPosition(bone.matrixWorld); ball.radius = 0.32; return view.intersectsSphere(ball); });
-    // In a spin the body goes around and the eyes do not: its trunk would come right before them, so only the legs are seen
-    const around = !!posture.strike?.kind.around && posture.strike.t < posture.strike.kind.time - 0.08;
-    for (const it of worn.values()) it.seen.visible = seen && !(around && trunk(it));
+    for (const it of worn.values()) it.seen.visible = seen;
   }
   const PICTURES = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap'];
   function put(it, name, geometry, material) {
     const { material: mat } = it.mesh, was = mat.side + PICTURES.map(k => +!!mat[k]).join('');   // it stays, blood and colours are drawn in it
     it.mesh.geometry = geometry;
-    if (it.seen) it.seen.geometry = withoutArms(geometry, it.mesh.skeleton);
+    if (it.seen) { it.seen.geometry = withoutArms(geometry, it.mesh.skeleton); closeRims(it.seen, LID); }
     for (const k of [...PICTURES, 'roughness', 'metalness', 'side']) mat[k] = material[k];
     if (mat.emissiveMap) mat.emissiveMap = material.map;
     if (was !== mat.side + PICTURES.map(k => +!!mat[k]).join('')) mat.needsUpdate = true;   // only then it is another program

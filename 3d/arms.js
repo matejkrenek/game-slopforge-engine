@@ -12,6 +12,7 @@
 // The model has bones upper, fore, twist (lower forearm, turns with the hand), hand and thumb1 to little3. In each +Y runs along it and +Z is the back of the finger or hand.
 import * as THREE from 'three';
 import { copyOf, dressed, flesh } from './fabric.js';
+import { closeRims } from './lid.js';
 import { loadModel, loadShape, pieceOf } from './models.js';
 import { keyOf, openPiece } from './pieces.js';
 import { glide } from './spring.js';
@@ -26,6 +27,7 @@ const BONE = new THREE.Quaternion().setFromAxisAngle(X, -Math.PI / 2);
 const eased = (a, limit) => Math.sign(a) * limit * (1 - Math.exp(-Math.abs(a) / limit));
 // Parts of the turn of the hand that the upper arm and the upper forearm take, and where the turn starts from the other side, radians for the right arm
 const SHARE = [0.5, 0.75], CUT = -0.75 * Math.PI;
+const SHOULDER = { wants: ({ main }) => main.name === 'upper', round: 0.7 };
 const flipped = new WeakMap();   // geometry: the same in a mirror, for everybody who has it
 const flip = o => { o.position.x *= -1; o.quaternion.y *= -1; o.quaternion.z *= -1; };
 
@@ -202,7 +204,11 @@ export async function createArms(url, { shoulder = [0.19, -0.2, 0.18], elbow = [
       dye(o.material, color ?? '#fff', spots);
       if (color === null) o.material.color.copy(plain.get(o).color);
     }
+    close();
   }
+  // A sleeve ends at the shoulder. With a hand on a thing under the player that end is in the picture, so it is round there and not open
+  function close() { if (!outside) for (const arm of [right, left]) for (const o of arm.meshes) if (o.name === 'sleeve') closeRims(o, SHOULDER); }
+  close();
   function paint(name, color, spots = null) { paints.set(name, { color, spots }); painted(); }
   // only = the name of the one mesh that is wanted, pictures = instead of those of the model
   async function dressed(url, only, pictures) {
