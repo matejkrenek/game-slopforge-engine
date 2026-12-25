@@ -458,6 +458,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
     stains,                                                          // blood on the clothes, see blood.js. null = nobody sees them
     onThud: null,                                                    // (part, speed, [x, y, z]) something of him hits the ground
     get limp() { return limp; },
+    get arms() { return arms; },                                     // from arms.js, with the hands and gloves
     get apart() { return apartness; },
     // The colour of one mesh of the model, multiplied with its picture. A list of four colours = camouflage, for meshes that have their `spots`, see dye.js. at = another picture of the spots, for a piece that was put on
     paint(name, color, at = spots[name]) {

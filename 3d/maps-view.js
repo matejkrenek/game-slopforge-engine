@@ -1,6 +1,8 @@
 // The Maps view: fly or walk through a map of the project, see its hitboxes, shoot at it, try its materials. What it shows is in maps.js
 import * as THREE from 'three';
 import { row } from '../lib/library.js';
+import { hideButton, pale } from '../lib/shown.js';
+import { onTable } from '../lib/tables.js';
 import { createBallistics } from './ballistics.js';
 import { compare, seenIn } from './compare.js';
 import { createGunfire } from './gunfire.js';
@@ -387,8 +389,9 @@ export function createMapsView(root, setSub) {
   }
 
   // --- Panels
+  onTable(() => { if (shown) drawList(); });   // the eyes
   function drawList() {
-    const folders = [...new Set(MAPS.map(m => m.folder))], line = m => { const r = row(m.name, m === map, () => open(m.id).catch(failed)); if (m.picture) r.querySelector('button')?.prepend(el('img', { src: m.picture, alt: '', loading: 'lazy' })); return r; };
+    const folders = [...new Set(MAPS.map(m => m.folder))], line = m => { const r = pale(row(m.name, m === map, () => open(m.id).catch(failed), ...hideButton('maps', m)), 'maps', m.id); if (m.picture) r.querySelector('button')?.prepend(el('img', { src: m.picture, alt: '', loading: 'lazy' })); return r; };
     list.replaceChildren(el('h1', { textContent: 'Maps' }), el('div', { className: 'w-list p-list' }, ...folders.flatMap(f => [...f ? [el('h2', { textContent: f })] : [], ...MAPS.filter(m => m.folder === f).map(line)])));
   }
   function button(label, on, fn) { const b = el('button', { type: 'button', textContent: label }); if (on !== null) b.setAttribute('aria-pressed', on); b.addEventListener('click', fn); return b; }
