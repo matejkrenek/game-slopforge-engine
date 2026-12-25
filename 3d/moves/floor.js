@@ -1,0 +1,68 @@
+// Falls of falls.js by the whole body: how it goes down, lies there and gets up. The eyes come down with the person, this turns the trunk under them and moves the legs.
+// A leg in the air is given from its hip as in kick.js: [s, degrees from ahead to the right, degrees up from hanging down (90 = level), share of its length]. Who gets up plants both feet, `plant` = [s the first one is there, s the other one], `swing` = s it takes, `feet` = where, [x, z] m from under the person
+// No two falls look the same: `vary` of the fall says on which side, how far apart the legs are and how the trunk is turned
+import { clamp, mix, soft, track } from './gait.js';
+
+const { sin, cos, max } = Math, D = Math.PI / 180, LOW = 0.075;   // m the ankle is over the ground at least
+const MOVES = {
+  drop: {
+    pelvis: [[0, 0], [0.1, -0.1], [0.2, 0.6], [0.32, 1.32], [0.45, 1.4], [0.6, 1.2], [0.76, 1.3], [0.95, 1.25], [1.18, 0.25], [1.38, -0.4], [1.7, 0]],
+    chest: [[0, -0.1], [0.1, -0.3], [0.2, 0.25], [0.32, 0.95], [0.45, 1.02], [0.6, 0.8], [0.76, 1.1], [0.95, 0.95], [1.18, 0.05], [1.38, -0.5], [1.7, 0]],
+    turn: [[0, 0], [0.2, 0.2], [0.34, 0.45], [0.76, 0.3], [1.1, 0], [1.7, 0]], side: [[0, 0], [0.32, 0.3], [0.5, 0.35], [0.76, 0.3], [0.98, 0.18], [1.2, 0], [1.7, 0]],
+    R: [[0, 10, 14, 0.94], [0.1, 4, 45, 0.7], [0.21, 2, 92, 0.46], [0.32, -2, 95, 0.99], [0.42, -2, 93, 0.99], [0.58, 6, 78, 0.72], [0.76, 12, 88, 0.7], [0.92, 12, 62, 0.66]],
+    L: [[0, 0, 8, 0.97], [0.1, -4, 30, 0.78], [0.21, 0, 88, 0.48], [0.33, 3, 88, 0.98], [0.42, 3, 86, 0.98], [0.6, -8, 66, 0.8], [0.76, -10, 74, 0.8], [0.92, -12, 60, 0.62]],
+    plant: [0.9, 1.0], knee: 1
+  },
+  back: {
+    pelvis: [[0, 0], [0.12, -0.12], [0.3, 0.75], [0.46, 1.25], [0.6, 1.42], [1.5, 1.32], [1.68, 1.05], [1.92, 0.25], [2.14, -0.4], [2.5, 0]],
+    chest: [[0, 0], [0.1, -0.5], [0.3, 0.15], [0.46, 0.95], [0.58, 1.32], [0.8, 1.18], [1.5, 1.1], [1.68, 0.75], [1.92, 0.05], [2.14, -0.5], [2.5, 0]],
+    turn: [[0, 0], [0.46, 0.25], [0.9, 0.35], [1.5, 0.2], [2, 0], [2.5, 0]], side: [[0, 0], [0.3, 0.15], [0.5, 0.3], [1.1, 0.22], [1.6, 0.3], [1.92, 0.05], [2.5, 0]],
+    R: [[0, 8, 6, 0.97], [0.12, 5, 30, 0.96], [0.3, 4, 64, 0.88], [0.46, 5, 98, 0.8], [0.6, 9, 104, 0.76], [0.85, 12, 72, 0.78], [1.2, 13, 60, 0.68], [1.5, 13, 58, 0.62]],
+    L: [[0, -6, 4, 0.98], [0.12, -5, 18, 0.97], [0.3, -6, 50, 0.93], [0.48, -7, 84, 0.9], [0.64, -10, 88, 0.88], [0.9, -14, 72, 0.95], [1.3, -13, 70, 0.93], [1.5, -12, 62, 0.72]],
+    plant: [1.46, 1.62], knee: 1
+  },
+  front: {
+    pelvis: [[0, 0], [0.14, 0.12], [0.34, -0.8], [0.5, -1.3], [0.62, -1.42], [1.4, -1.42], [1.68, -1.5], [1.95, -1.15], [2.15, -0.65], [2.5, 0]],
+    chest: [[0, 0], [0.12, 0.3], [0.34, -0.75], [0.5, -1.2], [0.62, -1.38], [0.95, -1.15], [1.4, -1.15], [1.68, -1.1], [1.95, -0.85], [2.15, -0.5], [2.5, 0]],
+    turn: [[0, 0], [0.5, 0.2], [1.4, 0.15], [1.95, 0], [2.5, 0]], side: [[0, 0], [0.34, 0.12], [0.55, 0.2], [1.2, 0.08], [1.7, -0.12], [2, 0], [2.5, 0]],
+    R: [[0, 8, 4, 0.97], [0.14, 175, 16, 0.99], [0.22, 173, 46, 0.99], [0.3, 172, 64, 0.99], [0.38, 172, 78, 0.98], [0.5, 172, 86, 0.95], [0.62, 170, 92, 0.86], [0.9, 170, 84, 0.97], [1.4, 168, 84, 0.96], [1.68, 168, 58, 0.97], [1.85, 168, 45, 0.9]],
+    L: [[0, -8, 6, 0.97], [0.14, 184, 20, 0.99], [0.22, 187, 48, 0.99], [0.3, 188, 66, 0.99], [0.38, 188, 79, 0.99], [0.5, 188, 86, 0.97], [0.62, 190, 86, 0.95], [0.9, 190, 83, 0.98], [1.4, 192, 84, 0.96], [1.68, 192, 56, 0.96], [1.85, 192, 45, 0.9]],
+    plant: [1.66, 1.8], swing: 0.3, knee: -1
+  }
+};
+const FEET = { drop: { L: [-0.17, -0.42], R: [0.19, -0.2] }, back: { L: [-0.17, -0.42], R: [0.19, -0.2] }, front: { L: [-0.15, -0.12], R: [0.17, 0.32] } };
+const READY = Object.fromEntries(Object.entries(MOVES).map(([id, m]) => {
+  // Over the back of the leg: the angle to the side stays near where it was, so 5 to 172 degrees would swing it around. Legs that go behind are given as up below zero
+  const leg = list => { const all = list.map(([t, a, e, l]) => Math.abs(a) > 90 ? [t, 180 - a, -e, l] : [t, a, e, l]); return [1, 2, 3].map(i => track(all.map(k => [k[0], i < 3 ? k[i] * D : k[i]]))); };
+  return [id, { pelvis: track(m.pelvis), chest: track(m.chest), turn: track(m.turn), side: track(m.side), R: leg(m.R), L: leg(m.L), plant: m.plant, swing: m.swing ?? 0.16, knee: m.knee }];
+}));
+
+export const floor = () => {
+  const from = { R: { x: 0, y: 0, z: 0 }, L: { x: 0, y: 0, z: 0 } };
+  let n = 0, k = 0;
+  return {
+    clear() { n = k = 0; },
+    weight(b) {
+      const f = b.tumble;
+      if (!f) { k = 0; return 0; }
+      if (f.n !== n) { n = f.n; for (const s of ['R', 'L']) Object.assign(from[s], b.feet[s]); }
+      return k = soft((f.fall.time - f.t) / 0.24);
+    },
+    pose(p, b) {
+      const { name, t, vary = [0, 0, 0], yaw } = b.tumble, m = READY[name], { upper, lower, ankle, thigh, drop } = b.size, begins = soft(t / 0.1), o = vary[0] < 0 ? -1 : 1;   // o = the side it falls on
+      const turn = yaw + m.turn(t) * o * (1 + 0.4 * vary[2]), side = m.side(t) * o * (1 + 0.5 * vary[1]);
+      const set = (part, pitch, yaw, roll) => { part.pitch = mix(part.pitch, pitch, begins); part.yaw = mix(part.yaw, yaw, begins); part.roll = mix(part.roll, roll, begins); };
+      set(p.pelvis, m.pelvis(t), turn, side); set(p.chest, m.chest(t) + 0.05 * vary[2], turn * 0.55, side * 0.7);
+      p.eyes.x = p.eyes.y = p.eyes.z = 0;
+      const long = (upper + lower) * 0.995, py = p.pelvis.yaw;
+      for (const [s, q] of b.sides) {
+        const f = p[s], own = m[o > 0 ? s : s === 'R' ? 'L' : 'R'], a = own[0](t) * o * (1 + 0.5 * vary[1]) - turn, e = own[1](t) + 0.12 * vary[2] * q * soft(t / 0.4), l = own[2](t) * long;
+        const hx = b.hips.x + q * thigh * cos(py), hz = b.hips.z - q * thigh * sin(py), hy = b.hips.y + drop * cos(p.pelvis.pitch);
+        const x = mix(from[s].x, hx + sin(a) * sin(e) * l, begins), z = mix(from[s].z, hz - cos(a) * sin(e) * l, begins), y = max(LOW, mix(from[s].y, hy - cos(e) * l, begins));
+        const on = soft((t - m.plant[(q > 0) === (o > 0) ? 1 : 0]) / m.swing), [px, pz] = FEET[name][s], c = cos(yaw), si = sin(yaw), ends = clamp((b.tumble.fall.time - t) / 0.3, 0, 1);
+        const gx = px * c + pz * si, gz = pz * c - px * si;
+        Object.assign(f, { x: mix(x, gx, on), z: mix(z, gz, on), y: mix(y - ankle, 0, on), pitch: 0, roll: 0, yaw: yaw * (on > 0.5 ? 1 : 0.8) - q * 0.15, down: on > 0.95 ? 1 : 0, slack: 0.5, pivot: on, limb: begins * (1 - on), flex: 0.1, turns: 0, kneel: 0, out: 0.14 + (m.knee < 0 ? 1.1 * sin(Math.PI * on) : 0), up: m.knee < 0 ? mix(-begins, 0.35 * ends, soft(on * 2.5)) : (1 - on) * begins + 0.35 * on * ends });
+      }
+    }
+  };
+};
