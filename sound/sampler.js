@@ -10,7 +10,7 @@ import { createRinging } from './ringing.js';
 import { RATE, render } from './synth.js';
 import { sounds } from './sounds.js';
 import { openStore } from '../lib/store.js';
-import { onSound, soundAllowed } from './allowed.js';
+import { onSound, sharedAudio, soundAllowed } from './allowed.js';
 
 const files = new Map();   // address: a promise with the bytes, shared by all samplers
 const bytes = url => files.get(url) ?? files.set(url, fetch(url).then(r => { if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.arrayBuffer(); }).catch(e => { files.delete(url); throw e; })).get(url);
@@ -87,7 +87,7 @@ export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random
 
   function open() {
     if (out) return;
-    ctx ??= new AudioContext({ latencyHint: 'interactive' });
+    ctx ??= sharedAudio();
     master = new GainNode(ctx, { gain: volume });
     // A limiter: only the loudest shots reach it
     out = new DynamicsCompressorNode(ctx, { threshold: -3, knee: 2, ratio: 20, attack: 0.001, release: 0.09 });
@@ -286,7 +286,7 @@ export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random
     get context() { open(); return ctx; },
     stop() { calm(); for (const l of [...loops]) l.stop(); for (const c of live) try { c.src.stop(); } catch {} },
     // For good, for a sampler of one view
-    async dispose() { this.stop(); if (!given) { deaf(); for (const type of ['pointerdown', 'keydown']) removeEventListener(type, wake, true); await ctx?.close(); } }
+    async dispose() { this.stop(); if (!given) { deaf(); for (const type of ['pointerdown', 'keydown']) removeEventListener(type, wake, true); master?.disconnect(); } }
   };
 }
 

@@ -1,7 +1,7 @@
 // Playing several sounds at once. Waves are computed in a worker (workshop.js), ahead or when they are needed, and remembered until the sound changes.
 import { RATE, masterOf } from './synth.js';
 import { waveOf } from './workshop.js';
-import { onSound, soundAllowed } from './allowed.js';
+import { onSound, sharedAudio, soundAllowed } from './allowed.js';
 
 const LATE = 0.25;   // a sound whose wave was not ready in so many seconds is not played any more
 
@@ -10,7 +10,7 @@ export function createMixer(get) {
   const loops = new Set();
   const start = () => {
     if (!ctx) {
-      ctx = new AudioContext();
+      ctx = sharedAudio();
       out = ctx.createDynamicsCompressor();   // overlapping sounds do not clip
       master = new GainNode(ctx, { gain: volume });
       out.connect(master).connect(ctx.destination);
