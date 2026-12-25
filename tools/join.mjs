@@ -20,7 +20,7 @@ export function joinCode(site, page) {
   const aliases = Object.entries(imports).map(([key, url]) => `--alias:${key.replace(/\/$/, '')}=${join(site, url).replace(/[\\/]$/, '')}`);
   function esbuild(entries, ...more) {
     const meta = join(site, 'meta.json');
-    execFileSync('npx', ['--yes', 'esbuild@0.25.0', ...entries, '--bundle', '--minify', '--charset=utf8', '--log-level=error', '--outdir=' + out, '--entry-names=[name]-[hash]', '--asset-names=[name]-[hash]', '--chunk-names=[name]-[hash]', '--metafile=' + meta, ...more], { cwd: site, stdio: ['ignore', 'inherit', 'inherit'], shell: process.platform === 'win32' });
+    execFileSync('npx', ['--yes', 'esbuild@0.25.0', ...entries, '--bundle', '--charset=utf8', '--log-level=error', '--outdir=' + out, '--entry-names=[name]-[hash]', '--asset-names=[name]-[hash]', '--chunk-names=[name]-[hash]', '--metafile=' + meta, ...more], { cwd: site, stdio: ['ignore', 'inherit', 'inherit'], shell: process.platform === 'win32' });
     const { inputs, outputs } = JSON.parse(readFileSync(meta, 'utf8'));
     rmSync(meta);
     return { inputs: Object.keys(inputs), outputs, of: entry => Object.keys(outputs).find(o => outputs[o].entryPoint === entry) };
@@ -47,6 +47,7 @@ export function joinCode(site, page) {
   }
   const joined = new Set();
   if (workers.size) {
+    // Not minified: Windows Defender took a minified worklet full of sound maths for an obfuscated script and blocked it
     const made = esbuild([...workers.keys()].map(name), '--format=esm', ...aliases);
     for (const file of workers.keys()) {
       workers.set(file, made.of(name(file)));
@@ -65,7 +66,7 @@ export function joinCode(site, page) {
   // What the page itself starts
   const START = /(import\(\s*|<script type="module" src=)(['"])(?:\.\/)?([^'":]+\.js)\2/g, entries = [...new Set([...page.matchAll(START)].map(m => posix.normalize(m[3])))];
   if (!entries.length) throw new Error('index.html starts no module of the project');
-  const main = esbuild(entries, '--format=esm', '--splitting', ...aliases);
+  const main = esbuild(entries, '--minify', '--format=esm', '--splitting', ...aliases);
   main.inputs.forEach(f => joined.add(f));
   page = page.replace(START, (all, before, quote, file) => `${before}${quote}./${main.of(posix.normalize(file))}${quote}`).replace(/<script type="importmap">[^]*?<\/script>\n?/, '');
 
@@ -83,7 +84,7 @@ export function joinCode(site, page) {
     const all = join(site, 'page.css');
     if (existsSync(all)) throw new Error('page.css is a name for the joined styles');
     writeFileSync(all, styles.map(s => `@import "./${s}";\n`).join(''));
-    const made = esbuild(['page.css'], ...PICTURES.map(x => `--loader:.${x}=file`));
+    const made = esbuild(['page.css'], '--minify', ...PICTURES.map(x => `--loader:.${x}=file`));
     made.inputs.forEach(f => joined.add(f));
     let first = true;
     page = page.replace(LINK, () => first ? (first = false, `<link rel="stylesheet" href="${made.of('page.css')}">\n`) : '');
