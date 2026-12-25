@@ -179,9 +179,9 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
     // Behind a long weapon the left shoulder and hip go ahead
     pose.chest.yaw -= b.blade; pose.pelvis.yaw -= b.blade * 0.5;
     if (b.own) {
-      const { eyes, hands, chest } = pose, ahead = b.tumble ? 0 : TOES * (1 - b.moving * b.haste) * (1 - b.air);
+      const { eyes, hands, chest } = pose, lies = b.stunt?.kind.placed, ahead = b.tumble || lies ? 0 : TOES * (1 - b.moving * b.haste) * (1 - b.air);
       eyes.x = eyes.y = eyes.z = hands.x = hands.y = hands.z = hands.pitch = hands.yaw = hands.roll = 0;
-      chest.pitch = max(chest.pitch, chest.pitch * BOW);
+      if (!lies) chest.pitch = max(chest.pitch, chest.pitch * BOW);
       pose.R.z -= ahead; pose.L.z -= ahead;
     }
     // Feet first: hips go half of the way after feet that still stand turned
@@ -197,7 +197,7 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
     v.copy(one.posture.eyes).sub(one.position).applyQuaternion(root).divideScalar(one.scale);
     v.x += pose.eyes.x; v.y += pose.eyes.y; v.z += pose.eyes.z;
     q.copy(Q.head);
-    if (b.own && !b.tumble) {   // the eyes of the player do not turn with the body, so the neck stays behind them also when it goes around, and then further: a shoulder and the back come to where the chest was
+    if (b.own && !b.tumble && !b.stunt?.kind.placed) {   // the eyes of the player do not turn with the body, so the neck stays behind them also when it goes around, and then further: a shoulder and the back come to where the chest was
       const away = min(1, 1 - cos(pose.head.yaw));
       q.setFromAxisAngle(UP, -pose.head.yaw).multiply(Q.head);
       v.z += BEHIND * away; v.y -= UNDER * away;
