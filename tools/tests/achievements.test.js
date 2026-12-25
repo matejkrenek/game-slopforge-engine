@@ -12,6 +12,13 @@ const LIST = [
 const saves = (data = {}) => ({ data, works: true, read() { return structuredClone(this.data); }, write(d) { if (this.works) this.data = structuredClone(d); return this.works; } });
 const ids = list => list.map(i => i.id), now = (all, id) => all.list.find(i => i.id === id).now;
 
+test('a goal that became smaller counts only what still counts, and is finished by the next event', () => {
+  let left = ['a', 'b', 'c'];
+  const all = createAchievements([{ id: 'arms', on: 'kill', get goal() { return left.length; }, each: k => k.arms, still: id => left.includes(id) }], { save: saves() });
+  all.tell('kill', { arms: 'a' }); all.tell('kill', { arms: 'c' });
+  left = ['a', 'b']; assert.equal(now(all, 'arms'), 1); assert.deepEqual(ids(all.tell('kill', { arms: 'c' })), []);
+  left = ['a']; assert.deepEqual(ids(all.tell('kill', { arms: 'a' })), ['arms']);
+});
 test('events move only what listens to them', () => {
   const told = [], all = createAchievements(LIST, { save: saves(), onDone: i => told.push(i.id) });
   assert.deepEqual(ids(all.tell('kill', { arms: 'a' })), []);
