@@ -30,15 +30,15 @@ const HEELS = 50 * D, BALL = 0.135;   // how far the heels go up in the push, m 
 const REACH = 0.2, LANDS = 0.16;   // s before the ground when the legs reach for it, s from the touch to the lowest place
 const DEEP = 0.062, DEEPEST = 0.26;   // m the body goes down for every m/s of the fall, on top of what person.js does with the eyes
 // The upper body, only from the outside: [chest pitch, head pitch, hands up m, hands to the chest m, muzzle up], radians. It winds up with the dip, throws itself up with the push, opens in the air, looks for the ground and gives in after the legs, head and weapon last
-const UPPER = { dip: [-0.12, -0.12, -0.05, 0.03, -0.16], push: [0.16, 0.1, 0.075, 0.01, 0.2], air: [0.1, 0.02, 0.03, 0.045, 0.1], reach: [-0.1, -0.22, 0.045, 0.02, -0.04], give: [-0.16, -0.2, -0.085, 0.03, -0.24] };
-const TWIST = 0.16, LATE = 0.05;   // rad the shoulders turn against the knee that goes first, s the head and the weapon are behind the chest
+const UPPER = { dip: [-0.1, -0.12, -0.05, 0.03, -0.16], push: [0.14, 0.1, 0.075, 0.01, 0.2], air: [0.1, 0.02, 0.03, 0.045, 0.1], reach: [-0.1, -0.22, 0.045, 0.02, -0.04], give: [-0.16, -0.2, -0.085, 0.03, -0.24] };
+const TWIST = 0.16, LATE = 0.05;   // rad the shoulders turn against the knee that goes first, s the head and the weapon take to follow
 
 // A curve from a to b with these speeds at both ends
 const curve = (t, t0, a, va, t1, b, vb) => { const h = t1 - t0, k = clamp((t - t0) / h), q = k * k, c = q * k; return (2 * c - 3 * q + 1) * a + (c - 2 * q + k) * h * va + (3 * q - 2 * c) * b + (c - q) * h * vb; };
 
 export const jump = () => {
   let air = false, up = 0, run = 0, first = 'L', pushed = false, left = 0, since = 9, deep = 0, fly = 0, coming = 0, away = 0, lift = 0, bend = 0, sag = 0, sank = 0, off = 0, gx = 0, both = true, bow = 0, last = -1, now = VARIANTS[0], came = 0;   // came = how much it reached for the ground when it touched it, both = both legs push, bow = what is left of the bend of the landing before, last = which one of VARIANTS it is
-  const upper = UPPER.dip.map((_, i) => glide(i ? LATE : 0.025)), twist = glide(0.06), free = glide(0.12);   // free = how much the weapon may move: not while it is aimed or fired
+  const upper = UPPER.dip.map((_, i) => glide(i ? LATE : 0.16)), twist = glide(0.06), free = glide(0.12);   // free = how much the weapon may move: not while it is aimed or fired
   const pin = () => ({ x: 0, z: 0, ox: 0, oy: 0, oz: 0, pitch: 0, fresh: false }), pins = { R: pin(), L: pin() };   // where a foot was when the push began, ox, oy, oz = how far that was from the way it goes now
 
   function leave(b) {
