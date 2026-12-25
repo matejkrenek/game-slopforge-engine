@@ -78,7 +78,7 @@ const SQUEEZE = Float32Array.from({ length: 4097 }, (_, i) => { const x = i / 20
 export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random = Math.random, ctx: given = null, from = null } = {}) {
   const pick = createBag(random), buffers = new Map(), buses = new Map(), loops = new Set(), last = new Map(), live = new Set(), watchers = new Set();
   let ctx = given, out, master, send, wet, own = new Map(), ownSounds = new Map(), place = ROOMS[room] ? room : 'dry', loading = null;
-  let hurt = 0, ringing = null;
+  let hurt = 0, ringing = null, slow = 1;
   const base = new Map(sounds.map(s => [s.id, s]));
   const cueOf = id => own.get(id) ?? CUES.find(c => c.id === id), soundOf = id => ownSounds.get(id) ?? base.get(id);
   if (!given) {
@@ -199,7 +199,7 @@ export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random
   }
   // Recording, filters, loudness and side of one layer
   function chain(buffer, p, to, pan, loop) {
-    const src = new AudioBufferSourceNode(ctx, { buffer, loop, playbackRate: p.rate }), gain = new GainNode(ctx, { gain: p.vol }), echoed = new GainNode(ctx, { gain: p.room });
+    const src = new AudioBufferSourceNode(ctx, { buffer, loop, playbackRate: p.rate * slow }), gain = new GainNode(ctx, { gain: p.vol }), echoed = new GainNode(ctx, { gain: p.room });
     let node = src, low = null;
     if (loop || p.lp < 19000) node = node.connect(low = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: Math.min(p.lp, ctx.sampleRate / 2), Q: 0.5 }));
     if (p.hp > 25) node = node.connect(new BiquadFilterNode(ctx, { type: 'highpass', frequency: p.hp, Q: 0.5 }));
@@ -207,7 +207,7 @@ export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random
     if (pan) node = node.connect(new StereoPannerNode(ctx, { pan }));
     node.connect(to.dry);
     node.connect(echoed).connect(to.side);
-    return { src, gain, low, echoed };
+    return { src, gain, low, echoed, rate: p.rate };
   }
   const withRoom = values => ({ ...ROOMS[place], ...values });
 
@@ -259,7 +259,7 @@ export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random
           gain.gain.cancelScheduledValues(t);
           gain.gain.setTargetAtTime(heard(layer, v) ? s.vol * far : 0, t, 0.012);
           if (!stays) gain.gain.setTargetAtTime(0, t + LAPSE, 0.03);   // planned ahead, so it works also when no frame comes any more
-          src.playbackRate.setTargetAtTime(2 ** (s.pitch / 12), t, 0.02);
+          src.playbackRate.setTargetAtTime(2 ** (s.pitch / 12) * slow, t, 0.02);
           low.frequency.setTargetAtTime(Math.min(s.lp, ctx.sampleRate / 2), t, 0.02);
           echoed.gain.setTargetAtTime(s.room, t, 0.02);
         }
@@ -283,6 +283,8 @@ export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random
     prepare, play, fade, loop, cueOf, ears, calm,
     // Id of the place. Echoes that are still ringing are cut
     room(id) { if (id !== undefined && ROOMS[id] && id !== place) { place = id; if (out) putRoom(); } return place; },
+    // Slow motion as it is heard: everything is that much lower and longer, 1 = as usual. For every frame
+    pace(v) { if (v === slow) return; slow = v; for (const c of live) c.src.playbackRate.setTargetAtTime(c.rate * slow, ctx.currentTime, 0.02); },
     volume(v) { volume = v; master?.gain.setTargetAtTime(v, ctx.currentTime, 0.03); },
     on(fn) { watchers.add(fn); return () => watchers.delete(fn); },   // what has just been played: { id, values, notes, delay }
     buffer: (take, n = 0) => buffers.get(take + '/' + n) ?? null,

@@ -138,7 +138,7 @@ export function createDouble(stage, { person: options = {}, outside = true } = {
   const actor = {
     outside, scene, person, picture: stage.picture, sfx: quiet, uiSounds: quiet, senses: { ears: 0, level: 'off', feel() {}, setLevel() {} }, data: {},
     input: { wheel: 0, down: action => held.has(action), press(action, on) { if (on) held.add(action); else held.delete(action); }, clear() { held.clear(); } },
-    loop: { get speed() { return stage.loop.speed; }, set speed(v) {} },   // the time belongs to the player
+    loop: { get speed() { return stage.loop.speed; }, set speed(v) {} }, pace: 1,   // the time belongs to the player, pace = how much quicker than the world this one is
     get worn() { return worn; },
     hold(object, pose) { person.hold(object, pose); return plain(object); },
     wear(object) { if (worn !== object) worn?.removeFromParent(); worn = object; if (object) person.hand.add(object); return plain(object); }
@@ -240,7 +240,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
       if (!limp) {
         const { position, yaw, camera } = person, { vx, vz } = person.gait;
         one.position.copy(position); one.yaw = yaw; one.vx = vx; one.vz = vz;
-        Object.assign(posture, { pitch: person.pitch, lean: person.lean, crouch: person.crouch, slide: person.slide ?? 0, dodge: person.dodging, aim: person.aim, carry: person.carry, blade: person.blade, air: person.airborne, vy: person.vy, above: person.above, onward: person.onward, vault: person.vault, strike: person.striking, thrown: person.reeling, tumble: person.tumble, gait: person.gait });
+        Object.assign(posture, { pitch: person.pitch, lean: person.lean, crouch: person.crouch, slide: person.slide ?? 0, dodge: person.dodging, aim: person.aim, carry: person.carry, blade: person.blade, air: person.airborne, vy: person.vy, above: person.above, onward: person.onward, vault: person.vault, strike: person.striking, stunt: person.stunting, thrown: person.reeling, tumble: person.tumble, gait: person.gait });
         posture.eyes.copy(camera.position);
         one.posture = posture;
       }
