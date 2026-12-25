@@ -401,7 +401,7 @@ export function createPicture(canvas, { quality = 'high', details, lighting = fa
     // Pictures of all materials go to the graphics card
     async upload(scene, gentle = false) {
       const found = new Set(), roots = scene.isScene ? [scene, ...picture.waiting] : [scene].flat();
-      for (const root of roots) root.traverse(o => { for (const m of [o.material ?? []].flat()) for (const t of Object.values(m)) if (t?.isTexture && !t.isRenderTargetTexture && t.version) found.add(t); });
+      for (const root of roots) root.traverse(o => { for (const m of [o.material ?? []].flat()) for (const t of [...Object.values(m), ...Object.values(m.uniforms ?? {}).map(u => u?.value)]) if (t?.isTexture && !t.isRenderTargetTexture && t.version) found.add(t); });
       await ready.textures(found, gentle);
     },
     // Shapes of all things in it as well

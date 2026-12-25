@@ -44,12 +44,14 @@ export function createReady(renderer) {
 
   const has = t => properties.get(t).__version === t.version;
   const bytesOf = ({ image }) => (image?.width ?? 0) * (image?.height ?? 0) * 4;
+  // A picture drawn by code, its canvas
+  const drawing = ({ image }) => typeof HTMLCanvasElement !== 'undefined' && image instanceof HTMLCanvasElement && !!image.getContext('2d');
   // Rows of a picture can be sent on their own only when it is a plain one
   const plain = t => {
     const { image } = t;
-    if (t.format !== THREE.RGBAFormat || t.type !== THREE.UnsignedByteType || t.internalFormat || t.flipY || t.premultiplyAlpha || t.mipmaps.length || t.isCubeTexture || t.isVideoTexture || t.isCompressedTexture || t.isData3DTexture || t.isDataArrayTexture) return false;
+    if (t.format !== THREE.RGBAFormat || t.type !== THREE.UnsignedByteType || t.internalFormat || t.flipY && !drawing(t) || t.premultiplyAlpha || t.mipmaps.length || t.isCubeTexture || t.isVideoTexture || t.isCompressedTexture || t.isData3DTexture || t.isDataArrayTexture) return false;
     if (Math.max(image.width, image.height) > renderer.capabilities.maxTextureSize) return false;
-    return t.isDataTexture ? image.data instanceof Uint8Array || image.data instanceof Uint8ClampedArray : typeof ImageBitmap !== 'undefined' && image instanceof ImageBitmap;
+    return drawing(t) || (t.isDataTexture ? image.data instanceof Uint8Array || image.data instanceof Uint8ClampedArray : typeof ImageBitmap !== 'undefined' && image instanceof ImageBitmap);
   };
   async function rows(t, gentle) {
     const { source, image } = t, { width, height } = image, many = Math.max(1, Math.floor(STEP / (width * 4)));
@@ -58,15 +60,18 @@ export function createReady(renderer) {
     const mine = properties.get(t), its = properties.get(source), { version } = t, there = mine.__webglTexture;
     if (filled.get(there) === source.version) return;   // another one with the same settings was here first
     mine.__version = its.__version = -1;   // when it is drawn meanwhile, three.js sends it whole
+    const pen = drawing(t) ? image.getContext('2d') : null;
     const stale = () => mine.__version !== -1 || t.version !== version || mine.__webglTexture !== there;
     const bind = () => { state.activeTexture(gl.TEXTURE0); state.bindTexture(gl.TEXTURE_2D, mine.__webglTexture); };
     for (let y = 0; y < height; y += many) {
       if (stale()) return;
       its.__version = -1;   // another one with the same picture may have been sent
       const n = Math.min(many, height - y);
+      const drawn = pen?.getImageData(0, y, width, n).data;
       bind();
-      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
-      if (t.isDataTexture) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, width, n, gl.RGBA, gl.UNSIGNED_BYTE, image.data, y * width * 4);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, !!pen && t.flipY); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+      if (pen) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, t.flipY ? height - y - n : y, width, n, gl.RGBA, gl.UNSIGNED_BYTE, drawn);
+      else if (t.isDataTexture) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, width, n, gl.RGBA, gl.UNSIGNED_BYTE, image.data, y * width * 4);
       else {
         gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y);
         gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, width, n, gl.RGBA, gl.UNSIGNED_BYTE, image);
