@@ -5,7 +5,7 @@
 // A picture goes into its model when no other model and no code asks for it and there are too many files, and geometry of models gets smaller (3d/slim.js). Files in the project stay as they are
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { basename, dirname, extname, join, posix, resolve } from 'node:path';
+import { basename, dirname, extname, join, posix, relative, resolve } from 'node:path';
 import { pageFiles } from './list.mjs';
 import { slim } from './slim-model.mjs';
 
@@ -16,7 +16,6 @@ mkdirSync(out, { recursive: true });
 writeFileSync(join(out, '.gitignore'), '*\n');
 const bundle = (...more) => execFileSync('npx', ['--yes', 'esbuild@0.25.0', '--bundle', '--charset=utf8', '--log-level=error', ...more], { stdio: ['ignore', 'inherit', 'inherit'], shell: process.platform === 'win32' });
 const joined = (file, ...more) => bundle(join(engine, file), '--outfile=' + join(out, file), ...more);
-joined('engine.js', '--format=esm', '--external:three', '--external:three/addons/*');
 joined('engine.css');
 
 let files = pageFiles(root);
@@ -30,11 +29,27 @@ for (const f of files) {
     extra.set(as, from);
   }
 }
-// Modules of the engine that the game imports by their own path, such as those its tests run in Node, stay files of their own with all they import
+// Modules of the engine that the game imports by their own path, such as those its tests run in Node, go into the joined script too with --code, so there is one copy of them and of what they keep.
+// Without it they stay files of their own with all they import
 const own = new Set(), importsOf = f => [...readFileSync(f.path, 'utf8').matchAll(/(?:from|import)\s*\(?\s*['"](\.[^'"]+)['"]/g)].map(m => join(dirname(f.as), m[1]).replaceAll('\\', '/')), keep = name => { const f = files.find(x => x.as === name); if (!f || own.has(f)) return; own.add(f); importsOf(f).forEach(keep); };
-for (const f of files) if (!f.as.startsWith('engine/') && f.as.endsWith('.js')) importsOf(f).filter(name => name.startsWith('engine/') && name !== 'engine/engine.js').forEach(keep);
+const asked = [...new Set(files.filter(f => !f.as.startsWith('engine/') && f.as.endsWith('.js')).flatMap(importsOf).filter(name => name.startsWith('engine/') && name !== 'engine/engine.js'))].sort();
+if (!args.includes('--code')) asked.forEach(keep);
 for (const [, name] of readFileSync(join(root, 'index.html'), 'utf8').matchAll(/<script src="(?:\.\/)?(engine\/[^"]+)"/g)) keep(name);   // plain scripts of the page
 for (const [as, from] of extra) copyFileSync(from, join(out, as));
+
+const FORMAT = ['--format=esm', '--external:three', '--external:three/addons/*'], doors = new Map();   // module of the engine: a module for the game with the same exports, taken from the joined script
+if (args.includes('--code') && asked.length) {
+  const meta = join(out, 'asked.json'), entry = join(out, 'entry.js'), from = file => JSON.stringify(join(engine, file).replaceAll('\\', '/'));
+  bundle(...asked.map(name => join(root, name)), ...FORMAT, '--outdir=' + join(out, 'asked'), '--outbase=' + root, '--metafile=' + meta);
+  const exportsOf = new Map(Object.values(JSON.parse(readFileSync(meta, 'utf8')).outputs).map(o => [relative(root, resolve(o.entryPoint)).replaceAll('\\', '/'), o.exports]));
+  const lines = asked.map((name, i) => {
+    const names = exportsOf.get(name);
+    doors.set(name, `export { ${names.map(x => `${x}$${i} as ${x}`).join(', ')} } from 'engine';\n`);
+    return `export { ${names.map(x => `${x} as ${x}$${i}`).join(', ')} } from ${from(name.slice('engine/'.length))};`;
+  });
+  writeFileSync(entry, [`export * from ${from('engine.js')};`, ...lines].join('\n'));
+  bundle(entry, '--outfile=' + join(out, 'engine.js'), ...FORMAT);
+} else joined('engine.js', ...FORMAT);
 
 // --- Code of the game
 // Sounds, pictures and models stay where they were, so every module says where it was. The engine stays outside: both have to share one copy of it
@@ -43,13 +58,18 @@ function joinGame() {
   const START = /(import\(\s*|<script type="module" src=)(['"])(?:\.\/)?([^'":]+\.js)\2/g, html = readFileSync(page.path, 'utf8'), entries = [...new Set([...html.matchAll(START)].map(m => m[3]))];
   if (!entries.length) throw new Error('index.html starts no module of the project');
   for (const { as, path } of inGame) {
-    const text = readFileSync(path, 'utf8').replace(/((?:\bfrom|\bimport)\s*\(?\s*)(['"])(\.[^'"]+)\2/g, (all, before, quote, name) => { const to = posix.join(posix.dirname(as), name); return to.startsWith('engine/') ? `${before}${quote}../${to}${quote}` : all; });
+    const text = readFileSync(path, 'utf8').replace(/((?:\bfrom|\bimport)\s*\(?\s*)(['"])(\.[^'"]+)\2/g, (all, before, quote, name) => { const to = posix.join(posix.dirname(as), name); return !to.startsWith('engine/') ? all : `${before}${quote}${doors.has(to) ? posix.relative(posix.dirname(as), '.doors/' + to).replace(/^(?!\.\.?\/)/, './') : '../' + to}${quote}`; });
     mkdirSync(dirname(join(src, as)), { recursive: true });
     writeFileSync(join(src, as), text.replaceAll('import.meta.url', `new URL('../${as}', import.meta.url).href`));
+  }
+  for (const [name, text] of doors) {
+    mkdirSync(dirname(join(src, '.doors', name)), { recursive: true });
+    writeFileSync(join(src, '.doors', name), text);
   }
   const meta = join(out, 'meta.json');
   bundle(...entries.map(e => join(src, e)), '--format=esm', '--splitting', '--outdir=' + join(out, 'code'), '--entry-names=[name]', '--chunk-names=[name]-[hash]', '--metafile=' + meta, '--external:engine', '--external:three', '--external:three/addons/*', '--external:../engine/*');
   const { inputs, outputs } = JSON.parse(readFileSync(meta, 'utf8')), inside = new Set(Object.keys(inputs).map(i => resolve(i))), left = inGame.filter(f => !inside.has(join(src, f.as)));
+  for (const f of left) importsOf(f).filter(name => doors.has(name)).forEach(keep);
   for (const f of left) if (importsOf(f).some(name => inside.has(join(src, name)))) throw new Error(`${f.as} is loaded by its address and shares modules with the game, which would then run twice`);
   writeFileSync(join(out, 'index.html'), html.replace(START, (all, before, quote, file) => `${before}${quote}./code/${basename(file)}${quote}`));
   return [...files.filter(f => f !== page && (!inGame.includes(f) || left.includes(f))), { as: 'index.html', path: join(out, 'index.html') }, ...Object.keys(outputs).map(o => ({ as: 'code/' + basename(o), path: resolve(o) }))];
