@@ -127,6 +127,12 @@ function createArm(root, side, { shoulder, elbow, wrist, outside }) {
       bend.copy(from).addScaledVector(way, along).addScaledVector(pole, out);
       // The elbow is heavy: it follows a moment later, so the wrist bends in every move and settles after it
       elbows.forEach((g, i) => { g.time = arm.elbowTime * 2; bend.setComponent(i, g.step(bend.getComponent(i), dt)); });
+      // Of somebody who is seen it only turns around the line from the shoulder to the hand, a moment late: both bones keep their length and the arm stays in its joint
+      if (outside) {
+        end.copy(bend).sub(from); end.addScaledVector(way, -end.dot(way));
+        if (end.lengthSq() < 1e-6) end.copy(pole);
+        bend.copy(from).addScaledVector(way, along).addScaledVector(end.normalize(), out);
+      }
       arm.clear?.(arm.shoulder, bend, at, dt);
       // A forearm goes nearly straight on from the hand. When the elbow would break the wrist, it moves, and the shoulder with it, nobody sees that one
       const grip = Q().copy(turn).multiply(BONE);

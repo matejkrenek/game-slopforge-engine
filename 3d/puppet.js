@@ -65,6 +65,7 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
       posture: null,
       shift: new THREE.Matrix4(),   // how the body moves the hands and the weapon of somebody with a posture, in the world, on top of where the person has them
       get body() { return body; },
+      brushed: null,                // { yaw, pitch } rad the arms of somebody with a posture are swept aside by who strikes, yaw to its left, given again in every frame it lasts, see moves/stagger.js
       onStand: null,                // () the trunk and the legs are where they are in this frame, the arms not yet: `shift` can still be changed
       data: {},         // of the game
       get limp() { return !!doll; }, get asleep() { return !!doll?.asleep; }, get striking() { return blow >= 0; },
@@ -128,7 +129,7 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
     });
     one.reset = ({ x = 0, z = 0, yaw = 0, scale = 1, color = '#fff' } = {}) => {
       doll = fallen = null; fade = 1; blow = -1; near = moving = haste = 0; phase = Math.random() * 6; step = Math.floor(phase / PI);
-      one.position.set(x, 0, z); one.yaw = yaw; one.scale = scale; one.color.set(color); one.vx = one.vz = one.look = one.reach = one.sunk = 0; one.data = {}; one.posture = null; body.clear();
+      one.position.set(x, 0, z); one.yaw = yaw; one.scale = scale; one.color.set(color); one.vx = one.vz = one.look = one.reach = one.sunk = 0; one.data = {}; one.posture = one.brushed = null; body.clear();
       for (const s of Object.values(S)) s.x = s.v = 0;
       flinch.clear(); one.given = null;
       const rnd = k => (Math.random() * 2 - 1) * k;
