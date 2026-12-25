@@ -13,7 +13,7 @@ const KNEE = { x: 0.15, y: 0.06, z: 0.08 };   // m, where the right one lies on 
 export const crouch = () => {
   const knee = createPose(), low = createPose();
   const turned = { x: 0, lane: 0, back: false, gx: 0, gz: -1 };   // rad to the right the hips look, lane = the same for the way of the feet, which is there sooner: legs would go through each other, true = they look away from where it goes
-  let still = 0, kneel = 0, last = 0, effort = 0, down = 0, fell = false;   // down = 1 on the way to the knee, 0 on the way off it, effort = how quickly the body goes down or up, 1 = in a third of a second
+  let still = 0, kneel = 0, last = 0, effort = 0, down = 0, fell = false, begins = true;   // down = 1 on the way to the knee, 0 on the way off it, effort = how quickly the body goes down or up, 1 = in a third of a second
 
   const land = spring(150, 15), late = spring(110, 15), side = spring(90, 13);   // the give of the body when the knee lands, m, and the weapon that comes after the body, m
 
@@ -27,6 +27,12 @@ export const crouch = () => {
     Object.assign(L, { x: -0.15, z: -0.13, y: 0, pitch: 0, yaw: 0.1, roll: 0, out: 0.1, down: 1, slack: 0.15, pivot: 1 });
     Object.assign(R, { x: 0.16, z: 0.68, y: 0, pitch: mix(-0.9, -0.5, up), yaw: -0.2, roll: 0, out: -0.05, down: 1, slack: 0.12, pivot: 1 });
     if (!b.own) { p.pelvis.yaw = -0.17; L.x = -0.135; L.out = 0; Object.assign(R, { x: 0.105, z: 0.62, yaw: -0.08, out: 0 }); }   // the foot right behind its knee, so the thigh does not fall to the side
+  }
+  // Out of a walk aside: hips and feet are turned one way already, they go on from there
+  function takeOver(p, b) {
+    const right = -p.pelvis.yaw;
+    turned.lane = -(p.R.yaw + p.L.yaw) / 2; turned.x = clamp(right / 0.75, -HIPS, HIPS);
+    if (abs(b.gz) < 0.4 && abs(right) > 0.1) turned.back = b.gx * right < 0;
   }
   // On the way, to any side. Hips and feet turn towards it, or away from it on the way back, the chest stays with the weapon: so legs never cross
   function going(p, b) {
@@ -69,6 +75,7 @@ export const crouch = () => {
   }
   return {
     weight(b) {
+      if (b.crouch < 0.02) begins = true;
       still = b.speed < SLOW ? still + b.dt : 0;
       const wants = still > REST || still && b.crouch < 0.1 ? 1 : 0;
       if (b.crouch < 0.02) kneel = wants; else kneel = clamp(kneel + (wants ? b.dt / DOWN : -b.dt / UP), 0, 1);
@@ -79,7 +86,7 @@ export const crouch = () => {
       if (b.speed > 0.05 && !b.own) {
         const x = b.vx / b.speed, z = b.vz / b.speed, turns = x * turned.gx + z * turned.gz < -0.2, k = turns || b.moving < 0.1 ? 1 : 1 - exp(-b.dt * 18);
         if (turns && b.moving > 0.3) { const by = STANCE * 2 * PI - 2 * b.phase; b.skip += atan2(sin(by), cos(by)); b.phase += by; if (abs(z) < 0.4) turned.back = !turned.back; }
-        else if (b.moving < 0.1) turned.back = x < -0.5;   // the left foot stands in front, so to the left he starts with his hips to the right
+        else if (b.moving < 0.1) turned.back = x < -0.5 && b.crouch > 0.5;   // on the knee the left foot stands in front, so to the left he starts with his hips to the right. Out of standing they turn as in `walk.js`
         turned.gx += (x - turned.gx) * k; turned.gz += (z - turned.gz) * k;
       }
       const quick = clamp((b.crouch - last) / b.dt / 3, -1.5, 1.5);
@@ -94,6 +101,8 @@ export const crouch = () => {
       return b.crouch;
     },
     pose(p, b) {
+      if (begins && !b.own && b.moving > 0.1) takeOver(p, b);
+      begins = false;
       const on = soft(kneel);
       copyPose(low, p); copyPose(knee, p);
       if (on < 1) going(low, b);
@@ -116,6 +125,6 @@ export const crouch = () => {
       p.pelvis.pitch -= 0.2 * e; p.chest.pitch -= (effort > 0 ? 0.12 : 0.22) * e;
       if (!b.own) upper(p, b, on);
     },
-    clear() { still = kneel = last = effort = down = turned.x = turned.lane = 0; turned.back = fell = false; turned.gx = 0; turned.gz = -1; for (const s of [land, late, side]) s.x = s.v = 0; }
+    clear() { still = kneel = last = effort = down = turned.x = turned.lane = 0; turned.back = fell = false; begins = true; turned.gx = 0; turned.gz = -1; for (const s of [land, late, side]) s.x = s.v = 0; }
   };
 };
