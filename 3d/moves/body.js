@@ -21,12 +21,14 @@
 //   air 0 to 1, flying (true), airTime s since the feet left the ground, vy m/s, high = metres above where it jumped, over = above what is under the feet, landed = s since the last landing, fell = its speed in m/s
 //   hips = where the pelvis was in the last frame, feet = { R, L } where the ankles were
 //
+// To see how moves go over into each other: body.trace = {} and then in every frame trace[name of a move] = how much it changed the posture that the moves before it left, 0 = nothing, about 1 = a whole step or a deep bow
+//
 // Every foot with down = 1 is held where it stands in the world until it swings again, or until its place is further than `slack` or turned more than TURN away: then it steps there, one foot at a time
 import * as THREE from 'three';
 import { spring } from '../spring.js';
 import { clamp, soft } from './gait.js';
 import { MOVES } from './index.js';
-import { clearPose, copyPose, createPose, mixPose } from './pose.js';
+import { clearPose, copyPose, createPose, farPose, mixPose } from './pose.js';
 
 const { sin, cos, min, max, abs, sqrt, PI, exp, hypot, round } = Math, SIDES = [['R', 1], ['L', -1]];
 const TURN = 0.6, STEP = 0.24, LIFT = 0.07, HEEL = 0.055, BALL = 0.135, KNEE = 0.06, FAR = 1, UPRIGHT = -0.2, BOW = 0.7, TOES = 0.13, BEHIND = 0.3, UNDER = 0.12;   // rad, s and m of a step on the spot, m from the ankle back to the heel and forward to the ball, how high the middle of a knee is that lies on the ground, m of a leap that is no walking, rad the player's body bows at most for looking down, share of a bow that is left of it, m its feet stand further ahead: so its chest does not cover its legs and shoes, m the body goes back and down when it is turned away from where the eyes look
@@ -141,10 +143,12 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
   function update(dt, one, P, Q, along, shift, turned = 0) {
     read(dt, one);
     clearPose(pose);
-    for (const move of moves) {
+    moves.forEach((move, i) => {
       const k = move.weight(b);
-      if (k > 0) { copyPose(next, pose); move.pose(next, b); mixPose(pose, next, k); }
-    }
+      if (k > 0) { copyPose(next, pose); move.pose(next, b); }
+      if (body.trace) body.trace[MOVES[i].name] = k > 0 ? farPose(pose, next) * min(1, k) : 0;
+      if (k > 0) mixPose(pose, next, k);
+    });
     // Behind a long weapon the left shoulder and hip go ahead
     pose.chest.yaw -= b.blade; pose.pelvis.yaw -= b.blade * 0.5;
     if (b.own) {
@@ -234,5 +238,6 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
     }
     fresh = false;
   }
-  return { b, pose, update, clear };
+  const body = { b, pose, update, clear, trace: null };
+  return body;
 }

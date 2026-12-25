@@ -133,8 +133,9 @@ export function createStage3d(host, options = {}) {
         options.frame?.(real * loop.speed, stage);
         if (quality() === 'auto' && !document.hidden) watch(real);
       } else input.step();
-      picture.shock = senses.shock; picture.scope = person.glass;
-      if (!busy && !stage.still) picture.render(scene, person.camera, person.hand.children.length && person.scoped < 0.5 ? person.heldCamera : null, person.bent > 0.5);
+      const { eyes } = stage;
+      picture.shock = eyes ? null : senses.shock; picture.scope = eyes ? null : person.glass;
+      if (!busy && !stage.still) picture.render(scene, eyes ?? person.camera, !eyes && person.hand.children.length && person.scoped < 0.5 ? person.heldCamera : null, !eyes && person.bent > 0.5);
       ctx.clearRect(0, 0, W, H);
       options.paint?.(ctx, W, H, stage);
       uiSounds.watch(data);
@@ -276,6 +277,7 @@ export function createStage3d(host, options = {}) {
     // Things that come while the player looks at the scene: added when they can be drawn at once
     async bring(...objects) { scene.add(...objects); await picture.bring(objects, scene, person.camera); },
     still: false,   // true = the world is not drawn, for example when something else covers it
+    eyes: null,     // another camera that shows the scene instead of the eyes of the player, such as one behind the back. The player aims, hears and is moved as before; the hands of first person are not drawn, so somebody has to stand there (figure.js)
     get arriving() { return !!busy; },   // the picture stands still, a place is being prepared
     // Another place instead of this one, see places.js. Bullets and cases have to be told too, see firearm.js, forget(). Not twice at once
     async visit(place) {
