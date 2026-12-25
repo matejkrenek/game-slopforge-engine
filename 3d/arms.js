@@ -95,7 +95,7 @@ function createArm(root, side, { shoulder, elbow, wrist, outside }) {
     return (far < CUT ? far + 2 * Math.PI : far) * mirror;
   }
   const arm = {
-    side, root, bones, meshes, mirror, shoulder: new THREE.Vector3(...shoulder), elbow: new THREE.Vector3(...elbow), wrist: [...wrist], elbowTime: 0.09,   // how far this wrist bends, and how long the elbow takes to follow, s
+    side, root, bones, meshes, mirror, shoulder: new THREE.Vector3(...shoulder), elbow: new THREE.Vector3(...elbow), wrist: [...wrist], elbowTime: 0.09, clear: null,   // how far this wrist bends, and how long the elbow takes to follow, s, clear(shoulder, elbow, wrist, dt) = moves the elbow out of the body, see contact.js
     at: V(), turn: Q(), fingers: {}, joints: { shoulder: V(), elbow: V(), wrist: V() },   // where they are now, in the space of the arms
     // The rest of a finger's joint with angles added, for `bone` and for computing where a finger would be
     joint(name, k, a, out = Q()) {
@@ -127,6 +127,7 @@ function createArm(root, side, { shoulder, elbow, wrist, outside }) {
       bend.copy(from).addScaledVector(way, along).addScaledVector(pole, out);
       // The elbow is heavy: it follows a moment later, so the wrist bends in every move and settles after it
       elbows.forEach((g, i) => { g.time = arm.elbowTime * 2; bend.setComponent(i, g.step(bend.getComponent(i), dt)); });
+      arm.clear?.(arm.shoulder, bend, at, dt);
       // A forearm goes nearly straight on from the hand. When the elbow would break the wrist, it moves, and the shoulder with it, nobody sees that one
       const grip = Q().copy(turn).multiply(BONE);
       end.subVectors(at, bend).applyQuaternion(turned.copy(grip).invert()).normalize();
