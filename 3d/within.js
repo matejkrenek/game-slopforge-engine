@@ -22,7 +22,13 @@ export function keepWithin(scene, root, sizes, { nodes, open, far = false }) {
   return one;
 }
 
-const out = [], masks = [];
+const out = [], masks = [], drawn = new WeakSet();
+const leave = object => { out.push(object); masks.push(object.layers.mask); object.layers.mask = 0; };
+// Marks, cases and particles wait in the scene with nothing in them, and three.js would still set the whole material for each. It is drawn once, so that everything of it is on the graphics card
+export function leaveEmpty(object) {
+  if (object.isInstancedMesh ? object.count : !object.geometry.isInstancedBufferGeometry || object.geometry.instanceCount) return;
+  if (drawn.has(object)) leave(object); else if (object.visible) drawn.add(object);
+}
 // lines = how many the picture has
 export function leaveOut(scene, camera, lines) {
   for (const { root, list, open, far } of scene.userData.within ?? []) {
@@ -35,7 +41,7 @@ export function leaveOut(scene, camera, lines) {
       const away = Math.max(0.1, at.setFromMatrixPosition(root.matrixWorld).distanceTo(eye.setFromMatrixPosition(camera.matrixWorld)) - REACH), points = camera.projectionMatrix.elements[5] * lines / 2 / (away * 1000);   // of one mm
       most = LEAST / points ** 2;
     }
-    for (const [object, mm] of list) if (mm[n] <= most) { out.push(object); masks.push(object.layers.mask); object.layers.mask = 0; }
+    for (const [object, mm] of list) if (mm[n] <= most) leave(object);
   }
 }
 export function bringBack() {
