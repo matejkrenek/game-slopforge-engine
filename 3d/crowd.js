@@ -1,7 +1,7 @@
 // Bodies in one piece for a crowd of figures of puppet.js: skin and clothes that bend in the joints, wounds painted where bullets went in, limbs that come off. All bodies of one model are drawn at once.
 //   const puppets = createPuppets(scene, dummy, { draw: false }), crowd = createCrowd(scene, { man: await loadModel(url), ... }, { rest: puppets.rest, most: 24 });
 //   const body = crowd.add('man', one, { dye, tone, glow });   one = a figure of puppets, from now on it is hit in the shape of this body too
-//   body.jaw = 0.4 (rad it is open); body.wound(part, point, size); body.sever('fore_L', way, power); body.remove(); ... crowd.update(dt) after puppets.update(dt)
+//   one.jaw = 0.4 (rad the mouth is open); body.wound(part, point, size); body.sever('fore_L', way, power); body.remove(); ... crowd.update(dt) after puppets.update(dt)
 // The model is one mesh that stands like the figure without a turn: joints where the figure has them, numbers of its parts (PARTS of puppet.js, then the jaw) in skinIndex, and these `extras`: jaw = where the jaw hangs, soft = { part: [first, count] of the index },
 // lod = indices of a rougher shape as text, for shadows. An attribute _mark says what of it can be dyed and what are the eyes. tools/blender/zombies.py of MakeItQuick makes one
 import * as THREE from 'three';
@@ -134,7 +134,7 @@ export function createCrowd(scene, models, { rest, most = 24, floor = () => 0 } 
       if (off.has(p)) { const up = PARENT[root]; put(kind, row, i, one.frames[up], rest[root], o, root.startsWith('arm') ? CUT : FLAT, rest[up]); } else put(kind, row, i, one.frames[p], rest[p], o);
     });
     if (off.has('head')) put(kind, row, JAW, one.frames.chest, rest.head, o, FLAT, rest.chest);
-    else put(kind, row, JAW, jawed(kind, one.frames.head, body.jaw, jawAt), kind.jaw, o);
+    else put(kind, row, JAW, jawed(kind, one.frames.head, one.jaw, jawAt), kind.jaw, o);
     look(kind, row, body);
   }
   const jawAt = new THREE.Matrix4();
@@ -184,7 +184,7 @@ export function createCrowd(scene, models, { rest, most = 24, floor = () => 0 } 
       if (kind.bodies.length >= most) return null;
       one.targets.forEach(o => { o.geometry = kind.shapes[o.userData.part]; });
       const body = {
-        one, name, jaw: 0, glow, mask: 0, wounds: [], off: one.gone, dye: new THREE.Color(dye), tone: new THREE.Color(tone),
+        one, name, glow, mask: 0, wounds: [], off: one.gone, dye: new THREE.Color(dye), tone: new THREE.Color(tone),
         // point = in the world, size = radius of the hole, m
         wound(part, point, size = 0.03) {
           const i = number[part];
