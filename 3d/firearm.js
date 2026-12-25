@@ -9,6 +9,7 @@
 //   muzzle, port: names of empty nodes at the end of the barrel and at the opening for cases
 //   zero: distance in m where the sights are right, spread: radians of chance, loose: more of it at the hip, none while aiming, drag: of the air, see ballistics.js
 //   pellets: { count, radius, spread, mark } instead of one bullet: how many, m, radians from the middle to the edge of the pattern, radius of the holes when they should be seen better than real ones. One bullet-hit then says how many `pellets` hit one surface at once
+//   bullet: kg, what a wall feels, without it body.bullet. pellets.mass = kg of one pellet
 //   finger: { slack, press } speeds of the trigger finger in mm/s before the wall and through it
 //   fire: how strong the flash and smoke are, about 1
 //   felt: { event: what the player feels on the whole screen and in the ears, see senses.js }
@@ -199,7 +200,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   const deviceOf = spec => createMuzzleDevice(spec, { body: shooting.body, speed: mechanics.bullet.speed * MM, air: stage.air });
   const firearm = {
     weapon, nodes, hands, skin, coat,
-    get device() { return can; }, get radius() { return shooting.pellets?.mark ?? shooting.pellets?.radius ?? C.radius; }, outside, root: gun.root,   // radius = of a hole it makes, m, outside = somebody else holds it
+    get device() { return can; }, get radius() { return shooting.pellets?.mark ?? shooting.pellets?.radius ?? C.radius; }, bullet: shooting.pellets?.mass ?? shooting.bullet ?? shooting.body?.bullet ?? 0.008, outside, root: gun.root,   // radius = of a hole it makes, m, bullet = kg of one, outside = somebody else holds it
     recoil, gunfire, bullets, bodies, marks,
     // A magazine on its way to the weapon: { magazine: from weapon.magazine(), at: [x, y, z] metres from the place where it goes in, turn: [x, y, z] radians }, null = none.
     // The hand that holds it goes with it. Once it is in the weapon `at` still moves it, so end at zero

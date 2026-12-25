@@ -119,6 +119,7 @@ export { createRagdoll } from './3d/ragdoll.js';
 export { createBlood } from './3d/blood.js';
 export { createStains } from './3d/stains.js';
 export { createFlow } from './3d/flow.js';
+export { boxForm, createCrumble, outlineForm, roundForm } from './3d/crumble.js';
 export { MARKS3D, createMarks } from './3d/marks.js';
 export { createGunfire, spareLamps } from './3d/gunfire.js';
 export { createGlass, createMark, fitOptic } from './3d/optics.js';

@@ -5,6 +5,7 @@
 // Whatever else draws the scene (surroundings.js) gets whole maps in the ordinary way
 // What moves is drawn from a rougher shape where the map could not show the real one, see coarse.js
 // object.userData.inner = true: it is inside of something else that casts, so it is left out in the world
+// object.userData.steady = pictures after which it counts as standing still, for a thing that changes now and then, always the same number of them
 import * as THREE from 'three';
 import { coarse, roughen } from './coarse.js';
 
@@ -78,13 +79,13 @@ export function createShadows(renderer) {
     list.layers[i] = object.layers.mask;
     depthOf(object);
     let k = known.get(object);
-    if (!k) known.set(object, k = { matrix: new Float64Array(16), rest: 0, need: REST, seen: -1, form: 0, drawn: 0, version: 0, count: 0, still: false, turn: 0, x: 0, y: 0, z: 0, r: 0, one: 0 });
+    if (!k) known.set(object, k = { matrix: new Float64Array(16), rest: 0, need: object.userData.steady ?? REST, seen: -1, form: 0, drawn: 0, version: 0, count: 0, still: false, turn: 0, x: 0, y: 0, z: 0, r: 0, one: 0 });
     let same = k.seen === picture - 1 && !object.isSkinnedMesh && k.form === geometry.id && k.drawn === geometry.drawRange.count && k.version === (object.isInstancedMesh ? object.instanceMatrix.version : geometry.attributes.position.version) && k.count === (object.count ?? 0);
     if (same) for (let n = 0; n < 16; n++) if (k.matrix[n] !== world[n]) { same = false; break; }
     if (!same) {
       k.matrix.set(world); k.form = geometry.id; k.drawn = geometry.drawRange.count; k.count = object.count ?? 0;
       k.version = object.isInstancedMesh ? object.instanceMatrix.version : geometry.attributes.position.version;
-      if (k.still) { k.still = false; k.turn++; k.need = min(LONGEST, k.need * 4); standing++; }
+      if (k.still) { k.still = false; k.turn++; k.need = object.userData.steady ?? min(LONGEST, k.need * 4); standing++; }
       k.rest = 0;
       list.grain[i] = 0; measure(object, place, at); k.one = list.grain[i] ||= place[at + 3];
       k.x = place[at]; k.y = place[at + 1]; k.z = place[at + 2]; k.r = place[at + 3];
