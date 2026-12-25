@@ -1,6 +1,6 @@
 // Hands in the Objects view: shows every grip of a weapon and lets it be changed, joint by joint or by laying the fingers on the surface, and saved
 import * as THREE from 'three';
-import { createPistol } from '../weapon/pistol.js';
+import { createWeapon } from '../weapon/make.js';
 import { poseOf, valuesOf } from '../weapon/pose.js';
 import { FINGERS, createArms } from './arms.js';
 import { createHands, fingerOf, openGrips } from './grips.js';
@@ -14,7 +14,7 @@ const JOINTS = [['Knuckle', -40, 90], ['Middle joint', -15, 100], ['Last joint',
 
 // weapon = one from weapons.js, nodes = its parts, root = what they are in. changed() = something moved, panel() = the panel has to be drawn again
 export function createGripsView({ weapon, nodes, root, scene, changed, panel }) {
-  const { hands: about, mechanics } = weapon, machine = mechanics && createPistol(mechanics).set({ rounds: mechanics.magazine.rounds, chamber: true });
+  const { hands: about, mechanics } = weapon, machine = mechanics && createWeapon(mechanics).set({ rounds: mechanics.magazine.rounds, chamber: true });
   let on = false, hands = null, loading = null, id = about.grips[0].id, grip = null, finger = 'index', stop = -1, live = null, solid = null, note = '', gone = false, played = null, arms = null, known = about.grips, edited = false;
   const other = side => side === 'left' ? 'right' : 'left', saved = name => known.find(g => g.id === name);
   const store = openGrips(weapon.id, about.grips, list => { known = list; for (const g of list) if (g.id !== id) hands?.add(g); if (!edited) choose(id, false); if (hands) { apply(); panel(); } }, text => { note = text; panel(); });
