@@ -4,9 +4,11 @@ import icons from './icons.js';
 import { PANELS } from './lib/editors.js';
 import { startViews } from './lib/views.js';
 import { startDev } from './lib/dev.js';
+import { TABLES, openTables } from './lib/tables.js';
 
 export function start({ first = 'model', play = '' } = {}) {
   if (play) startDev();
+  if (TABLES.some(t => t.apply)) openTables();   // numbers of the game as they were tuned, before anything reads them
   document.body.insertAdjacentHTML('afterbegin', icons + PANELS);
   startViews(first, play);
 }

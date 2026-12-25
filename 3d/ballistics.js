@@ -21,7 +21,7 @@ export function createBallistics({ drag = 0.0029, bullet = { mass: 0.008, radius
   const targets = [], live = [], info = new Map(), spare = [];
   const bullets = {
     live,
-    // through = share of the speed left behind it, 0 = it stops the bullet, none = by its material and how thick it is. hollow = m, there is nothing in it, only walls so thick
+    // through = share of the speed left behind it, or () => share, 0 = it stops the bullet, none = by its material and how thick it is. hollow = m, there is nothing in it, only walls so thick
     // onHit gets { point, normal, way, surface, speed, object, distance, late, out, hole }, out = { point, normal, speed, thick } where the bullet left it, null = it stopped there, hole = its material let it through. What is hollow is hit twice, the second time from the inside
     target(object, surface, { through = null, hollow = 0, onHit: own = null } = {}) { quicken(object); targets.push(object); info.set(object, { surface, through, hollow, onHit: own }); return object; },
     forget(objects) { const gone = new Set(objects); for (const o of gone) info.delete(o); targets.splice(0, Infinity, ...targets.filter(o => !gone.has(o))); },   // they are no targets any more
@@ -95,7 +95,7 @@ export function createBallistics({ drag = 0.0029, bullet = { mass: 0.008, radius
     const { surface, through, hollow, onHit: own } = info.get(object), way = step.clone().normalize(), matter = MATTER[surface], known = !!end;
     b.gone += distance;
     let left = 0, back = null;
-    if (through !== null) left = speed * through;
+    if (through !== null) left = speed * (typeof through === 'function' ? through() : through);
     else if (matter) {
       back = end ?? behind(object, point, way, hollow ? Infinity : matter.most);
       if (hollow && !known) end = { far: hollow / Math.max(0.2, -normal.dot(way)), normal: normal.clone().negate() };

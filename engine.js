@@ -11,6 +11,7 @@ export { openGear } from './lib/gear.js';
 export { openStore } from './lib/store.js';
 export { row } from './lib/library.js';
 export { onTable, openTables, rowOf, rowsOf, tableStatus } from './lib/tables.js';
+export { tuned } from './lib/tuning.js';
 export { createRowEditor } from './lib/row-editor.js';
 export { createConversation, dialogueOf, lineOf, linesOf, onDialogues, openDialogues } from './story/dialogues.js';
 // Voices that say any text aloud (speech/)

@@ -140,10 +140,10 @@ export function createPistol(spec, { bus = createBus(), random = Math.random, st
     if (m && !m.seated && !m.hand && !m.falling) { m.falling = true; say('magazine-slip', { rounds: m.mag.count }); }
   }
 
-  function moveSlide(dt) {
-    const d = s.slide, before = d.x;
+  function moveSlide(time) {
+    const d = s.slide, before = d.x, dt = d.hand ? time : time * (S.pace ?? 1);   // pace = how much quicker than its springs it goes, for tuning the rate of fire. Hands are not quicker
     if (s.off.slide) return;
-    if (s.bullet > 0) d.v += d.kick * dt;   // gas pushes only while the bullet is in the barrel
+    if (s.bullet > 0) d.v += d.kick * time;   // gas pushes only while the bullet is in the barrel
     const low = free() ? -D.rail : 0;
     if (d.hand) {
       d.x = toward(d.x, clamp(d.hand.to, low, S.travel), d.hand.speed * dt);
