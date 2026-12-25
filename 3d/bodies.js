@@ -2,6 +2,7 @@
 //   const bodies = createBodies({ onHit(body, { surface, speed, late }) {}, onRest(body) {} }); bodies.solid(mesh, 'wood');
 //   bodies.add({ position, quaternion, velocity, spin, radius: 0.0049, length: 0.019, mass: 0.004 }); bodies.update(dt);
 // A body lies along its Z and its position is its middle. Solids are boxes along the axes of the world
+//   bodies.now = 12.5; bodies.rewind(9); ... bodies.resume();      now = any number that grows, each new body gets it. Between rewind() and resume() only those from before are there, and what is added goes away again, for a replay
 import * as THREE from 'three';
 
 const { min, max, abs, exp } = Math, STEP = 1 / 600;
@@ -16,6 +17,7 @@ const a = new THREE.Vector3(), n = new THREE.Vector3(), rel = new THREE.Vector3(
 
 export function createBodies({ most = 200, onHit = () => {}, onRest = () => {}, gravity = 9.81 } = {}) {
   const list = [], solids = [];
+  let kept = null;
   // The inverse of the inertia of a cylinder, applied to a vector
   function turned(b, v) { const k = a.dot(v); return v.multiplyScalar(1 / b.across).addScaledVector(a, k * (1 / b.along - 1 / b.across)); }
   function push(b, impulse) { b.velocity.addScaledVector(impulse, 1 / b.mass); b.spin.add(turned(b, u.copy(rel).cross(impulse))); }
@@ -85,7 +87,9 @@ export function createBodies({ most = 200, onHit = () => {}, onRest = () => {}, 
     if (b.calm > 0.2) { b.asleep = true; b.velocity.set(0, 0, 0); b.spin.set(0, 0, 0); onRest(b); }
   }
   return {
-    list, solids,
+    list, solids, now: 0,
+    rewind(t) { this.resume(); kept = list.slice(); list.splice(0, Infinity, ...kept.filter(b => b.born <= t)); },
+    resume() { if (kept) list.splice(0, Infinity, ...kept); kept = null; },
     // object = a mesh of the scene, its box is taken as it stands now, or { min, max } with vectors or [x, y, z]
     solid(object, surface = 'concrete') {
       const v = q => q.isVector3 ? q : new THREE.Vector3(...q), b = object.isObject3D ? new THREE.Box3().setFromObject(object) : { min: v(object.min), max: v(object.max) };
@@ -94,7 +98,7 @@ export function createBodies({ most = 200, onHit = () => {}, onRest = () => {}, 
     },
     // The oldest one goes when there are more than `most`. Returns the body, anything else in the options stays on it
     add({ position, quaternion, velocity, spin, radius = 0.0049, length = 0.019, mass = 0.004, bounce = 1, late = 0, ...more }) {
-      const b = { ...more, position: position.clone(), quaternion: quaternion.clone(), velocity: velocity.clone(), spin: spin.clone(), radius, length, mass, bounce, along: mass * radius * radius * 0.8, across: mass * (radius * radius * 0.4 + length * length / 12), age: 0, last: -1, hits: 0, calm: 0, asleep: false, surface: '', near: [] };   // near = solids it can reach now
+      const b = { ...more, position: position.clone(), quaternion: quaternion.clone(), velocity: velocity.clone(), spin: spin.clone(), radius, length, mass, bounce, born: this.now, along: mass * radius * radius * 0.8, across: mass * (radius * radius * 0.4 + length * length / 12), age: 0, last: -1, hits: 0, calm: 0, asleep: false, surface: '', near: [] };   // near = solids it can reach now
       list.push(b);
       if (list.length > most) list.shift();
       this.move(b, late);
@@ -106,6 +110,6 @@ export function createBodies({ most = 200, onHit = () => {}, onRest = () => {}, 
       while (dt > 1e-7 && !b.asleep) { const h = min(dt, STEP); dt -= h; step(b, h, dt); }
     },
     update(dt) { for (const b of list) if (!b.asleep) this.move(b, dt); else b.age += dt; },
-    clear() { list.length = 0; }
+    clear() { list.length = 0; kept = null; }
   };
 }

@@ -2,6 +2,8 @@
 //   const blood = createBlood(scene); blood.follow(figure);          everything else comes from figure.onHit, see figure.js
 //   blood.surround({ things, walls });                              meshes it falls on and the boxes around them (person.walls), without them there is only the floor
 //   every frame, after the figures: blood.update(dt); blood.clear() = everything is clean, clothes are cleaned by figure.rise()
+//   blood.settle();                                                 those who bled stand up again or are gone, what they left stays
+//   blood.now = 12.5; blood.rewind(9); ... blood.resume();          now = any number that grows, each new mark gets it. Between rewind() and resume() only marks from before are there, and what comes meanwhile goes away again, for a replay
 import * as THREE from 'three';
 import { createParticles3d } from './particles.js';
 import { rough } from './surfaces.js';
@@ -39,7 +41,7 @@ function shapes() {
 const FALLEN = 0, ASIDE = 4, SPRAY = 8, POOL = 12;
 
 // Flat wet marks on anything, all drawn at once
-function createSpots(scene, most) {
+function createSpots(scene, most, now) {
   const geo = new THREE.PlaneGeometry(1, 1), kind = new THREE.InstancedBufferAttribute(new Float32Array(most * 2), 2).setUsage(THREE.DynamicDrawUsage);   // shape, how much of it is wet
   geo.setAttribute('kind', kind);
   const material = new THREE.MeshStandardMaterial({ color: '#ffffff', transparent: true, depthWrite: false, roughness: 0.3, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 });
@@ -57,8 +59,22 @@ function createSpots(scene, most) {
   const mesh = new THREE.InstancedMesh(geo, material, most), o = new THREE.Object3D(), to = new THREE.Vector3(), up = new THREE.Vector3();
   mesh.count = 0; mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.raycast = () => {}; mesh.renderOrder = 2;
   scene.add(mesh);
-  let next = 0;
+  let next = 0, kept = null;
+  const born = new Float64Array(most), { instanceMatrix } = mesh, none = new THREE.Matrix4().makeScale(0, 0, 0);
+  // Only what changed goes to the graphics card
+  const sent = (i, n = 1) => { instanceMatrix.addUpdateRange(i * 16, n * 16); kind.addUpdateRange(i * 2, n * 2); kind.needsUpdate = instanceMatrix.needsUpdate = true; };
   return {
+    rewind(t) {
+      kept = { next, count: mesh.count, places: instanceMatrix.array.slice(0, mesh.count * 16), kinds: kind.array.slice(0, mesh.count * 2), born: born.slice(0, mesh.count) };
+      for (let i = 0; i < mesh.count; i++) if (born[i] > t) mesh.setMatrixAt(i, none);
+      if (mesh.count) sent(0, mesh.count);
+    },
+    resume() {
+      if (!kept) return;
+      instanceMatrix.array.set(kept.places); kind.array.set(kept.kinds); born.set(kept.born);
+      next = kept.next; mesh.count = kept.count; kept = null;
+      if (mesh.count) sent(0, mesh.count);
+    },
     mesh, get count() { return mesh.count; },
     // along = where the tail points, null = any way. Gives the number of the mark
     add(shape, point, normal, wide, long = wide, along = null, wet = 1) {
@@ -71,7 +87,7 @@ function createSpots(scene, most) {
       o.scale.set(wide, long, 1);
       o.updateMatrix();
       mesh.setMatrixAt(i, o.matrix); kind.setXY(i, shape + Math.floor(Math.random() * CELLS), wet);
-      kind.needsUpdate = mesh.instanceMatrix.needsUpdate = true;
+      born[i] = now(); sent(i);
       mesh.count = min(next, most);
       return i;
     },
@@ -80,24 +96,24 @@ function createSpots(scene, most) {
       o.up.copy(up.set(0, -1, 0).addScaledVector(normal, normal.y).normalize());
       o.position.copy(top).addScaledVector(normal, 0.0009).addScaledVector(o.up, long * 0.28);
       o.lookAt(to.copy(o.position).add(normal)); o.scale.set(wide, long, 1); o.updateMatrix();
-      mesh.setMatrixAt(i, o.matrix); mesh.instanceMatrix.needsUpdate = true;
+      mesh.setMatrixAt(i, o.matrix); sent(i);
     },
     get last() { return next; }, most,
-    wet(i, k) { kind.setY(i, k); kind.needsUpdate = true; },
-    clear() { next = mesh.count = 0; },
+    wet(i, k) { kind.setY(i, k); sent(i); },
+    clear() { next = mesh.count = 0; kept = null; },
     dispose() { mesh.removeFromParent(); geo.dispose(); material.dispose(); mesh.dispose(); }
   };
 }
 
 // floor = its height where nothing else is known, most = marks that stay, amount = how much of everything
-export function createBlood(scene, { floor = 0, most = 700, amount = 1, random = Math.random, ...options } = {}) {
+export function createBlood(scene, { floor = 0, most = 4000, amount = 1, random = Math.random, ...options } = {}) {
   const rnd = (a, b) => a + random() * (b - a), ball = k => { const p = new THREE.Vector3(); do p.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)); while (p.lengthSq() > 1); return p.multiplyScalar(k); };
-  const particles = createParticles3d(scene, { most: 600, random, ...options }), spots = createSpots(scene, most), pools = createSpots(scene, 24), UP = new THREE.Vector3(0, 1, 0);
+  const particles = createParticles3d(scene, { most: 600, random, ...options }), spots = createSpots(scene, most, () => blood.now), pools = createSpots(scene, 40, () => blood.now), UP = new THREE.Vector3(0, 1, 0);
   const beads = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshStandardMaterial({ color: new THREE.Color(0.15, 0.004, 0.003), roughness: 0.12 }), DROPS);
   beads.count = 0; beads.frustumCulled = false; beads.castShadow = false; beads.receiveShadow = true; beads.raycast = () => {};
   scene.add(beads);
   const drops = [], landing = [], wounds = [], puddles = [], runs = [], ray = new THREE.Raycaster(), v = new THREE.Vector3(), w = new THREE.Vector3(), m = new THREE.Matrix4(), q = new THREE.Quaternion(), size = new THREE.Vector3();
-  let things = [], walls = packBoxes([]), time = 0;
+  let things = [], walls = packBoxes([]), time = 0, kept = null;
 
   // The first surface on a way: { point, normal } or null
   function meet(from, dir, far) {
@@ -171,10 +187,27 @@ export function createBlood(scene, { floor = 0, most = 700, amount = 1, random =
     if (!under || under.normal.y < 0.9) return;
     const wide = rnd(0.85, 1.15) * min(1.25, 0.75 + 0.3 * one.power);
     puddles.push({ figure: one.figure, i: pools.add(POOL, under.point, under.normal, wide, wide * rnd(0.85, 1), null, 0.05), x: one.was.x, z: one.was.z, age: 0, to: rnd(0.72, 0.9), wet: 0.05 });
-    if (puddles.length > 24) puddles.shift();
+    if (puddles.length > 40) puddles.shift();
   }
 
+  const lists = { drops, landing, wounds, puddles, runs }, empty = () => { for (const k in lists) lists[k].length = 0; };
+  const dry = p => { p.wet = p.to; p.age = 1e3; pools.wet(p.i, 0.05 + 1.4 * p.wet); };
+
   const blood = {
+    now: 0,
+    rewind(t) { blood.resume(); kept = Object.fromEntries(Object.entries(lists).map(([k, l]) => [k, l.slice()])); empty(); spots.rewind(t); pools.rewind(t); particles.clear(); },
+    resume() {
+      if (!kept) return;
+      empty();
+      for (const k in lists) lists[k].push(...kept[k]);
+      kept = null; spots.resume(); pools.resume(); particles.clear();
+    },
+    settle() {
+      for (const one of wounds) if (one.figure.limp && !one.pooled) pool(one);   // there was no time for it
+      for (const p of puddles) if (p.figure) { dry(p); p.figure = null; }
+      for (const r of runs) if (spots.last - r.born < spots.most) spots.run(r.i, r.point, r.normal, r.wide, r.wide + r.to);
+      wounds.length = runs.length = 0;
+    },
     particles, get count() { return spots.count; }, get pools() { return puddles.length; },
     follow(figure) { const before = figure.onHit; figure.onHit = e => { before?.(e); if (!e.blunt) hit(figure, e); }; return figure; },
     hit,
@@ -241,7 +274,7 @@ export function createBlood(scene, { floor = 0, most = 700, amount = 1, random =
       beads.instanceMatrix.needsUpdate = true;
       particles.draw();
     },
-    clear() { drops.length = landing.length = wounds.length = puddles.length = runs.length = beads.count = 0; spots.clear(); pools.clear(); particles.clear(); particles.draw(); },
+    clear() { empty(); beads.count = 0; kept = null; spots.clear(); pools.clear(); particles.clear(); particles.draw(); },
     dispose() { blood.clear(); particles.dispose(); spots.dispose(); pools.dispose(); beads.removeFromParent(); beads.geometry.dispose(); beads.material.dispose(); beads.dispose(); }
   };
   return blood;

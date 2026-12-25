@@ -13,7 +13,7 @@ const { min, max, abs, floor, round, sqrt, hypot, random, PI } = Math;
 const CELL = 0.02, N = 8, M = N + 1;                  // m, cells of a chunk along one side, its numbers
 const DEEP = 0.1, WIDE = 0.3;                         // m: how deep a flat side may be dug, and how much of an edge may go (sum of the ways to both sides)
 const MOST = 700, SPEND = 1.2;                        // chunks at once in a map, ms of one picture, the rest waits for the next one
-const PIECES = 150, STEADY = 90;                      // pieces lying around, pictures after which a broken wall is still again for shadows
+const PIECES = 600, STEADY = 90;                      // pieces lying around, pictures after which a broken wall is still again for shadows
 const PISTOL = 460;                                   // J of a 9 mm bullet, its pits are the measure
 const BROKEN = { concrete: [0.33, 0.32, 0.3], clay: [0.6, 0.45, 0.3] };   // colour inside, as light
 
@@ -480,7 +480,7 @@ export function createCrumble(scene, { walls = [], floor: ground = 0 } = {}) {
   const ball = Array.from({ length: 48 }, (_, i) => { const h = 1 - 2 * (i % 24 + 0.5) / 24, o = sqrt(1 - h * h), k = i * 2.39996, r = i < 24 ? 0.03 : 0.065; return [Math.cos(k) * o * r, h * r, Math.sin(k) * o * r]; });
   function openAt({ x, y, z }) { let full = 0; for (const [i, j, k] of ball) if (y + j < ground || solidAt(x + i, y + j, z + k, true)) full++; return max(0, 1 - 2 * full / ball.length); }
   const marksOf = surface => {
-    if (!marks.has(surface)) { const m = createMarks(surface, { most: 400 }); scene.add(m.mesh); marks.set(surface, m); }
+    if (!marks.has(surface)) { const m = createMarks(surface, { most: 1200 }); scene.add(m.mesh); marks.set(surface, m); }
     return marks.get(surface);
   };
   function throwOff(places, volume, color, { x, y, z }, n) {
@@ -488,17 +488,19 @@ export function createCrumble(scene, { walls = [], floor: ground = 0 } = {}) {
     for (let i = 0; i < many && places.length; i++) {
       const [px, py, pz] = places[floor(random() * places.length)], s = min(0.036, max(0.005, size * (0.3 + random() ** 2 * 1.5)));
       const piece = { x: px + n[0] * 0.02, y: py, z: pz + n[2] * 0.02, vx: n[0] * (0.4 + random() * 1.5) + (random() - 0.5) * 1.1, vy: n[1] * 0.8 + random() * 1.4 - 0.3, vz: n[2] * (0.4 + random() * 1.5) + (random() - 0.5) * 1.1, a: random() * 6, b: random() * 6, wa: (random() - 0.5) * 24, wb: (random() - 0.5) * 24, s, n, color, still: false, wide: 0.7 + random() * 0.6 };
-      if (pieces.length < PIECES) pieces.push(piece); else { pieces[turn] = piece; turn = (turn + 1) % PIECES; }
-      moving = true;
+      const at = pieces.length < PIECES ? pieces.length : turn;
+      if (at === turn && pieces.length === PIECES) turn = (turn + 1) % PIECES;
+      pieces[at] = piece; paint(at); moving = true;
     }
-    paint();
   }
-  function paint() { pieces.forEach((p, i) => { const k = 0.75 + 0.4 * hash(i); rubble.setColorAt(i, tint.setRGB(p.color[0] * k, p.color[1] * k, p.color[2] * k)); }); if (rubble.instanceColor) rubble.instanceColor.needsUpdate = true; }
+  function paint(i) { const { color } = pieces[i], k = 0.75 + 0.4 * hash(i); rubble.setColorAt(i, tint.setRGB(color[0] * k, color[1] * k, color[2] * k)); rubble.instanceColor.addUpdateRange(i * 3, 3); rubble.instanceColor.needsUpdate = true; }
   function under(p) { let top = ground; for (const wall of walls) { const { min: a, max: b } = wall; if (b.y > top && b.y <= p.y + 0.02 && p.x > a.x && p.x < b.x && p.z > a.z && p.z < b.z && (!owned.has(wall) || solidAt(p.x, b.y - 0.03, p.z))) top = b.y; } return top; }
   function fall(dt) {
     if (!moving) return;
     moving = false;
     pieces.forEach((p, i) => {
+      if (p.done) return;
+      p.done = p.still;   // drawn once more where it stays, then nothing is done for it
       if (!p.still) {
         moving = true;
         for (let left = min(dt, 0.1); left > 1e-6; left -= 0.012) {
@@ -513,9 +515,9 @@ export function createCrumble(scene, { walls = [], floor: ground = 0 } = {}) {
         }
       }
       free.position.set(p.x, p.y, p.z); free.rotation.set(p.a, p.b, 0); free.scale.set(p.s * p.wide, p.s, p.s / p.wide); free.updateMatrix();
-      rubble.setMatrixAt(i, free.matrix);
+      rubble.setMatrixAt(i, free.matrix); rubble.instanceMatrix.addUpdateRange(i * 16, 16); rubble.instanceMatrix.needsUpdate = true;
     });
-    rubble.count = pieces.length; rubble.instanceMatrix.needsUpdate = true;
+    rubble.count = pieces.length;
   }
 
   const crumble = {

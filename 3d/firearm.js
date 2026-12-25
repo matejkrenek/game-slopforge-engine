@@ -32,7 +32,8 @@ import { scatter } from './scatter.js';
 import { createBodies } from './bodies.js';
 import { createGunfire, flashOf } from './gunfire.js';
 import { createHoles, holesOf } from './holes.js';
-import { createMarks } from './marks.js';
+import { lighter } from './lighten.js';
+import { RADIUS, createMarks, marksOf, wipeMarks } from './marks.js';
 import { createRecoil } from './recoil.js';
 import { glide } from './spring.js';
 import { openSkin } from './skins.js';
@@ -41,6 +42,7 @@ import { createMuzzleDevice } from './muzzle-device.js';
 const AT_ONCE = 1e4;   // mm/s, a finger that needs no time
 const SELF = 3, NEAR = 0.05, EYES = 0.2;   // m from the eyes where a part of the own body can be, m in front of the muzzle from which a bullet begins there, m from the eyes where clothes only brush the picture and nobody aims at them
 
+const LYING = 0.0012;   // m, corners of cases on the ground that are closer than this become one
 const ROUND = /^(case|primer|bullet|case_fired)$/, MM = 0.001, HELD_TIME = 0.06, BLEND = 0.35;
 const rnd = k => 1 + (Math.random() * 2 - 1) * k;
 
@@ -54,7 +56,7 @@ function hide(root) {
   for (const [o, box, size] of boxes) if (boxes.some(([p, around, its]) => p !== o && large(its) > 2 * large(size) && around.containsBox(box))) o.userData.inner = true;
 }
 
-export async function createFirearm(stage, { model, round, mechanics, shooting, hands: worn = null, coat: painted = null }, { most = 200, fire = {}, held = true } = {}) {
+export async function createFirearm(stage, { model, round, mechanics, shooting, hands: worn = null, coat: painted = null }, { most = 400, fire = {}, held = true } = {}) {
   const { scene, person, picture = null, outside = false } = stage, C = shooting.case, weapon = createWeapon(mechanics);
   const [gun, one, arms] = await Promise.all([loadModel(model), loadModel(round), worn && createArms(worn.model, { ...worn, outside, picture, seen: () => stage.loop?.running ?? true })]), nodes = Object.fromEntries(gun.parts), rounds = [];
   const coat = painted && createCoat(gun.root, painted);   // before there are rounds in it
@@ -70,7 +72,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   if (hands) { for (const side of ['right', 'left']) hands.hold(side, worn[side] ?? null, { time: 0 }); }
 
   const recoil = createRecoil(shooting.recoil), gunfire = createGunfire(scene, { held: !outside, lamp: flashOf(person, scene), ...fire }), marks = new Map(), queue = [];
-  const clean = new Set(), limits = new Map(), marking = new Map(), known = new Set();   // object: the most marks on it, who marks it instead, surfaces with marks ready
+  const clean = new Set(), limits = new Map(), marking = new Map(), known = new Set(), still = new Set();   // object: the most marks on it, who marks it instead, surfaces with marks ready, things that never move
   const holes = holesOf(scene, picture), own = scene.userData.ownHoles ??= new Map(), pierced = new Map();   // holes in everything that stands, in single things that move, and what this weapon shot through: object: [{ x, y, z, distance }]
   const bullet = { mass: shooting.body?.bullet ?? 0.008, radius: shooting.pellets?.radius ?? C.radius * 0.92, ...shooting.bullet }, bullets = createBallistics({ drag: shooting.drag, bullet, parent: scene, onHit: struck });
   bullets.look = pick(['bullet']);
@@ -79,10 +81,11 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     onHit(b, { surface, speed, late }) { send('case-hit', b.position, late, { surface, speed: speed * 1000, force: Math.min(1, speed / 4), n: b.hits }); },
     onRest(b) { send('case-rest', b.position, 0, { surface: b.surface }); }
   });
-  // Cases and whole rounds on the ground, each kind drawn at once. The second set is for the moment when they still fly past the weapon
-  const piles = Object.fromEntries([['case', ['case_fired']], ['live', ['case', 'primer', 'bullet']]].map(([kind, names]) => [kind, [0, HELD].map(layer => names.map(n => {
-    const src = one.part(n), found = src.isMesh ? src : src.getObjectByProperty('isMesh', true), m = new THREE.InstancedMesh(found.geometry, found.material.clone(), most);
-    m.count = 0; m.frustumCulled = false; m.castShadow = m.receiveShadow = true; m.raycast = () => {};
+  // Cases and whole rounds, each kind drawn at once: those that fly or roll, those that still fly past the weapon, and those that lie there. There can be hundreds of the last ones, so their shape is a rougher one.
+  // Nothing is done for them any more, and their shadow would be less than a pixel of a shadow map
+  const piles = Object.fromEntries([['case', ['case_fired']], ['live', ['case', 'primer', 'bullet']]].map(([kind, names]) => [kind, [[0], [HELD], [0, true]].map(([layer, lies]) => names.map(n => {
+    const src = one.part(n), found = src.isMesh ? src : src.getObjectByProperty('isMesh', true), m = new THREE.InstancedMesh(lies ? lighter(found.geometry, LYING) : found.geometry, found.material.clone(), most);
+    m.count = 0; m.frustumCulled = false; m.castShadow = !lies; m.receiveShadow = true; m.raycast = () => {};
     m.layers.set(layer);
     scene.add(m);
     return m;
@@ -119,6 +122,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     gunfire.hit(hit);
     if (!marking.get(object)?.(hit, firearm)) {
       if (hit.hole) pierce(hit);
+      else if (still.has(object)) marksOf(scene, surface).add(point, normal, { size: firearm.radius * 0.92 / RADIUS });
       else {
         if (!marks.has(object)) {
           const m = createMarks(surface, { radius: firearm.radius * 0.92, most: limits.get(object) });
@@ -207,8 +211,17 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     for (const [name, copy] of rounds) if (p[name]?.visible) copy.traverse(o => { if (ROUND.test(o.name)) o.visible = (o.name === 'case_fired') === (p[name].kind === 'case'); });
   }
   function pile() {
-    const n = { case: [0, 0], live: [0, 0] }, larger = person.larger;
+    const n = { case: [0, 0, 0], live: [0, 0, 0] }, larger = person.larger;
     for (const b of bodies.list) {
+      if (b.asleep && b.age > HELD_TIME + BLEND) {
+        const i = n[b.kind][2]++, there = lying[b.kind];
+        if (there[i] === b && b.lies) continue;
+        there[i] = b; b.lies = true;
+        m4.compose(b.position, b.quaternion, size.setScalar(1)).multiply(SHIFT);
+        for (const m of piles[b.kind][2]) { m.setMatrixAt(i, m4); m.instanceMatrix.addUpdateRange(i * 16, 16); m.instanceMatrix.needsUpdate = true; }
+        continue;
+      }
+      b.lies = false;
       // It leaves the picture of the hand for the picture of the world, which has another angle, without a jump
       const held = !outside && b.age < HELD_TIME ? 1 : 0, k = held ? 0 : Math.max(0, 1 - (b.age - HELD_TIME) / BLEND), soft = k * k * (3 - 2 * k);
       v.copy(b.position);
@@ -219,8 +232,9 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
       // Those that lie there are not sent to the graphics card again, and their shadow is drawn only once
       for (const m of piles[b.kind][held]) { const { array } = m.instanceMatrix, at = i * 16; for (let k = 0; k < 16; k++) if (array[at + k] !== Math.fround(m4.elements[k])) { m.setMatrixAt(i, m4); m.instanceMatrix.needsUpdate = true; break; } }
     }
-    for (const kind in piles) piles[kind].forEach((set, i) => { for (const m of set) m.count = n[kind][i]; });
+    for (const kind in piles) { lying[kind].length = n[kind][2]; piles[kind].forEach((set, i) => { for (const m of set) m.count = n[kind][i]; }); }
   }
+  const lying = { case: [], live: [] };   // bodies that lie, in the order they are drawn
   const SHIFT = new THREE.Matrix4().makeTranslation(0, 0, C.length / 2);
 
   const eased = {}, values = () => ({ ...valuesOf(mechanics, weapon.state), ...firearm.extra });
@@ -239,9 +253,11 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     // One of them goes to a value in `time` s, from wherever it is and at whatever speed
     ease(name, to, time = 0.2) { const g = eased[name] ??= glide(time); if (g.x === null) g.set(firearm.extra[name] ?? 0); g.time = time; g.to = to; },
     // What bullets hit: object = a mesh, surface = name from marks.js and gunfire.js, onHit(hit), marks = the most marks that stay on it (300), 0 = nothing is seen or heard there, only onHit is called,
+    // still = true: it never moves, so its marks are drawn with those of everything else that stands, see marksOf() in marks.js. marks, marksOn() and mend() do not know about them
     // mark(hit, gun) = marks it in another way and returns true, false = an ordinary mark after all. Dust and sound come in both cases
     // They go through what is thin enough for them, see matter.js. through = share of the speed left behind it instead, hollow = m, thickness of the walls of an empty box, both see ballistics.js. moves = true: a single mesh that is not still, such as a hanging paper, its holes go with it
-    target(object, surface, { marks: n, mark, moves = false, ...options } = {}) {
+    target(object, surface, { marks: n, mark, moves = false, still: stands = false, ...options } = {}) {
+      if (stands && !moves && !n) still.add(object); else still.delete(object);
       if (mark) marking.set(object, mark); else marking.delete(object);
       if (moves && !own.has(object)) own.set(object, createHoles({ mesh: object }));
       if (n) limits.set(object, n);
@@ -253,10 +269,12 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     solid: bodies.solid,
     // The surroundings change: these things are no targets any more, their marks, everything cases fall on and what lies there are gone
     forget(objects) {
-      bullets.forget(objects); bullets.clear(); holes.clear(); bodies.clear(); bodies.solids.length = 0;
+      bullets.forget(objects); bullets.clear(); holes.clear(); bodies.clear(); bodies.solids.length = 0; wipeMarks(scene);
       if (can) can = deviceOf(can.spec);   // the air may be colder there
-      for (const o of objects) { pierced.delete(o); own.get(o)?.dispose(); own.delete(o); clean.delete(o); limits.delete(o); marking.delete(o); const m = marks.get(o); if (m) { m.mesh.removeFromParent(); m.mesh.geometry.dispose(); m.mesh.material.dispose(); m.mesh.dispose(); marks.delete(o); } }
+      for (const o of objects) { pierced.delete(o); own.get(o)?.dispose(); own.delete(o); clean.delete(o); still.delete(o); limits.delete(o); marking.delete(o); const m = marks.get(o); if (m) { m.mesh.removeFromParent(); m.mesh.geometry.dispose(); m.mesh.material.dispose(); m.mesh.dispose(); marks.delete(o); } }
     },
+    // As if nobody had ever shot here: marks and holes in everything are gone, also those of others in this scene, and the cases of this weapon
+    tidy() { for (const m of marks.values()) m.clear(); wipeMarks(scene); holes.clear(); for (const one of own.values()) one.clear(); pierced.clear(); bodies.clear(); pile(); },
     marksOn: object => [...marks.get(object)?.list ?? [], ...pierced.get(object) ?? []],
     // A thing is whole again. Holes are only closed in what `moves`
     mend(object) { marks.get(object)?.clear(); pierced.delete(object); own.get(object)?.clear(); },
