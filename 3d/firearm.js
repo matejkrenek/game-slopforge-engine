@@ -68,7 +68,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   if (hands) { for (const side of ['right', 'left']) hands.hold(side, worn[side] ?? null, { time: 0 }); }
 
   const recoil = createRecoil(shooting.recoil), gunfire = createGunfire(scene, { held: !outside, lamp: flashOf(person, scene), ...fire }), marks = new Map(), queue = [];
-  const clean = new Set(), limits = new Map(), known = new Set();   // object: the most marks on it, surfaces with marks ready
+  const clean = new Set(), limits = new Map(), marking = new Map(), known = new Set();   // object: the most marks on it, who marks it instead, surfaces with marks ready
   const bullets = createBallistics({ drag: shooting.drag, parent: scene, onHit: struck });
   bullets.look = pick(['bullet']);
   const bodies = createBodies({
@@ -113,13 +113,15 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     const { object, surface, point, normal } = hit;
     if (clean.has(object)) return;
     gunfire.hit(hit);
-    if (!marks.has(object)) {
-      const m = createMarks(surface, { radius: (shooting.pellets?.mark ?? shooting.pellets?.radius ?? C.radius) * 0.92, most: limits.get(object) });
-      // On the thing itself, so that the mark moves with it
-      object.add(m.mesh);
-      marks.set(object, m);
+    if (!marking.get(object)?.(hit, firearm)) {
+      if (!marks.has(object)) {
+        const m = createMarks(surface, { radius: firearm.radius * 0.92, most: limits.get(object) });
+        // On the thing itself, so that the mark moves with it
+        object.add(m.mesh);
+        marks.set(object, m);
+      }
+      marks.get(object).add(object.worldToLocal(point.clone()), normal.clone().transformDirection(object.matrixWorld.clone().invert()), { distance: hit.distance });
     }
-    marks.get(object).add(object.worldToLocal(point.clone()), normal.clone().transformDirection(object.matrixWorld.clone().invert()), { distance: hit.distance });
     if (shooting.pellets) {   // told together at the end of this frame
       const g = groups.get(surface);
       if (g) { g.pellets++; if (hit.distance < g.gone) Object.assign(g, { point, gone: hit.distance }); } else groups.set(surface, { point, gone: hit.distance, late: hit.late, speed: hit.speed, pellets: 1 });
@@ -196,9 +198,10 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
       m4.compose(v, b.quaternion, size.setScalar(larger ** soft));
       m4.multiply(SHIFT);
       const i = n[b.kind][held]++;
-      for (const m of piles[b.kind][held]) m.setMatrixAt(i, m4);
+      // Those that lie there are not sent to the graphics card again, and their shadow is drawn only once
+      for (const m of piles[b.kind][held]) { const { array } = m.instanceMatrix, at = i * 16; for (let k = 0; k < 16; k++) if (array[at + k] !== Math.fround(m4.elements[k])) { m.setMatrixAt(i, m4); m.instanceMatrix.needsUpdate = true; break; } }
     }
-    for (const kind in piles) piles[kind].forEach((set, i) => { for (const m of set) { m.count = n[kind][i]; m.instanceMatrix.needsUpdate = true; } });
+    for (const kind in piles) piles[kind].forEach((set, i) => { for (const m of set) m.count = n[kind][i]; });
   }
   const SHIFT = new THREE.Matrix4().makeTranslation(0, 0, C.length / 2);
 
@@ -206,7 +209,8 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   const deviceOf = spec => createMuzzleDevice(spec, { body: shooting.body, speed: mechanics.bullet.speed * MM, air: stage.air });
   const firearm = {
     weapon, nodes, hands, skin, coat,
-    get device() { return can; }, root: gun.root, recoil, gunfire, bullets, bodies, marks,
+    get device() { return can; }, get radius() { return shooting.pellets?.mark ?? shooting.pellets?.radius ?? C.radius; }, outside, root: gun.root,   // radius = of a hole it makes, m, outside = somebody else holds it
+    recoil, gunfire, bullets, bodies, marks,
     // A magazine on its way to the weapon: { magazine: from weapon.magazine(), at: [x, y, z] metres from the place where it goes in, turn: [x, y, z] radians }, null = none.
     // The hand that holds it goes with it. Once it is in the weapon `at` still moves it, so end at zero
     carried: null,
@@ -216,8 +220,10 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     extra: {},     // more numbers that fingers can follow, see `by` in grips.js
     // One of them goes to a value in `time` s, from wherever it is and at whatever speed
     ease(name, to, time = 0.2) { const g = eased[name] ??= glide(time); if (g.x === null) g.set(firearm.extra[name] ?? 0); g.time = time; g.to = to; },
-    // What bullets hit: object = a mesh, surface = name from marks.js and gunfire.js, through = share of the speed left behind it, onHit(hit), marks = the most marks that stay on it (300), 0 = nothing is seen or heard there, only onHit is called
-    target(object, surface, { marks: n, ...options } = {}) {
+    // What bullets hit: object = a mesh, surface = name from marks.js and gunfire.js, through = share of the speed left behind it, onHit(hit), marks = the most marks that stay on it (300), 0 = nothing is seen or heard there, only onHit is called,
+    // mark(hit, gun) = marks it in another way and returns true, false = an ordinary mark after all. Dust and sound come in both cases
+    target(object, surface, { marks: n, mark, ...options } = {}) {
+      if (mark) marking.set(object, mark); else marking.delete(object);
       if (n) limits.set(object, n);
       if (n === 0) { clean.add(object); return bullets.target(object, surface, options); }
       if (!known.has(surface)) { known.add(surface); const { mesh } = createMarks(surface, { most: 1 }); scene.add(mesh); bring([mesh]); }   // its picture is computed now, not at the first hit
@@ -229,7 +235,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     forget(objects) {
       bullets.forget(objects); bullets.clear(); bodies.clear(); bodies.solids.length = 0;
       if (can) can = deviceOf(can.spec);   // the air may be colder there
-      for (const o of objects) { clean.delete(o); limits.delete(o); const m = marks.get(o); if (m) { m.mesh.removeFromParent(); m.mesh.geometry.dispose(); m.mesh.material.dispose(); m.mesh.dispose(); marks.delete(o); } }
+      for (const o of objects) { clean.delete(o); limits.delete(o); marking.delete(o); const m = marks.get(o); if (m) { m.mesh.removeFromParent(); m.mesh.geometry.dispose(); m.mesh.material.dispose(); m.mesh.dispose(); marks.delete(o); } }
     },
     marksOn: object => marks.get(object)?.list ?? [],
     // Finger on the trigger or off it. The shot comes when the weapon says so. now = without the way of the finger, for a shot that somebody has already fired elsewhere

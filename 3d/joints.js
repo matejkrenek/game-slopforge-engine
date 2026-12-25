@@ -13,6 +13,7 @@ export const HUMAN = {
   neck: { mid: 0, front: 60, back: 62, out: 45, in: 45, turn: [-80, 80] },
   shoulder: { mid: 60, front: 110, back: 105, out: 100, in: 75, turn: [-95, 95] },
   elbow: { mid: 74, front: 78, back: 74, out: 5, in: 5, turn: [-90, 90] },
+  wrist: { mid: 0, front: 72, back: 72, out: 32, in: 32, turn: [-20, 20] },
   hip: { mid: 52, front: 92, back: 92, out: 76, in: 48, turn: [-58, 62] },
   knee: { mid: -77, front: 77, back: 80, out: 5, in: 5, turn: [-14, 14] },
   ankle: { mid: -8, front: 58, back: 52, out: 28, in: 28, turn: [-28, 28] }
@@ -44,18 +45,29 @@ function measure(j, side, parent, child) {
 // Share of the way to the end of the range, more than 1 = over it
 const swung = (j, x, z) => { const a = (x / (x > 0 ? j.front : j.back)) ** 2, b = (z / (z > 0 ? j.out : j.in)) ** 2; return sqrt(sqrt(a * a + b * b)); }, wrung = (j, a) => a > 0 ? a / j.turnOut : a / j.turnIn;
 
-// Radians over the range. `gentle` = false: only what is really over it is changed, without the soft end, for one who has no muscles
-export function limit(name, side, parent, child, gentle = true) {
-  const j = J[name], { x, z, turn } = measure(j, side, parent, child), k = swung(j, x, z), t = wrung(j, -turn);   // about a bone that goes down, outwards is to the right: minus
+// The nearest place in the range for a swing that is out of it. Straight to the middle would open a folded knee by many degrees because of one degree to the side
+const near = { x: 0, z: 0 };
+function nearest(j, x, z) {
+  const a = 1 / (x > 0 ? j.front : j.back) ** 4, b = 1 / (z > 0 ? j.out : j.in) ** 4;
+  for (let n = 0; n < 8; n++) {
+    const p = a * x * x * x, q = b * z * z * z, over = p * x + q * z - 1;
+    if (over < 1e-4) break;
+    const k = over / (4 * (p * p + q * q)); x -= k * p; z -= k * q;
+  }
+  near.x = x; near.z = z; return near;
+}
+// Radians over the range. `gentle` = false: only what is really over it is changed, without the soft end, for one who has no muscles. `what` = 'swing' or 'turn' (about the bone) puts right only that one
+export function limit(name, side, parent, child, gentle = true, what = null) {
+  const j = J[name], { x, z, turn } = measure(j, side, parent, child), k = what === 'turn' ? 0 : swung(j, x, z), t = what === 'swing' ? 0 : wrung(j, -turn);   // about a bone that goes down, outwards is to the right: minus
   const least = gentle ? SOFT : 1;
   if (k <= least && t <= least) return swing = 0;
-  const ks = k <= least ? 1 : (gentle ? eased(k) : 1) / k, ts = t <= least ? 1 : (gentle ? eased(t) : 1) / t, sx = x * ks, sz = z * ks, far = hypot(sx, sz), s = far > 1e-7 ? sin(far / 2) / far : 0.5, a = turn * ts / 2;
+  const ks = k <= least ? 1 : eased(k) / k, ts = t <= least ? 1 : (gentle ? eased(t) : 1) / t, to = gentle || k <= 1 ? null : nearest(j, x, z), sx = to ? to.x : x * ks, sz = to ? to.z : z * ks, far = hypot(sx, sz), s = far > 1e-7 ? sin(far / 2) / far : 0.5, a = turn * ts / 2;
   rel.x = sx * s; rel.y = 0; rel.z = sz * s; rel.w = cos(far / 2);
   turned.x = turned.z = 0; turned.y = sin(a); turned.w = cos(a);
   mul(rel, rel, turned); mul(rel, mid, rel);
   rel.y *= side; rel.z *= side;
   mul(child, parent, rel);
-  swing = max(0, k - 1) / max(k, 1e-6) * hypot(x, z);
+  swing = to ? hypot(x - sx, z - sz) : max(0, k - 1) / max(k, 1e-6) * hypot(x, z);
   return swing + max(0, t - 1) / max(t, 1e-6) * abs(turn);
 }
 let swing = 0;   // the part of the last one that is no turn about the bone
@@ -63,8 +75,6 @@ export function over(name, side, parent, child) {
   const j = J[name], { x, z, turn } = measure(j, side, parent, child), k = swung(j, x, z), t = wrung(j, -turn);
   return (k > 1 ? (1 - 1 / k) * hypot(x, z) : 0) + (t > 1 ? (1 - 1 / t) * abs(turn) : 0);
 }
-// Only the turn about the bone, signed: how far it has to be turned back
-export function overTurn(name, side, parent, child) { const j = J[name], a = -measure(j, side, parent, child).turn; return (a > j.turnOut ? a - j.turnOut : a < j.turnIn ? a - j.turnIn : 0) * side; }
 
 // --- Limbs of two bones. Vectors are { x, y, z }
 const vec = () => ({ x: 0, y: 0, z: 0 }), dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
