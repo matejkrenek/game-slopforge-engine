@@ -20,17 +20,48 @@ export function closeRims(mesh, how) {
   return lid;
 }
 
+// Both of these go through a hundred thousand of numbers while the game runs, so they are tables of integers and not a Map with texts: at once instead of a tenth of a second
+// The first vertex at the place of each vertex, those in corners first. Places are rounded to 0.01 mm
+function placesOf(position, corner) {
+  const { count } = position, at = new Int32Array(count * 3), first = new Int32Array(count).fill(-1);
+  for (let i = 0; i < count; i++) { at[i * 3] = Math.round(position.getX(i) * 1e5); at[i * 3 + 1] = Math.round(position.getY(i) * 1e5); at[i * 3 + 2] = Math.round(position.getZ(i) * 1e5); }
+  const table = tableFor(count), mask = table.length - 1;
+  const put = i => {
+    if (first[i] >= 0) return;
+    const x = at[i * 3], y = at[i * 3 + 1], z = at[i * 3 + 2];
+    for (let h = mix(Math.imul(x, 0x9E3779B1) ^ Math.imul(y, 0x85EBCA77) ^ Math.imul(z, 0xC2B2AE3D)) & mask; ; h = h + 1 & mask) {
+      const o = table[h];
+      if (o < 0) { table[h] = first[i] = i; return; }
+      if (at[o * 3] === x && at[o * 3 + 1] === y && at[o * 3 + 2] === z) { first[i] = o; return; }
+    }
+  };
+  for (let i = 0; i < corner.length; i++) put(corner[i]);
+  for (let i = 0; i < count; i++) put(i);
+  return first;
+}
+// (a, b) => does an edge of a triangle go from a to b
+function edgesOf(one, next) {
+  const table = tableFor(one.length), mask = table.length - 1;
+  const find = (a, b) => {
+    let h = mix(Math.imul(a, 0x9E3779B1) ^ Math.imul(b, 0x85EBCA77)) & mask;
+    while (table[h] >= 0 && (one[table[h]] !== a || one[next(table[h])] !== b)) h = h + 1 & mask;
+    return h;
+  };
+  for (let i = 0; i < one.length; i++) { const h = find(one[i], one[next(i)]); if (table[h] < 0) table[h] = i; }
+  return (a, b) => table[find(a, b)] >= 0;
+}
+const tableFor = n => new Int32Array(2 ** Math.ceil(Math.log2(n * 2 + 2))).fill(-1), mix = h => h ^ h >>> 15 ^ h >>> 7;
+
 function lidOf(geometry, skeleton, { wants, round = 0 }) {
   if (lids.has(geometry)) return lids.get(geometry);
   const { index, attributes: { position, uv, skinIndex, skinWeight } } = geometry, vec = i => new THREE.Vector3().fromBufferAttribute(position, i), spot = i => new THREE.Vector2().fromBufferAttribute(uv, i);
   // Seams of the picture are no rims: vertices at one place are one
-  const known = new Map(), same = i => { const key = `${Math.round(position.getX(i) * 1e5)},${Math.round(position.getY(i) * 1e5)},${Math.round(position.getZ(i) * 1e5)}`; if (!known.has(key)) known.set(key, i); return known.get(key); };
-  const corner = Array.from({ length: (index ?? position).count }, (_, i) => index ? index.getX(i) : i), one = corner.map(same), edges = new Set(), key = (a, b) => a * position.count + b, next = i => i % 3 === 2 ? i - 2 : i + 1;
+  const next = i => i % 3 === 2 ? i - 2 : i + 1, corner = Uint32Array.from({ length: (index ?? position).count }, index ? (_, i) => index.getX(i) : (_, i) => i), same = placesOf(position, corner);
+  const one = corner.map(i => same[i]), edges = edgesOf(one, next);
   const group = new Map(), root = i => { while (group.get(i) !== i) i = group.get(i); return i; }, rim = [], rims = new Map();
-  for (let i = 0; i < one.length; i++) edges.add(key(one[i], one[next(i)]));
   for (let i = 0; i < one.length; i++) {
     const A = one[i], B = one[next(i)];
-    if (A === B || edges.has(key(B, A))) continue;
+    if (A === B || edges(B, A)) continue;
     for (const o of [A, B]) if (!group.has(o)) group.set(o, o);
     group.set(root(A), root(B));
     rim.push({ a: corner[i], b: corner[next(i)], A });
@@ -71,12 +102,13 @@ function lidOf(geometry, skeleton, { wants, round = 0 }) {
     return { u, v, k: Math.min(k, room / radius) };
   }
   function find(bone) {
-    const near = [], seams = [], split = new Set(), used = new Set(corner);
-    for (let i = 0; i < position.count; i++) { const o = same(i); if (Math.abs(uv.getX(i) - uv.getX(o)) + Math.abs(uv.getY(i) - uv.getY(o)) > 1e-3) split.add(o); }
+    const near = [], seams = [], split = new Uint8Array(position.count), used = new Uint8Array(position.count);
+    for (const i of corner) used[i] = 1;
+    for (let i = 0; i < position.count; i++) { const o = same[i]; if (Math.abs(uv.getX(i) - uv.getX(o)) + Math.abs(uv.getY(i) - uv.getY(o)) > 1e-3) split[o] = 1; }
     for (let i = 0; i < position.count; i++) {
-      const o = same(i);
-      if (split.has(o) || group.has(o)) seams.push(uv.getX(i), uv.getY(i));
-      else if (used.has(i)) for (let n = 0; n < 4; n++) if (skinIndex.getComponent(i, n) === bone && skinWeight.getComponent(i, n) > 0.4) { near.push(i); break; }
+      const o = same[i];
+      if (split[o] || group.has(o)) seams.push(uv.getX(i), uv.getY(i));
+      else if (used[i]) for (let n = 0; n < 4; n++) if (skinIndex.getComponent(i, n) === bone && skinWeight.getComponent(i, n) > 0.4) { near.push(i); break; }
     }
     let best = near[0] ?? corner[0], room = -1;
     for (let n = 0; n < near.length; n += Math.ceil(near.length / 100)) {
