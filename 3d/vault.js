@@ -47,6 +47,12 @@ export function findVault(walls, { x, y, z, dx, dz, speed = 0, eye = 1.65, low =
   }
   // Whether a body can be there, at least in a crouch, with its feet at h
   const fits = (u, h) => { const px = x + dx * u, pz = z + dz * u; return !close.some(b => b.max.y > h + FLAT && b.min.y < h + low + 0.1 && hypot(px - clamp(px, b.min.x, b.max.x), pz - clamp(pz, b.min.z, b.max.z)) < radius - 0.01); };
+  // Whether nothing taller than the thing stands on the way down behind it, such as a wall right behind a table: there is a place for the feet behind that wall too
+  const open = (from, to, top) => {
+    const tall = close.filter(b => b.max.y > top + FLAT && b.min.y < top + VAULT.room);
+    for (let u = from; tall.length && u < to + GRAIN; u += GRAIN) { const px = x + dx * u, pz = z + dz * u; if (tall.some(b => hypot(px - clamp(px, b.min.x, b.max.x), pz - clamp(pz, b.min.z, b.max.z)) < WIDE)) return false; }
+    return true;
+  };
   let base = height(0), least = max(base + (rolls ? ROLL.least : VAULT.least), y + 0.12);
   const most = min(base, y) + (rolls ? back ? ROLL.back : ROLL.most : back ? VAULT.back.most : VAULT.most);
   let near = 0, top = 0, far = null;
@@ -66,7 +72,7 @@ export function findVault(walls, { x, y, z, dx, dz, speed = 0, eye = 1.65, low =
   }
   if (rolls) {
     const plan = { x, y, z, dx, dz, back, near, far, top, floor: top };
-    if (far !== null && fits(far + ROLL.land, height(far + ROLL.land)) && height(far + ROLL.land) < top) return { ...plan, floor: height(far + ROLL.land) };
+    if (far !== null && fits(far + ROLL.land, height(far + ROLL.land)) && height(far + ROLL.land) < top && open(far, far + ROLL.land, top)) return { ...plan, floor: height(far + ROLL.land) };
     if (top > VAULT.highest) return null;
     for (let u = near + GRAIN; u <= near + ROLL.on; u += GRAIN) if (abs(height(u) - top) > FLAT) return null;
     return fits(near + ROLL.on - radius, top) ? { ...plan, far: null } : null;
@@ -76,7 +82,7 @@ export function findVault(walls, { x, y, z, dx, dz, speed = 0, eye = 1.65, low =
   const px = x + dx * (near + FLAT), pz = z + dz * (near + FLAT), away = b => hypot(px - clamp(px, b.min.x, b.max.x), pz - clamp(pz, b.min.z, b.max.z));
   for (const b of close) if (abs(b.max.y - top) < FLAT && away(b) < WIDE * 2 && !(plan.thing && away(plan.thing) <= away(b))) plan.thing = b;
   if (far !== null) {
-    const land = (sits ? [0.68, 0.6, 0.52, 0.46] : [0.62, 0.5, 0.4, 0.34]).map(more => far + more).find(u => { const h = height(u); return h < top - VAULT.drop && fits(u, h); });
+    const land = (sits ? [0.68, 0.6, 0.52, 0.46] : [0.62, 0.5, 0.4, 0.34]).map(more => far + more).find(u => { const h = height(u); return h < top - VAULT.drop && fits(u, h) && open(far, u, top); });
     if (land !== undefined) {
       const swing = !back && far - near < 0.75 && v > 3.2;
       // From a gallery it only gets over the railing, then it falls like anybody
