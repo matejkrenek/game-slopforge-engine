@@ -5,6 +5,7 @@
 // Whatever else draws the scene (surroundings.js) gets whole maps in the ordinary way
 // What moves is drawn from a rougher shape where the map could not show the real one, see coarse.js
 // object.userData.inner = true: it is inside of something else that casts, so it is left out in the world
+// object.userData.steady = pictures after which it counts as standing still, for a thing that changes now and then, always the same number of them
 import * as THREE from 'three';
 import { coarse, roughen } from './coarse.js';
 
@@ -78,13 +79,13 @@ export function createShadows(renderer) {
     list.layers[i] = object.layers.mask;
     depthOf(object);
     let k = known.get(object);
-    if (!k) known.set(object, k = { matrix: new Float64Array(16), rest: 0, need: REST, seen: -1, form: 0, drawn: 0, version: 0, count: 0, still: false, turn: 0, x: 0, y: 0, z: 0, r: 0, one: 0 });
+    if (!k) known.set(object, k = { matrix: new Float64Array(16), rest: 0, need: object.userData.steady ?? REST, seen: -1, form: 0, drawn: 0, version: 0, count: 0, still: false, turn: 0, x: 0, y: 0, z: 0, r: 0, one: 0 });
     let same = k.seen === picture - 1 && !object.isSkinnedMesh && k.form === geometry.id && k.drawn === geometry.drawRange.count && k.version === (object.isInstancedMesh ? object.instanceMatrix.version : geometry.attributes.position.version) && k.count === (object.count ?? 0);
     if (same) for (let n = 0; n < 16; n++) if (k.matrix[n] !== world[n]) { same = false; break; }
     if (!same) {
       k.matrix.set(world); k.form = geometry.id; k.drawn = geometry.drawRange.count; k.count = object.count ?? 0;
       k.version = object.isInstancedMesh ? object.instanceMatrix.version : geometry.attributes.position.version;
-      if (k.still) { k.still = false; k.turn++; k.need = min(LONGEST, k.need * 4); standing++; }
+      if (k.still) { k.still = false; k.turn++; k.need = object.userData.steady ?? min(LONGEST, k.need * 4); standing++; }
       k.rest = 0;
       list.grain[i] = 0; measure(object, place, at); k.one = list.grain[i] ||= place[at + 3];
       k.x = place[at]; k.y = place[at + 1]; k.z = place[at + 2]; k.r = place[at + 3];
@@ -130,18 +131,6 @@ export function createShadows(renderer) {
   const join = (a, b) => { a[0] = min(a[0], b[0]); a[1] = min(a[1], b[1]); a[2] = max(a[2], b[2]); a[3] = max(a[3], b[3]); };
   const meet = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
   const box = new Float64Array(4), hand = new Float64Array(4);
-  // Between which slopes a lamp sees a ball, into `edge`: x = how far aside it is, d = how far in front, only the part of it behind the distance `from` counts.
-  // Wide lamps under a ceiling have people next to them and not in front, a box around the ball would be the whole map
-  const edge = new Float64Array(2);
-  function span(x, d, r, from) {
-    const long = x * x + d * d, t = long - r * r, cut = Math.sqrt(max(0, r * r - (from - d) * (from - d)));
-    edge[0] = (x - cut) / from; edge[1] = (x + cut) / from;   // where it crosses the nearest distance
-    if (t <= 0) return;
-    // Lines from the lamp that only touch it
-    const s = r * Math.sqrt(t);
-    if ((d * t + x * s) / long >= from) edge[0] = (x * t - d * s) / (d * t + x * s);
-    if ((d * t - x * s) / long >= from) edge[1] = (x * t + d * s) / (d * t - x * s);
-  }
   // Where the shadow map of a lamp shows thing number i, into `box`. false = it is out of it, or too small to be seen
   function find(lamp, i) {
     const { view, lens, size, ortho } = lamp, { place } = list, at = i * 4, r = place[at + 3], one = list.grain[i];
@@ -154,9 +143,10 @@ export function createShadows(renderer) {
       if (one * lens[0] * half < SMALL) return false;
       box[0] = (X - a + 1) * half; box[2] = (X + a + 1) * half; box[1] = (Y - b + 1) * half; box[3] = (Y + b + 1) * half;
     } else {
+      if (far - r <= lamp.near) return true;
       if (one * lens[0] / max(lamp.near, far - r + one) * half < SMALL) return false;
-      span(x, far, r, lamp.near); box[0] = (edge[0] * lens[0] + 1) * half; box[2] = (edge[1] * lens[0] + 1) * half;
-      span(y, far, r, lamp.near); box[1] = (edge[0] * lens[5] + 1) * half; box[3] = (edge[1] * lens[5] + 1) * half;
+      const n = 1 / (far - r), f = 1 / (far + r), a = (x - r) * lens[0], b = (x + r) * lens[0], c = (y - r) * lens[5], d = (y + r) * lens[5];
+      box[0] = (min(a * n, a * f) + 1) * half; box[2] = (max(b * n, b * f) + 1) * half; box[1] = (min(c * n, c * f) + 1) * half; box[3] = (max(d * n, d * f) + 1) * half;
     }
     if (box[2] <= 0 || box[3] <= 0 || box[0] >= size || box[1] >= size) return false;
     box[0] = max(0, floor(box[0]) - EDGE); box[1] = max(0, floor(box[1]) - EDGE); box[2] = min(size, ceil(box[2]) + EDGE); box[3] = min(size, ceil(box[3]) + EDGE);
@@ -270,7 +260,7 @@ export function createShadows(renderer) {
       for (const light of lights) { const lamp = lamps.get(light); if (lamp) lamp.map = null; }
       return;
     }
-    if (mode === 'world') { picture++; list.count = 0; look(scene, -1); gone(); }
+    if (mode === 'world') { first?.(); picture++; list.count = 0; look(scene, -1); gone(); }
     const plain = [];
     for (const light of lights) {
       if (light.isPointLight || !light.shadow) { plain.push(light); continue; }
@@ -281,7 +271,7 @@ export function createShadows(renderer) {
     maps.needsUpdate = false;
     then?.();
   };
-  let near = null, then = null, stood = 0;
+  let near = null, then = null, first = null, stood = 0;
   // Something that stood there is not there any more
   function gone() { let n = 0; for (let i = 0; i < list.count; i++) if (!list.moves[i]) n++; if (n === stood) return; stood = n; standing++; for (const [light, lamp] of lamps) if (picture - lamp.last > FORGET) { lamp.still?.dispose(); lamps.delete(light); } }
   // The sheet goes to the graphics card before the first copy
@@ -296,7 +286,8 @@ export function createShadows(renderer) {
     redrawn: 0,   // how many times a map of what stands still was drawn
     get list() { return list; },
     // mask = layers that cast into the world, after = something to draw between the shadows and the world, already into its target
-    world(of, mask, after = null) { then = after; if (!ready) prepare(); mode = 'world'; scene = of; layers = mask; near = null; maps.needsUpdate = true; },
+    // before = to be done before anything of the scene is looked at
+    world(of, mask, after = null, before = null) { then = after; first = before; if (!ready) prepare(); mode = 'world'; scene = of; layers = mask; near = null; maps.needsUpdate = true; },
     // mask = layers that cast on the things in the hand, own = layers of the player, only lamps that reach the camera count
     hand(mask, own, camera) { mode = 'hand'; layers = mask; held = own; then = null; near = camera; maps.needsUpdate = true; },
     // All maps whole again in the next picture, for tests

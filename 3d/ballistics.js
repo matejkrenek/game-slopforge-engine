@@ -1,11 +1,13 @@
-// Bullets that really fly: speed, drop and drag of the air, through paper and into what stops them.
-//   const bullets = createBallistics({ onHit(hit) {} }); bullets.target(mesh, 'paper', { through: 0.98 });
+// Bullets that really fly: speed, drop and drag of the air, through thin things and into what stops them.
+// How thick a thing is on the way of the bullet is measured on its shape, how much of the speed is left behind it says matter.js.
+//   const bullets = createBallistics({ onHit(hit) {} }); bullets.target(mesh, 'paper');
 //   bullets.fire(aimed(from, sightLine, { speed: 332, zero: 10 }), 332); bullets.update(dt);
 import * as THREE from 'three';
+import { MATTER, passes } from './matter.js';
 import { quicken } from './triangles.js';
 
 export const GRAVITY = 9.81;
-const ray = new THREE.Raycaster(), step = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
+const ray = new THREE.Raycaster(), step = new THREE.Vector3(), dir = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 
 // Direction from the muzzle that crosses the line of sight at the distance `zero`, metres. sight = { from, way }
 export function aimed(from, sight, { speed, zero = 10, drag = 0 }) {
@@ -14,13 +16,14 @@ export function aimed(from, sight, { speed, zero = 10, drag = 0 }) {
   return at.sub(from).normalize();
 }
 
-// drag = share of the speed lost per metre, look = object shown in place of a bullet when the time is slow enough to see it
-export function createBallistics({ drag = 0.0029, reach = 200, onHit = () => {}, look = null, parent = null, random = Math.random } = {}) {
+// drag = share of the speed lost per metre, bullet = { mass in kg, radius in m }, look = object shown in place of a bullet when the time is slow enough to see it
+export function createBallistics({ drag = 0.0029, bullet = { mass: 0.008, radius: 0.0045 }, reach = 200, onHit = () => {}, look = null, parent = null, random = Math.random } = {}) {
   const targets = [], live = [], info = new Map(), spare = [];
   const bullets = {
     live,
-    // through = share of the speed left behind it, 0 = it stops the bullet
-    target(object, surface, { through = 0, onHit: own = null } = {}) { quicken(object); targets.push(object); info.set(object, { surface, through, onHit: own }); return object; },
+    // through = share of the speed left behind it, 0 = it stops the bullet, none = by its material and how thick it is. hollow = m, there is nothing in it, only walls so thick
+    // onHit gets { point, normal, way, surface, speed, object, distance, late, out, hole }, out = { point, normal, speed, thick } where the bullet left it, null = it stopped there, hole = its material let it through. What is hollow is hit twice, the second time from the inside
+    target(object, surface, { through = null, hollow = 0, onHit: own = null } = {}) { quicken(object); targets.push(object); info.set(object, { surface, through, hollow, onHit: own }); return object; },
     forget(objects) { const gone = new Set(objects); for (const o of gone) info.delete(o); targets.splice(0, Infinity, ...targets.filter(o => !gone.has(o))); },   // they are no targets any more
     set look(o) { look = o; },
     // The first thing on the way from one place to another, null = nothing
@@ -54,19 +57,23 @@ export function createBallistics({ drag = 0.0029, reach = 200, onHit = () => {},
     while (dt > 1e-9 && !b.dead) {
       const speed = b.velocity.length(), h = Math.min(dt, 1 / speed);   // at most a metre at once, so that the path bends
       step.copy(b.velocity).multiplyScalar(h);
-      const long = step.length(), hit = first(b.position, step, long);
-      if (hit) {
-        const t = h * hit.distance / long, { surface, through, onHit: own } = info.get(hit.object), normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
-        if (normal.dot(step) > 0) normal.negate();
-        b.gone += hit.distance;
-        dt -= t;
-        const e = { point: hit.point.clone(), normal, uv: hit.uv, object: hit.object, surface, speed, way: step.clone().normalize(), distance: b.gone, through: through > 0, late: rest + dt };
-        b.velocity.multiplyScalar(through);
-        if (through) b.position.copy(hit.point).addScaledVector(e.way, 0.001); else b.dead = true;
-        own?.(e);
-        onHit(e);
+      const long = step.length(), hit = first(b.position, step, long), { inside } = b;
+      // The far wall of something hollow comes before anything else
+      if (inside && inside.far <= (hit ? hit.distance : long)) {
+        b.inside = null;
+        dt -= h * inside.far / long;
+        strike(b, { point: b.position.clone().addScaledVector(dir.copy(step).normalize(), inside.far), distance: inside.far, normal: inside.normal, object: inside.object }, speed, rest + dt, { far: inside.hollow, normal: inside.normal.clone().negate() });
         continue;
       }
+      if (hit) {
+        const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+        if (normal.dot(step) > 0) normal.negate();
+        if (inside) inside.far -= hit.distance;
+        dt -= h * hit.distance / long;
+        strike(b, { point: hit.point, distance: hit.distance, normal, uv: hit.uv, object: hit.object }, speed, rest + dt);
+        continue;
+      }
+      if (inside) inside.far -= long;
       b.position.add(step);
       b.gone += long;
       b.velocity.multiplyScalar(Math.exp(-drag * long));
@@ -82,6 +89,44 @@ export function createBallistics({ drag = 0.0029, reach = 200, onHit = () => {},
     b.object.visible = true;
     b.object.position.copy(b.position);
     b.object.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), step.copy(b.velocity).normalize());
+  }
+  // The bullet meets a wall, `end` = where that wall ends when it is known already
+  function strike(b, { point, distance, normal, uv, object }, speed, late, end = null) {
+    const { surface, through, hollow, onHit: own } = info.get(object), way = step.clone().normalize(), matter = MATTER[surface], known = !!end;
+    b.gone += distance;
+    let left = 0, back = null;
+    if (through !== null) left = speed * through;
+    else if (matter) {
+      back = end ?? behind(object, point, way, hollow ? Infinity : matter.most);
+      if (hollow && !known) end = { far: hollow / Math.max(0.2, -normal.dot(way)), normal: normal.clone().negate() };
+      else end = back;
+      if (end) {
+        // Something else may stand in it, then the bullet goes only as far as that
+        const next = first(b.position.copy(point).addScaledVector(way, 0.0005), way, end.far);
+        if (next) end = { far: Math.max(0, next.distance - 0.001), normal: end.normal };
+        left = passes(matter, end.far, speed, bullet);
+      }
+    }
+    const thick = end?.far ?? 0, out = left > 0 ? { point: point.clone().addScaledVector(way, thick), normal: end?.normal ?? normal.clone().negate(), speed: left, thick } : null;
+    const e = { point: point.clone(), normal, uv, object, surface, speed, way, distance: b.gone, through: !!out, hole: !!out && through === null, out, late };
+    if (out) {
+      b.velocity.multiplyScalar(left / speed);
+      b.position.copy(out.point).addScaledVector(way, 0.0006);
+      if (hollow && !known && back && back.far > thick + hollow) b.inside = { object, hollow, far: back.far - thick - hollow, normal: back.normal.clone().negate() };
+    } else { b.position.copy(point); b.dead = true; }
+    own?.(e);
+    onHit(e);
+  }
+  // Where a way that has just come into a thing leaves it: { far, normal }, a sheet with one side ends where it begins, null = further than `most`
+  function behind(object, point, way, most) {
+    const { material } = object, { side } = material, { thin } = MATTER[info.get(object).surface];
+    if (side === THREE.DoubleSide) return { far: thin, normal: way.clone() };
+    ray.set(dir.copy(point).addScaledVector(way, 1e-5), way);
+    ray.near = 0; ray.far = most === Infinity ? 100 : most;
+    material.side = THREE.BackSide;   // only for the moment
+    let hit;
+    try { hit = ray.intersectObject(object, false)[0]; } finally { material.side = side; }
+    return hit ? { far: hit.distance, normal: hit.face.normal.clone().transformDirection(object.matrixWorld) } : null;
   }
   function first(from, way, far) {
     ray.set(from, way.clone().normalize());

@@ -206,7 +206,7 @@ export function createPicture(canvas, { quality = 'high', details, lighting = fa
   renderer.shadowMap.autoUpdate = false;          // once a frame, see render()
   // The player casts no shadow on the world, only on what is in the hands: the world and the hands have shadow maps of their own, drawn one after the other
   const shadows = createShadows(renderer), depth = createDepth(renderer), ready = createReady(renderer), air = createAir(), lights = [];
-  let passed = false;   // materials of the finished picture are prepared
+  let eye = null, passed = false;   // materials of the finished picture are prepared
   renderer.toneMapping = look.tone;
   renderer.info.autoReset = false;
 
@@ -272,7 +272,10 @@ export function createPicture(canvas, { quality = 'high', details, lighting = fa
     s.map = null;
   }); };
 
+  const swap = cut => { for (const p of picture.cuts) p.object.geometry = cut ? p.cut : p.whole; };
+
   const picture = {
+    cuts: new Set(),   // things drawn without some of their triangles: { object, whole, cut }, both are geometries, see holes.js
     shadows, renderer, look, canvas,
     shade: false,  // the player has a body: it casts a shadow into the world, and the arms and the thing in the hand with it
     shock: null,   // what shakes the finished picture: { x, y, roll, zoom, daze, dark }, see senses.js. rush = edges smeared by speed, 0 = not at all, 1 = as much as the most daze, may be more
@@ -293,16 +296,18 @@ export function createPicture(canvas, { quality = 'high', details, lighting = fa
     // held = camera for the things in the hand, null = nothing is held, touching = the hands work on something in the world, so their shadow falls on it too
     render(scene, camera, held = null, touching = false) {
       if (!targets) return;
+      eye = camera;
       const { world, held: hand, joined, distances, corners, glow, haze } = targets;
       renderer.info.reset();
       sized(scene, q.shadow);
       renderer.toneMappingExposure = look.exposure;
-      shadows.world(scene, picture.shade ? 1 | 1 << HELD | 1 << SHADE : touching ? 1 | 1 << HELD : 1, picture.plain ? null : () => depth.draw(camera));
+      shadows.world(scene, picture.shade ? 1 | 1 << HELD | 1 << SHADE : touching ? 1 | 1 << HELD : 1, () => { swap(true); depth.draw(camera, picture.plain); swap(false); }, () => swap(false));
       renderer.setRenderTarget(world);
       renderer.setClearColor(0, 1);
       renderer.clear();
       renderer.autoClearDepth = false;   // the largest things are in it already
-      renderer.render(scene, camera);
+      swap(true);   // three.js takes shapes of all things before it asks for shadows
+      try { renderer.render(scene, camera); } finally { swap(false); }
       renderer.autoClearDepth = true;
       const back = scene.background;
       renderer.setRenderTarget(hand);
@@ -370,7 +375,7 @@ export function createPicture(canvas, { quality = 'high', details, lighting = fa
       for (const o of meshes) for (const m of [o.material ?? []].flat()) add(o, m);
       for (const [o, m] of [...shadows.pairs(meshes), ...depth.pairs(meshes)]) add(o, m);
       // three.js asks every mesh with bones for its middle, to sort by, and that goes through all of its points
-      for (const o of meshes) if (o.isSkinnedMesh && !o.frustumCulled && !o.boundingSphere) await ready.piece(() => o.computeBoundingSphere());
+      for (const o of meshes) if (o.isSkinnedMesh && !o.frustumCulled && !o.boundingSphere && o.geometry.attributes.position) await ready.piece(() => o.computeBoundingSphere());
       const from = whole ?? scene, to = targets?.world ?? null;
       const shapes = (async () => { for (const work = shadows.shapes(meshes); ;) { let step; await ready.piece(() => { step = work.next(); }); if (step.done) return; } })();
       await Promise.all([ready.programs(pairs, camera, from, to), shapes]);
@@ -395,6 +400,8 @@ export function createPicture(canvas, { quality = 'high', details, lighting = fa
       for (const root of roots) root.traverse(o => { for (const m of [o.material ?? []].flat()) for (const t of Object.values(m)) if (t?.isTexture && !t.isRenderTargetTexture && t.version) found.add(t); });
       await ready.textures(found);
     },
+    // What a mesh will need once there are holes in it, see holes.js
+    async holed(mesh, holes, scene) { if (eye) await ready.programs([[mesh, holes.copyOf(mesh.material)], [mesh, holes.depthOf(mesh.material.side)]], eye, scene, targets?.world ?? null); },
     // Programs for a material on its own, see surroundings.js
     programs: (pairs, camera, scene, target) => ready.programs(pairs, camera, scene, target),
     dispose() { free(); shadows.dispose(); depth.dispose(); air.dispose(); for (const m of [far, ao, blur, join, down, up, final]) m.dispose(); full.geometry.dispose(); white.dispose(); renderer.dispose(); }
