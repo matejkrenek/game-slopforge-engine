@@ -155,13 +155,13 @@ export function createBeams(scene, find) {
       line.visible = laser; dot.visible = laser && !!hit;
       if (laser) {
         const { uniforms: u } = line.material;
-        u.from.value.copy(from); u.to.value.copy(from).addScaledVector(way, far); u.time.value = performance.now() / 1000 % 1000; u.power.value = 0.5;
+        u.from.value.copy(from); u.to.value.copy(from).addScaledVector(way, far); u.time.value = performance.now() / 1000 % 1000; u.power.value = 0.8;
         if (hit) { dot.material.uniforms.place.value.copy(hit.point); dot.material.uniforms.wide.value = 0.016 + 0.0016 * far; }
         return;
       }
-      // Eyes get used to a near wall, so the light on it is weaker than it would be
+      // Eyes get used to a near wall, so the light on it is weaker than it would be. That of somebody else falls on this one from the front, a full one would burn out all that is in the hands
       const { power = 900, angle = 0.36 } = spec;
-      torch.ask(who, { at: from, way, colour, angle, power: power * min(1, 0.04 + (far / 9) ** 1.5), far: hit ? far * 1.35 + (state.own ? 2.5 : 0.5) : FAR, rank: state.own ? Infinity : 1 / max(0.1, seen.distanceTo(from)) });
+      torch.ask(who, { at: from, way, colour, angle, power: power * (state.own ? 1 : 0.35) * min(1, 0.04 + (far / 9) ** 1.5), far: hit ? far * 1.35 + (state.own ? 2.5 : 0.5) : FAR, rank: state.own ? Infinity : 1 / max(0.1, seen.distanceTo(from)) });
     },
     dispose() { hide(); root.removeFromParent(); for (const m of [line, dot, glare]) m.material.dispose(); }
   };
