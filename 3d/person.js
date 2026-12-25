@@ -248,10 +248,11 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
       const heavy = pose?.heavy ?? 1;
       lagX.v += dx * k * 1.5 * heavy; lagY.v += dy * k * 1.5 * heavy;
     },
-    // Something the body cannot pass through: an object of the scene or { min: [x, y, z], max: [x, y, z], surface, stair }. surface = what it is made of, for sounds, stays on the box. stair = one step of stairs, up to 24 cm over the one before it: one walks and runs up and down it
+    // Something the body cannot pass through: an object of the scene or { min: [x, y, z], max: [x, y, z], surface, stair, clear }. surface = what it is made of, for sounds, stays on the box. clear = one sees through it, for whoever asks the boxes about that. stair = one step of stairs, up to 24 cm over the one before it: one walks and runs up and down it
     solid(o, surface = o.surface) {
       const b = o.isObject3D ? new THREE.Box3().setFromObject(o) : new THREE.Box3(new THREE.Vector3(...o.min), new THREE.Vector3(...o.max));
       if (o.stair) b.stair = true;
+      if (o.clear) b.clear = true;
       if (surface) b.surface = surface;
       walls.push(b);
       return b;
@@ -684,7 +685,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     person.crouching = slideWish = false; leaping = air = 0;
     // It can go wrong too: a foot stays on the thing and the person falls on the chest behind it, or the feet slip away on the landing. Backwards it is always the back
     let fails = '';
-    if (!person.led && plan.kind !== 'climb') { const { vault: odds, onto } = person.clumsy; if (unlucky(odds)) fails = plan.back ? 'back' : onto ?? (Math.random() < 0.65 ? 'belly' : 'back'); else spared = false; }
+    if (!person.led && plan.kind !== 'climb' && !plan.falls) { const { vault: odds, onto } = person.clumsy; if (unlucky(odds)) fails = plan.back ? 'back' : onto ?? (Math.random() < 0.65 ? 'belly' : 'back'); else spared = false; }
     vault = { plan, t: 0, u: 0, left: plan.time, fails }; Object.assign(over.to, { x: person.position.x, z: person.position.z });
     dip.v -= 0.35;
     person.onVault?.(plan);
@@ -715,6 +716,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
   function endVault() {
     const { plan } = vault, fall = plan.kind === 'climb' ? 0.6 : 1.9;
     vault = null; vy = 0; air = 0;
+    if (plan.falls) { air = 1e-3; since = 1; vy = -1.5; person.onVaultEnd?.(plan); return; }   // over a railing, now it falls
     // The first foot is on the ground, the steps go on from it: the right one after a swing, the left one otherwise
     phase = (Math.ceil(phase / (2 * PI)) + (plan.kind === 'swing' ? 0 : 0.5)) * 2 * PI + 0.01; foot = Math.floor(phase / PI);
     knees.v -= fall * 0.5; dip.v -= fall * 0.3;

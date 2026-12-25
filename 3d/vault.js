@@ -3,7 +3,7 @@
 //   const plan = findVault(walls, { x, y, z, dx, dz, speed, eye, low, radius, back });   null = nothing to go over there, or no room behind it. back = it goes backwards, the eyes stay on what is in front
 //   placeAt(plan, t, out) = where the feet of the person are t seconds later: { x, y, z, vx, vy, vz, u }, whoever hangs under the eyes goes with them
 // walls = boxes { min, max }, (dx, dz) = the way it goes, a unit vector, y = of the feet, low = height of the eyes in a crouch
-// plan = { kind, back, sits, x, y, z, dx, dz, near, far, top, thing, land, floor, time, speed, out, peak, hand, at: { near, far } }
+// plan = { kind, back, sits, x, y, z, dx, dz, near, far, top, thing, land, floor, time, speed, out, peak, hand, falls, at: { near, far } }
 //   kind    'swing' both legs fly past at the side, for something narrow in a run, 'step' one foot steps on it, 'climb' up onto it and there it ends.
 //           Backwards there is no swing but a 'sit': the hips go onto it first and the legs are drawn over after them. sits = the same at the beginning of a climb, what is low is only stepped onto
 //   near, far, land   metres from the beginning: both edges of the thing and where the feet are on the ground again. top, floor = heights in the world of the thing and of the ground behind it
@@ -14,6 +14,7 @@ export const VAULT = {
   highest: 1.25,            // m over the ground at 0 where one can climb up and stay: from there nobody gets onto roofs, over higher things one only goes
   deep: 1.6,                 // m, over something wider one does not get at once
   room: 0.95,                // m of free space over it
+  falls: 1.6,                // m the ground behind it is lower than the one before it, from which on the way ends in the air: { falls: true }
   drop: 0.35,                // m the ground behind it has to be lower
   back: { most: 1.15, deep: 0.95, reach: 1.1 }   // backwards: m, only as high as the hips get, not far over it, and it has to be near
 };
@@ -71,7 +72,9 @@ export function findVault(walls, { x, y, z, dx, dz, speed = 0, eye = 1.65, low =
     const land = (sits ? [0.68, 0.6, 0.52, 0.46] : [0.62, 0.5, 0.4, 0.34]).map(more => far + more).find(u => { const h = height(u); return h < top - VAULT.drop && fits(u, h); });
     if (land !== undefined) {
       const swing = !back && far - near < 0.75 && v > 3.2;
-      Object.assign(plan, { kind: swing ? 'swing' : sits ? 'sit' : 'step', land, floor: height(land), out: !onward ? 0.7 : back ? clamp(v * 0.9, 1.3, 3.4) : max(1.6, v * 0.94) });
+      // From a gallery it only gets over the railing, then it falls like anybody
+      const down = height(land), falls = y - down > VAULT.falls;
+      Object.assign(plan, { kind: swing ? 'swing' : sits ? 'sit' : 'step', land, floor: falls ? y - 0.3 : down, falls, out: !onward ? 0.7 : back ? clamp(v * 0.9, 1.3, 3.4) : max(1.6, v * 0.94) });
       plan.hand = rise > LEAN;
       plan.peak = max(plan.hand ? y - 0.1 : y + 0.1, top + (sits ? SEAT : swing ? 0.84 : 0.98) - eye);
       plan.time = sits ? max(mix(0.92, 0.72, quick) + 0.16 * rise, land / max(1.7, v * 0.9)) : max(mix(0.74, 0.5, quick) + 0.12 * rise, land / max(1.9, v * 0.95));

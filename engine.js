@@ -123,6 +123,8 @@ export { createBlood } from './3d/blood.js';
 export { createStains } from './3d/stains.js';
 export { createFlow } from './3d/flow.js';
 export { boxForm, createCrumble, outlineForm, roundForm } from './3d/crumble.js';
+export { createPanes } from './3d/panes.js';
+export { PANE, throughPane } from './3d/pane.js';
 export { MARKS3D, createMarks } from './3d/marks.js';
 export { createHoles, holesOf } from './3d/holes.js';
 export { MATTER, passes } from './3d/matter.js';

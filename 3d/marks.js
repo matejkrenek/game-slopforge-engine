@@ -37,6 +37,7 @@ export const MARKS3D = {
     const c = hole > 0.5 ? 0.015 : 0.78;
     return [c, c * 0.95, c * 0.85, Math.max(hole, white * 0.7)];
   } },
+  glass: { size: 5, rough: 0.5, pixel(r, n, f) { const hole = soft(1.1, 0.8, r), white = soft(3 + n * 2, 0.9, r) * soft(0.3, 0.6, f); return [0.85, 0.9, 0.88, Math.max(hole, white) * 0.8]; } },
   metal: { size: 5, rough: 0.35, metal: 1, pixel(r, n, f) { const pit = soft(1.3, 0.6, r), ring = soft(2.2 + n, 1.2, r); const c = 0.75 - pit * 0.45; return [c, c, c * 0.98, Math.max(pit, ring * 0.7)]; } }
 };
 function textureOf(kind) {
