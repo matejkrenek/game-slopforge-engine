@@ -10,11 +10,11 @@
 import { glide } from '../spring.js';
 import { placeAt } from '../vault.js';
 import { clamp, mix, soft } from './gait.js';
+import { createHandover } from './handover.js';
 import { copyPose, createPose } from './pose.js';
 
 const { sin, cos, max, min, exp, PI, round, hypot, atan2, acos } = Math, wrap = a => a - round(a / (2 * PI)) * 2 * PI;
 const IN = 16, OUT = 11, SOLE = 0.035;   // how quickly the difference to the move before and after is gone, 1/s, m a foot is over the thing at least
-const HELD = ['eyes', 'pelvis', 'chest', 'head', 'hands', 'R', 'L'], LEG = ['x', 'y', 'z', 'pitch', 'yaw', 'roll', 'out', 'up', 'kneel', 'pivot'], PART = ['x', 'y', 'z', 'pitch', 'yaw', 'roll'];
 
 // A smooth curve through [[t, value], ...] that never goes past them
 function curve(points) {
@@ -101,8 +101,10 @@ const wayOf = ({ kind, back, sits }) => !back || kind === 'sit' ? kind : kind ==
 // Everything below is seen from the front of the body, ahead = to its front. Backwards the way goes to the other side: SENSE of u
 const facing = ({ plan, yaw }) => plan.back ? wrap(yaw + PI) : yaw, sense = ({ back }) => back ? -1 : 1;
 
+const over = b => b.vault && !b.vault.plan.climb;   // what is climbed is for climb.js
+
 export const vault = () => {
-  const mine = createPose(), shown = createPose(), left = createPose();   // left = how far from the pose of the others it was when it ended, or this one from theirs when it began
+  const mine = createPose(), shown = createPose(), { left, keep, add } = createHandover();   // left = how far from the pose of the others it was when it ended, or this one from theirs when it began
   let on = null, tracks = null, since = 9, rest = 0, lifted = 0;   // lifted = m the body is higher than the person, for the hips
   const lifts = { R: glide(0.11), L: glide(0.11) };   // how much higher a leg goes than its curve, so that it is not in the thing
   const high = { R: 0, L: 0 }, held = { R: 0, L: 0 }, free = glide(0.16), rise = glide(0.1), way = {};   // the same from the outside, how much a foot waits in front of the thing, how much the weapon may turn: not while it is aimed or fired, way = where the person will be
@@ -208,12 +210,10 @@ export const vault = () => {
     const [hx, hy, hz, pitch, turn, roll] = get('hands');
     Object.assign(to.hands, { x: hx * k, y: hy * k, z: hz * k, pitch: pitch * k, yaw: turn * k, roll: roll * k });
   }
-  const keep = (a, b) => { for (const part of HELD) for (const n of 'pivot' in a[part] ? LEG : PART) if (n in left[part]) left[part][n] = n === 'yaw' ? wrap(a[part][n] - b[part][n]) : a[part][n] - b[part][n]; };
-  const add = (p, k) => { for (const part of HELD) for (const n of 'pivot' in p[part] ? LEG : PART) if (n in left[part]) p[part][n] += left[part][n] * k; };
   return {
-    weight(b) { if (!b.vault && on) { on = null; since = 0; rest = 1; } since += b.dt; return b.vault || rest > 0 ? 1 : 0; },
+    weight(b) { const now = over(b); if (!now && on) { on = null; since = 0; rest = 1; } since += b.dt; return now || rest > 0 ? 1 : 0; },
     pose(p, b) {
-      if (b.vault) {
+      if (over(b)) {
         const fresh = on !== b.vault.plan;
         if (fresh) begin(b, p);
         make(mine, p, b);

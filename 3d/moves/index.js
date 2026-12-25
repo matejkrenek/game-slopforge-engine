@@ -17,5 +17,6 @@ import { stunt } from './stunt.js';
 import { lie } from './lie.js';
 import { floor } from './floor.js';
 import { vault } from './vault.js';
+import { climb } from './climb.js';
 
-export const MOVES = [stand, walk, run, rush, crouch, lean, aim, jump, wallrun, dodge, slide, stagger, shove, kick, vault, stunt, lie, floor];
+export const MOVES = [stand, walk, run, rush, crouch, lean, aim, jump, wallrun, dodge, slide, stagger, shove, kick, vault, climb, stunt, lie, floor];
