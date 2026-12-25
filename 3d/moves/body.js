@@ -11,6 +11,7 @@
 //   phase, long = steps, see gait.js: 2 PI are two, `long` metres each. moving 0 to 1, haste 0 walking to 1 running. skip = radians added to the phase of the person for this figure, a move may set it, it goes back to a whole step by itself
 //   crouch, slide, lean, pitch, aim, carry (1 = the weapon is lowered in a hurry), ready (it is being fired or worked on, so no move may turn it) as in person.js, onward = wants to run, also in a slide
 //   vault = null, or how it goes over a thing, see vault.js of the engine: { plan, t: s since the beginning, u: metres gone, left: s to the end, y: height of its feet in the world, yaw: where the way goes, seen from the figure }
+//   wallrun = null, or how it runs along a wall, the state of wallrun.js: x, z the way along it and nx, nz the way out of it seen from the figure, y: height of its feet in the world
 //   dodge = null, or a quick step to a side: { x, z: where it goes, seen from the figure, t: s since the beginning, time: s it takes, n: which one it is }
 //   strike = null or what it strikes with, see strikes.js: { kind, t: s since the beginning, n: which one it is }, thrown 0 to 1 = it was thrown off its balance and only stumbles, brushed = null or { yaw, pitch } rad: somebody sweeps its arms aside in this frame
 //   tumble = null, or how it falls and gets up, see falls.js: { name, fall, t: s since the beginning, n, vary, yaw: where its front is, seen from the figure }
@@ -50,18 +51,18 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
   const feet = Object.fromEntries(SIDES.map(([s]) => [s, { x: 0, z: 0, y: 0, yaw: 0, held: false, step: -1, fx: 0, fz: 0, fyaw: 0, ox: 0, oz: 0, oyaw: 0, side: 1, by: 0 }]));   // held at x, z; step = how long it steps from fx, fz; ox, oz = how far from its place it was when it began to swing
   const b = {
     dt: 0, time: 0, sides: SIDES, size: { at, hip, upper, lower, ankle, eyes, thigh: at.thigh_R.x, drop: at.thigh_R.y }, own: false, speed: 0, vx: 0, vz: 0, gx: 0, gz: -1, gust: { x: 0, z: 0 }, spin: 0, phase: 0, long: 0.74, moving: 0, haste: 0, skip: 0,
-    crouch: 0, kneel: 0, slide: 0, lean: 0, pitch: 0, aim: 0, raising: 0, jolt: 0, carry: 0, ready: false, grip: 0.4, blade: 0, rifle: false, onward: false, dodge: null, vault: null, strike: null, brushed: null, tumble: null, stunt: null, lie: null, eyeY: eyes.y, look: { x: 0, y: eyes.y, z: 0 }, looks: 0, thrown: 0, air: 0, flying: false, airTime: 0, vy: 0, high: 0, over: 0, landed: 9, fell: 0, hips: { x: 0, y: hip, z: 0 }, feet: { R: { x: 0, y: 0, z: 0 }, L: { x: 0, y: 0, z: 0 } }
+    crouch: 0, kneel: 0, slide: 0, lean: 0, pitch: 0, aim: 0, raising: 0, jolt: 0, carry: 0, ready: false, grip: 0.4, blade: 0, rifle: false, onward: false, dodge: null, vault: null, wallrun: null, strike: null, brushed: null, tumble: null, stunt: null, lie: null, eyeY: eyes.y, look: { x: 0, y: eyes.y, z: 0 }, looks: 0, thrown: 0, air: 0, flying: false, airTime: 0, vy: 0, high: 0, over: 0, landed: 9, fell: 0, hips: { x: 0, y: hip, z: 0 }, feet: { R: { x: 0, y: 0, z: 0 }, L: { x: 0, y: 0, z: 0 } }
   };
   let fresh = true, before = 0, facing = 0, lx = 0, lz = 0, lastY = 0, from = 0, looks = 0, ax = 0, az = 0, going = 0;   // speed a moment ago in the world, where the figure was
 
   function clear() {
     fresh = true; fell = false; fall = -1; dip.x = dip.v = going = 0;
-    Object.assign(b, { dodge: null, vault: null, strike: null, tumble: null, stunt: null, lie: null, thrown: 0, raising: 0, jolt: 0, kneel: 0, moving: 0, haste: 0, skip: 0, spin: 0, air: 0, flying: false, airTime: 0, vy: 0, high: 0, over: 0, landed: 9, fell: 0, time: 0 });
+    Object.assign(b, { dodge: null, vault: null, wallrun: null, strike: null, tumble: null, stunt: null, lie: null, thrown: 0, raising: 0, jolt: 0, kneel: 0, moving: 0, haste: 0, skip: 0, spin: 0, air: 0, flying: false, airTime: 0, vy: 0, high: 0, over: 0, landed: 9, fell: 0, time: 0 });
     for (const f of Object.values(feet)) { f.held = false; f.step = -1; f.ox = f.oz = f.oyaw = 0; }
     for (const move of moves) move.clear?.();
   }
   function read(dt, one) {
-    const { crouch = 0, slide = 0, lean = 0, pitch = 0, aim = 0, carry = 0, blade = 0, air = false, grip = 0.4, onward = false, dodge = null, vault = null, strike = null, tumble = null, stunt = null, lie = null, thrown = 0, ready = false, jolt = 0, gait } = one.posture, k = one.scale, ease = x => 1 - exp(-dt * x), s = sin(one.yaw), c = cos(one.yaw), { x, y, z } = one.position;
+    const { crouch = 0, slide = 0, lean = 0, pitch = 0, aim = 0, carry = 0, blade = 0, air = false, grip = 0.4, onward = false, dodge = null, vault = null, wallrun = null, strike = null, tumble = null, stunt = null, lie = null, thrown = 0, ready = false, jolt = 0, gait } = one.posture, k = one.scale, ease = x => 1 - exp(-dt * x), s = sin(one.yaw), c = cos(one.yaw), { x, y, z } = one.position;
     if (hypot(x - ax, z - az) > FAR && !fresh) clear();
     if (fresh) { facing = one.yaw; before = gait.phase; lx = one.vx; lz = one.vz; lastY = y; }
     ax = x; az = z;
@@ -85,6 +86,7 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
     one.brushed = null;
     looks = pitch;
     b.vault = vault && { plan: vault.plan, t: vault.t, u: vault.u, left: vault.left, y, yaw: wrap(Math.atan2(-vault.plan.dx, -vault.plan.dz) - one.yaw) };
+    b.wallrun = wallrun && Object.assign(b.wallrun ?? {}, wallrun, { d: wallrun.d / k, stride: wallrun.stride / k, y: y / k, x: wallrun.x * c - wallrun.z * s, z: wallrun.x * s + wallrun.z * c, nx: wallrun.nx * c - wallrun.nz * s, nz: wallrun.nx * s + wallrun.nz * c });
     b.dodge = dodge && Object.assign(b.dodge ?? {}, { t: dodge.t, time: dodge.time, n: dodge.n, x: dodge.x * c - dodge.z * s, z: dodge.x * s + dodge.z * c });
     b.tumble = tumble && Object.assign(b.tumble ?? {}, tumble, { yaw: wrap(tumble.yaw - one.yaw) });
     b.stunt = stunt && Object.assign(b.stunt ?? {}, stunt, { x: stunt.x * c - stunt.z * s, z: stunt.x * s + stunt.z * c, yaw: wrap(stunt.yaw - one.yaw) });
