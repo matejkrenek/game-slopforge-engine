@@ -9,6 +9,12 @@ export { default as crates, OPEN as CRATE_OPEN, shiver } from './models/crates.j
 export { typeOf, SETS, SLOTS, GROUPS } from './lib/types.js';
 export { openGear } from './lib/gear.js';
 export { openStore } from './lib/store.js';
+// Saved data of a game, in files of an app or in the browser (storage/)
+export { openSave } from './storage/save.js';
+export { storage } from './storage/index.js';
+export { SaveStorage } from './storage/storage.js';
+export { LocalStorage } from './storage/local.js';
+export { FileStorage } from './storage/file.js';
 export { row } from './lib/library.js';
 export { onTable, openTables, rowOf, rowsOf, tableStatus } from './lib/tables.js';
 export { tuned } from './lib/tuning.js';
