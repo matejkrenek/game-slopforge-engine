@@ -124,10 +124,11 @@ export function placeAt(plan, t, to = {}) {
 }
 // Where the left hand is on the thing, in the world, null = not now. ahead = m it is further, for eyes that should see it from the inside
 const HAND = { in: 0.15, aside: 0.24, reach: 0.62, leave: 0.26 }, BEHIND = { in: 0.1, aside: -0.3, reach: 0.34, leave: 0.32 };   // m from the near edge, to the left of the way, how far before the hand and behind it the body is while it is there. BEHIND = backwards, the left hand is on the other side of the way
-export function handOn({ plan, u, left }, ahead = 0, to = {}) {
+// reaches = true: for a body seen from the outside, all the way: the arm itself says when it is long enough, see range/shooter.js of a game. Its hand is further aside, the legs go through beside it
+export function handOn({ plan, t, u, left }, ahead = 0, to = {}, reaches = false) {
   if (!plan.hand) return null;
-  const { x, z, dx, dz, near, far, top, back } = plan, { aside, reach, leave, in: edge } = back ? BEHIND : HAND, deep = far === null ? 0.6 : far - near, on = near + min(edge + (back ? 0 : ahead), deep * 0.6);
-  if (u < on - reach || u > on + leave || left < 0.1) return null;
+  const { x, z, dx, dz, near, far, top, back } = plan, { reach, leave, in: edge } = back ? BEHIND : HAND, aside = (back ? BEHIND : HAND).aside * (reaches ? 1.3 : 1), deep = far === null ? 0.6 : far - near, on = near + min(edge + (back ? 0 : ahead), deep * 0.6);
+  if (reaches ? t < 0.03 || left < 0.12 || t > plan.at.far - 0.02 && plan.kind !== 'climb' || u > on + 0.42 : u < on - reach || u > on + leave || left < 0.1) return null;
   to.x = x + dx * on + dz * aside; to.y = top; to.z = z + dz * on - dx * aside;
   return to;
 }

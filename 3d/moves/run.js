@@ -1,5 +1,5 @@
-// Running and sprinting as a trained soldier does it with a weapon in both hands: long quick steps, the body leans from the ankles, hips turn and drop only a little (more looks like a duck), the chest turns against them,
-// the head stays calm and the weapon is close to the chest. Joint angles are those of people at 5 to 6 m/s: the knee gives way to 40 degrees under the weight, folds to 108 behind the body and comes high in front,
+// Running and sprinting as a trained soldier does it with a weapon in both hands: long quick steps, the body leans from the ankles, hips turn and drop only a little (more looks like a duck), the shoulders turn against them and roll,
+// the head nods a moment after every landing and the weapon in front of the chest goes with the shoulders. Joint angles are those of people at 5 to 6 m/s: the knee gives way to 40 degrees under the weight, folds to 108 behind the body and comes high in front,
 // the foot lands under a bent knee and is already on its way back. To the sides the hips turn where it goes and the chest keeps looking ahead, backwards the steps are short and on the balls of the feet
 import { clamp, cycle, loop, mix, soft } from './gait.js';
 
@@ -28,16 +28,19 @@ export const run = () => {
       rear += (back - rear) * quick;
       // Legs and hips look where it goes, or away from there
       const way = hypot(x, z) > 0.1 ? (back ? atan2(x, z) : atan2(-x, -z)) : 0, turned = clamp(way * 0.62, -0.95, 0.95), sharp = 1 - 0.45 * rear;
-      const full = clamp((b.speed - 2.4) / 3, 0, 1), middle = 0.8, beat = cos(phase - middle), bounce = cos(2 * (phase - middle)), swing = cos(phase + 0.35);   // middle = the phase when a foot is right under the body
+      const other = b.own ? 0 : 1, calm = 1 - 0.6 * b.aim, bends = min(1, hypot(b.gx - x, b.gz - z)), full = clamp((b.speed - 2.4) / 3, 0, 1), middle = 0.8, beat = cos(phase - middle), bounce = cos(2 * (phase - middle)), swing = cos(phase + 0.35);   // middle = the phase when a foot is right under the body, other = seen by somebody else: the player looking down on the own body has calmer shoulders
       const lean = mix(-0.13, -0.24, full) * mix(1, 0.25, rear) * mix(1, 0.6, min(1, abs(way)));
       p.eyes.x = beat * 0.006; p.eyes.y = -0.045 - bounce * mix(0.018, 0.034, full); p.eyes.z = lean * 0.7;
       p.pelvis.pitch = lean - 0.02 - bounce * 0.025; p.pelvis.yaw = turned + swing * 0.08 * sharp; p.pelvis.roll = beat * 0.03;
-      p.chest.pitch = lean - 0.07 - bounce * 0.035 + b.pitch * 0.25; p.chest.yaw = turned * 0.22 - cos(phase + 0.1) * 0.085 * sharp; p.chest.roll = -beat * 0.016;
-      p.head.pitch = bounce * 0.02; p.head.roll = beat * 0.015;
-      // The weapon goes with the chest, a little later. Lowered in a hurry it is closer to the body, a rifle with its muzzle down
-      const free = 1 - b.aim, near = b.carry * free, long = clamp(b.grip - 0.155, 0, 0.26), late = cos(phase - 0.35);
-      p.hands.x = late * 0.022 * free; p.hands.y = -0.15 * near + cos(2 * (phase - middle) - 0.6) * -0.016 * free; p.hands.z = long * near;
-      p.hands.yaw = p.chest.yaw * 0.5 * free; p.hands.roll = -late * 0.05 * free; p.hands.pitch = -(long * 1.6) * near + bounce * 0.02 * free;
+      p.chest.pitch = lean - 0.07 - bounce * 0.035 + b.pitch * 0.25; p.chest.yaw = turned * 0.22 - cos(phase + 0.1) * mix(0.085, 0.15 * calm, other) * sharp; p.chest.roll = other ? -cos(phase - 0.45) * 0.04 * calm : -beat * 0.016;
+      if (other) { p.head.pitch = cos(2 * (phase - middle) - 0.7) * 0.035 * calm; p.head.roll = beat * 0.022; p.head.yaw = -cos(phase - 0.3) * 0.03 * calm; } else { p.head.pitch = bounce * 0.02; p.head.roll = beat * 0.015; }
+      // The weapon goes with the chest, a little later. Lowered in a hurry it is closer to the body
+      const free = 1 - b.aim, near = b.carry * free, late = cos(phase - 0.35);
+      p.hands.x = late * 0.032 * free; p.hands.y = -0.15 * near + cos(2 * (phase - middle) - 0.6) * -0.022 * free;
+      p.hands.yaw = p.chest.yaw * 0.5 * free; p.hands.roll = -late * 0.05 * free; p.hands.pitch = bounce * 0.02 * free;
+      // Both forearms come to a pistol from the sides, so it is a little away from the chest and lies over to the left. Any closer and the left wrist would break
+      const short = near * (1 - min(1, b.blade / 0.15));
+      p.hands.x -= 0.03 * short; p.hands.y -= 0.07 * short; p.hands.z -= 0.13 * short; p.hands.pitch += 0.15 * short; p.hands.yaw -= 0.06 * short; p.hands.roll += 0.45 * short;
       const travel = min(TRAVEL, 2 * b.long * MOST), stance = travel / (2 * b.long), size = travel / TRAVEL, low = mix(0.62, 1, full) * mix(1, 0.5, rear);
       for (const [side, o] of b.sides) {
         const f = p[side], u = cycle(phase, o), down = u < stance, k = down ? u / stance : (u - stance) / (1 - stance);
@@ -47,10 +50,11 @@ export const run = () => {
         // Backwards the same foot goes the other way, lands on its ball and hardly leaves the ground
         if (rear > 0) { far = mix(far, down ? (0.62 - k) * travel : mix(-0.38, 0.62, soft(k)) * travel, rear); pitch = mix(pitch, down ? -0.4 * (1 - soft(k * 2.5)) : mix(0.15, -0.4, soft(k)) - sin(PI * k) * 0.35, rear); high = mix(high, down ? 0 : sin(PI * k) * 0.13, rear); }
         // The narrower the quicker, one foot nearly in front of the other
-        const wide = o * mix(0.1, 0.055, full), s = sin(way), c = cos(way);
+        const wide = o * (mix(0.1, 0.055, full) + (0.035 * min(1, abs(turned)) + 0.07 * bends) * other), s = sin(way), c = cos(way);
         f.x = wide * c + x * far; f.z = hips - wide * s + z * far; f.y = high;
         f.pitch = pitch; f.roll = down ? 0 : o * 0.1 * sin(PI * k); f.yaw = wrap(way) * 0.92 - o * 0.03;
-        f.out = 0.03; f.down = down ? 1 : 0; f.slack = 0.16;
+        f.out = 0.03 + o * (turned + wrap(f.yaw - turned) / 2 - way) * other;   // the knee goes the way of the foot, also when the hips are not turned as far
+        f.down = down ? 1 : 0; f.slack = 0.16;
       }
     }
   };
