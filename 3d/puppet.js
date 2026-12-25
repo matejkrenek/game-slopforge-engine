@@ -284,7 +284,8 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
           const { hip, P: p, Q: q } = hips[side];
           hip.copy(p.thigh.copy(at['thigh_' + side]).multiplyScalar(k).applyQuaternion(Q.pelvis).add(P.pelvis));
           v.copy(p.foot);
-          if (leg(o, Q.pelvis, p, q, sized, floor) > 0.01) { missed = 1; tilt.premultiply(still.setFromUnitVectors(X.subVectors(p.foot, hip).normalize(), Y.subVectors(v, hip).normalize()).slerp(ONE, 0.4)); }
+          const over = leg(o, Q.pelvis, p, q, sized, floor);
+          if (over > 0.01) { missed = 1; still.setFromUnitVectors(X.subVectors(p.foot, hip).normalize(), Y.subVectors(v, hip).normalize()); tilt.premultiply(still.slerp(ONE, 1 - min(0.4, over / max(still.angleTo(ONE), 1e-4)))); }
         }
         if (turn > 1 || !missed) break;
         Q.pelvis.premultiply(tilt);   // a leg that goes further than its hip takes the pelvis with it

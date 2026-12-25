@@ -9,7 +9,7 @@
 const { sin, cos, min, max, abs, acos, sqrt, atan2, exp, hypot, sign, PI } = Math, RAD = PI / 180, SOFT = 0.88;
 
 export const HUMAN = {
-  back: { mid: 22, front: 62, back: 57, out: 36, in: 36, turn: [-48, 48] },         // the chest on the pelvis, bent forward is minus here: the bone goes up
+  back: { mid: 22, front: 62, back: 68, out: 36, in: 36, turn: [-48, 48] },         // the chest on the pelvis, bent forward is minus here: the bone goes up
   neck: { mid: 0, front: 60, back: 62, out: 45, in: 45, turn: [-80, 80] },
   shoulder: { mid: 60, front: 110, back: 105, out: 100, in: 75, turn: [-95, 95] },
   elbow: { mid: 74, front: 78, back: 74, out: 5, in: 5, turn: [-90, 90] },
@@ -105,7 +105,7 @@ export function strain(side, shoulder, elbow, wrist, chest) {
 // A leg whose foot is given. P and Q = places and turns of { thigh, shin, foot }: the hip P.thigh stays, P.shin is only where the knee looks to, P.foot is where the ankle should be. All three turns and both other places are written.
 //   size = { upper, lower, sole: m from the ankle down to the ground, heel, ball: m from it back and to the front }, floor = height the sole must not go under because of a limit
 // First the knee goes around the line from the hip to the foot to where the hip can turn, the foot stays. Then the heel goes up when the ankle does not bend enough. Only what is still over moves the foot. Returns how many radians the thigh would have to go further than the hip lets it
-const way = vec(), aim = vec(), knee = vec(), foot = vec(), pole = vec(), thigh = vec(), shin = vec(), low = vec(), was = quat(), hip = quat(), calf = quat(), sole = quat();
+const ASIDE = 110 * RAD, way = vec(), aim = vec(), knee = vec(), foot = vec(), pole = vec(), thigh = vec(), shin = vec(), low = vec(), was = quat(), hip = quat(), calf = quat(), sole = quat();
 const BENT = (HUMAN.knee.back - HUMAN.knee.mid) * RAD, FOLD = cos(BENT);
 function lowest(q, { sole: s, heel, ball }) { return min(onto(low, q, 0, -s, heel).y, onto(low, q, 0, -s, -ball).y); }
 export function leg(side, pelvis, P, Q, size, floor = -Infinity) {
@@ -119,6 +119,13 @@ export function leg(side, pelvis, P, Q, size, floor = -Infinity) {
   sub(thigh, P.shin, from); sub(shin, foot, P.shin); unit(thigh); unit(shin);
   k *= max(smooth(dot(pole, g) * 2 + 0.5), smooth((acos(max(-1, min(1, dot(thigh, shin)))) - 0.7) / 0.5));   // a knee that a blow broke through to the back is no way to look, one that is folded is
   pole.x = g.x + (pole.x - g.x) * k; pole.y = g.y + (pole.y - g.y) * k; pole.z = g.z + (pole.z - g.z) * k;
+  // Nobody has a knee behind the hip: one that looks there comes around by the front instead, so it never jumps from one side to the other. One that is folded kneels, there the line to the foot says nothing
+  onto(g, pelvis, 1, 0, 0); const nx = way.z * g.y - way.y * g.z, ny = way.x * g.z - way.z * g.x, nz = way.y * g.x - way.x * g.y, much = smooth((sqrt(nx * nx + ny * ny + nz * nz) - 0.3) / 0.3) * (1 - smooth((acos(max(-1, min(1, dot(thigh, shin)))) - 2) / 0.4));
+  g.x = nx; g.y = ny; g.z = nz; aside(g, g, way);
+  if (much > 0) {
+    unit(g); const c = dot(pole, g) / (sqrt(dot(pole, pole)) || 1), off = acos(max(-1, min(1, c)));
+    if (off > ASIDE) { const to = mix(off, ASIDE * (PI - off) / (PI - ASIDE), much); aside(pole, pole, g); unit(pole); const s = sin(to), c = cos(to); pole.x = g.x * c + pole.x * s; pole.y = g.y * c + pole.y * s; pole.z = g.z * c + pole.z * s; }
+  }
   const near = sqrt(u * u + l * l + 2 * u * l * FOLD), full = (u + l) * 0.999, rests = floor > -1e6 ? min(foot.y + lowest(was, size), floor) : -Infinity;   // as low as the sole was
   const flat = smooth((onto(low, was, 0, 1, 0).y - 0.6) / 0.3);
   let out = 0, aslant = 0;
