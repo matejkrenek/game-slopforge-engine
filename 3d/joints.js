@@ -1,6 +1,6 @@
 // How far the joints of a human go, one table for everything that moves a figure: moves on its feet, blows and falls. Only numbers, no three.js, runs in Node.
 //   limit('knee', 1, thigh, shin)   turns the quaternion `shin` back as far as a knee lets it, seen from the quaternion `thigh`, and says how many radians it was over (0 = it was all right). 1 = right side, -1 = left
-//   strain(side, shoulder, elbow, wrist, chest)   how many radians an arm is over what a shoulder and an elbow can do, nothing is changed. side = 1 or 'R', -1 or 'L', places in the world and the turn of the chest
+//   strain(side, shoulder, elbow, wrist, chest)   how many radians a shoulder is over what it can do in an arm whose elbow is there, nothing is changed. side = 1 or 'R', -1 or 'L', places in the world and the turn of the chest
 //   leg(...)   finds the knee for a foot so that hip, knee and ankle stay in their ranges, see below
 // Parts are those of puppet.js: the bone goes down -Y, the front looks to -Z, without a turn the figure stands straight with its arms down.
 //
@@ -98,8 +98,8 @@ export function strain(side, shoulder, elbow, wrist, chest) {
   if (bent < 1e-4) { g.x = 0; g.y = 0; g.z = -1; onto(g, chest, 0, 0, -1); if (abs(dot(g, a)) > 0.99) return 0; }
   chestTurn.x = chest.x; chestTurn.y = chest.y; chestTurn.z = chest.z; chestTurn.w = chest.w;
   facing(upper, a, g);
-  const { x, z, turn } = measure(j, o, chestTurn, upper), k = swung(j, x, z), t = wrung(j, -turn), most = (HUMAN.elbow.mid + HUMAN.elbow.front) * RAD;
-  return (k > 1 ? (1 - 1 / k) * hypot(x, z) : 0) + (t > 1 ? (1 - 1 / t) * abs(turn) : 0) * smooth(bent / 0.35) + max(0, atan2(bent, dot(a, b)) - most);   // a straight arm has no turn that could be seen
+  const { x, z, turn } = measure(j, o, chestTurn, upper), k = swung(j, x, z), t = wrung(j, -turn);
+  return (k > 1 ? (1 - 1 / k) * hypot(x, z) : 0) + (t > 1 ? (1 - 1 / t) * abs(turn) : 0) * smooth(bent / 0.35);   // a straight arm has no turn that could be seen
 }
 
 // A leg whose foot is given. P and Q = places and turns of { thigh, shin, foot }: the hip P.thigh stays, P.shin is only where the knee looks to, P.foot is where the ankle should be. All three turns and both other places are written.
