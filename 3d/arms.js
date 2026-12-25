@@ -95,7 +95,7 @@ function createArm(root, side, { shoulder, elbow, wrist, outside }) {
     return (far < CUT ? far + 2 * Math.PI : far) * mirror;
   }
   const arm = {
-    side, root, bones, meshes, mirror, shoulder: new THREE.Vector3(...shoulder), elbow: new THREE.Vector3(...elbow), wrist: [...wrist], elbowTime: 0.09, length: upperLength + foreLength, clear: null,   // how far this wrist bends, and how long the elbow takes to follow, s, clear(shoulder, elbow, wrist, dt) = moves the elbow out of the body, see contact.js
+    side, root, bones, meshes, mirror, shoulder: new THREE.Vector3(...shoulder), elbow: new THREE.Vector3(...elbow), wrist: [...wrist], elbowTime: 0.09, home: new THREE.Vector3(...shoulder), seated: outside ? 1 : 0, length: upperLength + foreLength, clear: null,   // how far this wrist bends, and how long the elbow takes to follow, s, clear(shoulder, elbow, wrist, dt) = moves the elbow out of the body, see contact.js, home = where the shoulder is without a body, seated = 1: it is in the joint of a body, 0: it comes from behind the eyes
     at: V(), turn: Q(), fingers: {}, joints: { shoulder: V(), elbow: V(), wrist: V() },   // where they are now, in the space of the arms
     // The rest of a finger's joint with angles added, for `bone` and for computing where a finger would be
     joint(name, k, a, out = Q()) {
@@ -128,7 +128,7 @@ function createArm(root, side, { shoulder, elbow, wrist, outside }) {
       // The elbow is heavy: it follows a moment later, so the wrist bends in every move and settles after it
       elbows.forEach((g, i) => { g.time = arm.elbowTime * 2; bend.setComponent(i, g.step(bend.getComponent(i), dt)); });
       // Of somebody who is seen it only turns around the line from the shoulder to the hand, a moment late: both bones keep their length and the arm stays in its joint
-      if (outside) {
+      if (arm.seated > 0.5) {
         end.copy(bend).sub(from); end.addScaledVector(way, -end.dot(way));
         if (end.lengthSq() < 1e-6) end.copy(pole);
         bend.copy(from).addScaledVector(way, along).addScaledVector(end.normalize(), out);
@@ -137,9 +137,9 @@ function createArm(root, side, { shoulder, elbow, wrist, outside }) {
       // A forearm goes nearly straight on from the hand. When the elbow would break the wrist, it moves, and the shoulder with it, nobody sees that one
       const grip = Q().copy(turn).multiply(BONE);
       end.subVectors(at, bend).applyQuaternion(turned.copy(grip).invert()).normalize();
-      if (!outside) {
+      if (arm.seated < 1) {
         const bent = bends[0].step(eased(Math.atan2(end.z, end.y), arm.wrist[0] * RAD), dt), aside = bends[1].step(eased(Math.asin(Math.max(-1, Math.min(1, end.x))), arm.wrist[1] * RAD), dt);
-        end.set(Math.sin(aside), Math.cos(aside) * Math.cos(bent), Math.cos(aside) * Math.sin(bent));
+        end.lerp(back2.set(Math.sin(aside), Math.cos(aside) * Math.cos(bent), Math.cos(aside) * Math.sin(bent)), 1 - arm.seated).normalize();
       }
       end.applyQuaternion(grip);
       bend.copy(at).addScaledVector(end, -foreLength);
