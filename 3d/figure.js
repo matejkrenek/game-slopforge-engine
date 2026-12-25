@@ -299,6 +299,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
     const plan = posture.vault?.plan;
     if (plan) left = 0.25; else if (!passed || (left -= step) <= 0) { passed = null; return person.walls; }
     if (!plan || passed === plan) return others;
+    if (plan.climb) { passed = plan; return others = person.walls.filter(b => !plan.things.includes(b)); }
     const { x, z, dx, dz, near, far, top } = passed = plan, end = far ?? near + 0.5, ax = x + dx * near, az = z + dz * near, bx = x + dx * end, bz = z + dz * end, ASIDE = 0.1;
     return others = person.walls.filter(({ min: a, max: b }) => b.y > top + 0.02 || max(ax, bx) + ASIDE < a.x || min(ax, bx) - ASIDE > b.x || max(az, bz) + ASIDE < a.z || min(az, bz) - ASIDE > b.z);
   }
