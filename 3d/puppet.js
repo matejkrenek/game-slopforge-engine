@@ -9,6 +9,7 @@ import { spring } from './spring.js';
 import { fallAt, fallOf, FALLS } from './falls.js';
 import { createBody } from './moves/body.js';
 import { createFlinch } from './flinch.js';
+import { facing, leg, limit, overTurn } from './joints.js';
 import { createRagdoll } from './ragdoll.js';
 
 const { sin, cos, min, max, abs, sqrt, PI, exp, hypot } = Math, soft = k => { k = max(0, min(1, k)); return k * k * (3 - 2 * k); }, mix = (a, b, k) => a + (b - a) * k;
@@ -18,7 +19,7 @@ const parentOf = name => { const [kind, side] = name.split('_'), p = PARENT[kind
 const LEGS = ['thigh', 'shin', 'foot'], PUSH = 13, HEAVY = { chest: 2.1, pelvis: 1.8, head: 0.9 };   // m/s a pistol gives to a point of the usual weight, times more where the blow is spread over more of them
 const BLOW = 0.72, LANDS = 0.4;   // s: how long a strike takes, when it lands
 
-const v = new THREE.Vector3(), w = new THREE.Vector3(), X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3(), q = new THREE.Quaternion(), r = new THREE.Quaternion(), e = new THREE.Euler(), m = new THREE.Matrix4(), size = new THREE.Vector3();
+const ONE = new THREE.Quaternion(), v = new THREE.Vector3(), w = new THREE.Vector3(), X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3(), q = new THREE.Quaternion(), r = new THREE.Quaternion(), e = new THREE.Euler(), m = new THREE.Matrix4(), size = new THREE.Vector3();
 // Turn of a part whose bone goes from a to b and whose front looks to `front`
 function along(to, a, b, front) {
   Y.subVectors(a, b).normalize();
@@ -114,7 +115,7 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
         if (dt <= 0) return;
         for (const n of PARTS) was[n].copy(P[n]);
         last = dt;
-        if (doll) { if (!doll.asleep) { doll.update(dt); topple(dt); lie(); } } else { walk(dt); giveWay(dt); }
+        if (doll) { if (!doll.asleep) { doll.update(dt); topple(dt); lie(); } } else { walk(dt); giveWay(dt); human(); }
         place();
       }
     };
@@ -266,6 +267,38 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
       const from = mid(new THREE.Vector3(), T, I.wristL, I.wristR), to = mid(new THREE.Vector3(), N, I.wristL, I.wristR);
       one.given = { from, to, turn: new THREE.Quaternion().setFromUnitVectors(mid(v, T, I.armL, I.armR).negate().add(from).normalize(), mid(w, N, I.armL, I.armR).negate().add(to).normalize()) };
     }
+    // --- What no move and no blow can do: every joint stays in the range of a human, see joints.js. The chest, the eyes and the arms of a person stay where they are, the pelvis goes after the legs
+    const hips = { R: { hip: new THREE.Vector3(), foot: new THREE.Vector3(), P: {}, Q: {} }, L: { hip: new THREE.Vector3(), foot: new THREE.Vector3(), P: {}, Q: {} } }, sized = {}, tilt = new THREE.Quaternion(), still = new THREE.Quaternion();
+    for (const s of ['R', 'L']) for (const n of LEGS) { hips[s].P[n] = P[`${n}_${s}`]; hips[s].Q[n] = Q[`${n}_${s}`]; }
+    const first = ['R', 'L'].flatMap(s => LEGS.map(n => ({ at: P[`${n}_${s}`], turn: Q[`${n}_${s}`], p: new THREE.Vector3(), q: new THREE.Quaternion() })));
+    function human() {
+      const k = one.scale, floor = one.position.y - (one.posture?.above ?? 0) * +!!one.posture?.air;
+      sized.upper = UPPER * k; sized.lower = LOWER * k; sized.sole = ANKLE * k; sized.heel = 0.055 * k; sized.ball = 0.135 * k;
+      for (const f of first) { f.p.copy(f.at); f.q.copy(f.turn); }
+      for (let turn = 0; ; turn++) {
+        // The back between them: the pelvis gives way
+        r.copy(Q.chest);
+        if (limit('back', 1, Q.pelvis, r) > 0 || turn || r.dot(Q.chest) < 0.999999) { Q.pelvis.premultiply(r.invert().premultiply(Q.chest)).normalize(); P.pelvis.copy(P.chest).sub(v.copy(at.chest).multiplyScalar(k).applyQuaternion(Q.pelvis)); }
+        let missed = 0;
+        tilt.identity();
+        if (turn) for (const f of first) { f.at.copy(f.p); f.turn.copy(f.q); }
+        for (const [side, o] of [['R', 1], ['L', -1]]) {
+          const { hip, P: p, Q: q } = hips[side];
+          hip.copy(p.thigh.copy(at['thigh_' + side]).multiplyScalar(k).applyQuaternion(Q.pelvis).add(P.pelvis));
+          v.copy(p.foot);
+          const over = leg(o, Q.pelvis, p, q, sized, floor);
+          if (over > 0.01) { missed = 1; still.setFromUnitVectors(X.subVectors(p.foot, hip).normalize(), Y.subVectors(v, hip).normalize()); tilt.premultiply(still.slerp(ONE, 1 - min(0.4, over / max(still.angleTo(ONE), 1e-4)))); }
+        }
+        if (turn > 1 || !missed) break;
+        Q.pelvis.premultiply(tilt);   // a leg that goes further than its hip takes the pelvis with it
+      }
+      limit('neck', 1, Q.chest, Q.head);
+      if (one.posture) return;
+      for (const [s, o] of [['_R', 1], ['_L', -1]]) {   // arms that hold nothing
+        limit('shoulder', o, Q.chest, Q['arm' + s]); P['fore' + s].copy(at['fore' + s]).multiplyScalar(k).applyQuaternion(Q['arm' + s]).add(P['arm' + s]);
+        limit('elbow', o, Q['arm' + s], Q['fore' + s]); P['hand' + s].copy(at['hand' + s]).multiplyScalar(k).applyQuaternion(Q['fore' + s]).add(P['fore' + s]);
+      }
+    }
     // --- Limp
     // Nobody who is dead stays sitting
     function topple(dt) {
@@ -308,8 +341,23 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
         const back = beyond(n++, bent < -2.4 ? 0 : -bent, 0), side = beyond(n++, abs(aside), ASIDE);
         if (back > 0) turnApart(p, after, before, B, Y.copy(X).multiplyScalar(sign), -back * 0.4);
         if (side > 0) turnApart(p, after, before, B, Y.crossVectors(X, w).normalize(), side * (aside > 0 ? 0.4 : -0.4));
+        // The way the limb closes is the front of its upper bone. When the hip or the shoulder cannot turn that far, the lower bone goes around the upper one, and one that broke through to the other side goes straight again
+        const angle = v.angleTo(w), much = soft((angle - 0.15) / 0.3);
+        if (much > 0) {
+          facing(root, v, Y.copy(w).multiplyScalar(-sign));
+          const arm = sign < 0, wrung = overTurn(arm ? 'shoulder' : 'hip', name.endsWith('R') ? 1 : -1, trunkOf(arm ? RIBS : HIPS, arm ? restRibs : restPelvis, r), root), far = abs(wrung), broken = angle < 1.2 ? soft((far - 1) / 0.5) : 0;
+          if (far > 0 && broken < 1) turnApart(p, after, TRUNK, B, v, (wrung > 0 ? -1 : 1) * min(0.12, far * 0.3) * much * (1 - broken));
+          if (broken > 0) turnApart(p, after, before, B, Y.crossVectors(w, v).normalize(), min(0.12, angle * 0.3) * much * broken);
+        }
+      }
+      // Feet: the toes stay in front of the shin
+      for (const [heel, toe, name, up] of SOLES) {
+        v.set(p[toe].x - p[heel].x, p[toe].y - p[heel].y, p[toe].z - p[heel].z).normalize(); w.copy(FORE).applyQuaternion(Q[name]);
+        const over = beyond(n++, v.angleTo(w), FLEX);
+        if (over > 0) turnApart(p, [toe], up, p[heel], v.cross(w).normalize(), over * 0.4);
       }
     }
+    const trunkOf = (F, rest, to) => to.setFromRotationMatrix(m.set(F[0], F[3], F[6], 0, F[1], F[4], F[7], 0, F[2], F[5], F[8], 0, 0, 0, 0, 1)).multiply(rest);
     // Turns two groups of points against each other about their joint. The figure as a whole neither moves nor turns by it
     function turnApart(p, after, before, joint, axis, angle) {
       const jx = joint.x, jy = joint.y, jz = joint.z, { x: ax, y: ay, z: az } = axis;
@@ -347,15 +395,18 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
         r.copy(q).invert().multiply(Q[name]);
         let turn = 2 * Math.atan2(r.x * rest.x + r.y * rest.y + r.z * rest.z, r.w * rest.length());
         turn -= Math.round(turn / (2 * PI)) * 2 * PI;
+        let free = most;
         if (c !== undefined) {   // the front of a thigh and of an upper arm is where the knee and the elbow point
           const sign = name.startsWith('arm') ? 1 : -1;
           v.set(p[b].x - (p[a].x + p[c].x) / 2, p[b].y - (p[a].y + p[c].y) / 2, p[b].z - (p[a].z + p[c].z) / 2).applyQuaternion(r.copy(q).invert());
           const much = soft(hypot(v.x, v.z) / one.scale / 0.06 - 0.3), want = Math.atan2(sign * v.x, sign * v.z) * -1;
           let off = want - turn; off -= Math.round(off / (2 * PI)) * 2 * PI;
-          if (abs(want) < most + 0.9) turn += max(-14 * last, min(14 * last, off * much * 0.5));   // one bent to the wrong side is on its way back
+          // An elbow or a knee that looks broken is worse than a shoulder that is turned too far until bends() has it back
+          turn += max(-40 * last, min(40 * last, off * much)); free += 2 * much;
         }
-        turn = max(-most, min(most, turn));
+        turn = max(-free, min(free, turn));
         Q[name].copy(q).multiply(r.setFromAxisAngle(w.copy(rest).normalize(), turn)).normalize();
+        if (name.startsWith('foot')) limit('ankle', name.endsWith('R') ? 1 : -1, Q[parentOf(name)], Q[name], false);
         const next = NEXT[name];
         if (next) P[next].copy(at[next]).multiplyScalar(one.scale).applyQuaternion(Q[name]).add(P[name]);
       }
@@ -383,13 +434,13 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
     .concat(sides(() => [['arm', 'elbow', , 0.045], ['elbow', 'wrist', , 0.038], ['wrist', 'palm'], ['hip', 'knee', , 0.07], ['knee', 'heel', , 0.05], ['heel', 'toe']]));
   // Shortest and longest distances, metres of a figure of the size 1: how far joints bend and what does not go through what
   const trunk = at.arm_R.y + at.chest.y - at.thigh_R.y, arm = -at.fore_R.y - at.hand_R.y;
-  const LIMITS = sides(() => [['hip', 'arm', trunk * 0.78, trunk * 1.12], ['arm', 'wrist', arm * 0.4], ['hip', 'heel', (UPPER + LOWER) * 0.42], ['knee', 'toe', LOWER * 0.86, LOWER * 1.16], ['elbow', 'palm', -at.hand_R.y + 0.09], ['elbow', 'waist', 0.2], ['wrist', 'waist', 0.17], ['knee', 'waist', 0.3], ['knee', 'arm', trunk * 0.72]])
+  const LIMITS = sides(() => [['hip', 'arm', trunk * 0.78, trunk * 1.12], ['arm', 'wrist', arm * 0.4], ['hip', 'heel', (UPPER + LOWER) * 0.42], ['knee', 'toe', LOWER * 0.86, LOWER * 1.34], ['elbow', 'palm', -at.hand_R.y + 0.09], ['elbow', 'waist', 0.2], ['wrist', 'waist', 0.17], ['knee', 'waist', 0.3], ['knee', 'arm', trunk * 0.72]])
     .concat([['kneeL', 'kneeR', 0.13, 0.6], ['heelL', 'heelR', 0.11], ['crown', 'waist', NECK.y * 0.95], ['crown', 'armL', 0.2], ['crown', 'armR', 0.2], ['hipL', 'armR', trunk * 0.84, trunk * 1.3], ['hipR', 'armL', trunk * 0.84, trunk * 1.3]].map(([a, b, ...x]) => [I[a], I[b], ...x]));
   // On its feet: how strongly muscles keep each point in its place, the weapon keeps both hands together
   const HOLD = { hip: 170, waist: 180, arm: 170, neck: 170, base: 190, crown: 190, elbow: 150, wrist: 150, palm: 150, knee: 120, heel: 0, toe: 0 };
   const LIVELY = { points: Object.entries(J).map(([k, [, , , weight]]) => { const hold = HOLD[k.replace(/[LR]$/, '')]; return { w: hold ? 1 / weight : 0, hold }; }), sticks: [...STICKS, [I.wristL, I.wristR], [I.hipL, I.neck], [I.hipR, I.neck]], feet: [[I.heelL, I.toeL], [I.heelR, I.toeR]], hips: [I.hipL, I.hipR] };
   // part, from, to, its rest direction, the end of the next bone for the upper one of a limb, radians it turns about itself. Upper ones come first
-  const DOWN = new THREE.Vector3(0, -1, 0), BONES = [['head', I.base, I.crown, CROWN, undefined, 0.9], ...['L', 'R'].flatMap(s => [['arm', 'elbow', 'arm_', DOWN, 'wrist', 1.5], ['elbow', 'wrist', 'fore_', DOWN, , 0.1], ['wrist', 'palm', 'hand_', PALM, , 1], ['hip', 'knee', 'thigh_', DOWN, 'heel', 1.4], ['knee', 'heel', 'shin_', DOWN, , 0.1], ['heel', 'toe', 'foot_', TOE, , 0.25]].map(([a, b, n, rest, c, most]) => [n + s, I[a + s], I[b + s], rest, I[c + s], most]))];
+  const DOWN = new THREE.Vector3(0, -1, 0), BONES = [['head', I.base, I.crown, CROWN, undefined, 0.9], ...['L', 'R'].flatMap(s => [['arm', 'elbow', 'arm_', DOWN, 'wrist', 1.66], ['elbow', 'wrist', 'fore_', DOWN, , 0.1], ['wrist', 'palm', 'hand_', PALM, , 1], ['hip', 'knee', 'thigh_', DOWN, 'heel', 1.1], ['knee', 'heel', 'shin_', DOWN, , 0.1], ['heel', 'toe', 'foot_', TOE, , 0.25]].map(([a, b, n, rest, c, most]) => [n + s, I[a + s], I[b + s], rest, I[c + s], most]))];
   const AHEAD = Object.fromEntries(Object.entries({ arm: 1, thigh: 0.84, fore: 1.2, shin: -1.2 }).map(([n, k]) => [n, new THREE.Quaternion().setFromAxisAngle(v.set(1, 0, 0), k)]));
   const NEXT = Object.fromEntries(['L', 'R'].flatMap(s => [['arm', 'fore'], ['fore', 'hand'], ['thigh', 'shin'], ['shin', 'foot']].map(([a, b]) => [`${a}_${s}`, `${b}_${s}`])));
   // Joints of a limp one: [the joint, point after it, on which part, middle of the cone in that part, its half in radians, points that move with it, those on the other side]
@@ -424,6 +475,8 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
     return TENSION.filter(([n]) => !off || n !== 'neck').map(([n, s, of, rate, first, fade, hold]) => [of, rate, kind === 'head' || side && s === side && LEGS.includes(n) === legs ? rate : first, fade * (0.8 + Math.random() * 0.4), hold]);
   }
   const HINGES = sides(s => [['arm', 'elbow', 'arm_' + s, -1], ['hip', 'knee', 'thigh_' + s, 1]]).map(([a, b, n, sign]) => [a, b, I[(sign > 0 ? 'heel' : 'wrist') + n.at(-1)], n, sign, sign > 0 ? [I['heel' + n.at(-1)], I['toe' + n.at(-1)]] : [I['wrist' + n.at(-1)], I['palm' + n.at(-1)]], [a, b]]);
+  // Toes of a limp foot, from the heel, seen from the shin: hanging a little, and how far they go from there
+  const SOLES = sides(s => [['heel', 'toe', 'shin_' + s]]).map(([a, b, n]) => [a, b, n, [a, I['knee' + n.at(-1)]]]), FORE = TOE.clone().normalize().applyAxisAngle(X.set(1, 0, 0), -14 * PI / 180), FLEX = 40 * PI / 180;
   const ENDS = { pelvis: [I.hipL, I.waist], chest: [I.waist, I.neck], head: [I.base, I.crown], ...Object.fromEntries(BONES.slice(1).map(([n, a, b]) => [n, [a, b]])) };
 
   const AROUND = { pelvis: [I.hipL, I.hipR, I.waist], chest: [I.waist, I.armL, I.armR, I.neck, I.hipL, I.hipR], head: [I.base, I.crown, I.neck] };
