@@ -1,5 +1,5 @@
 // Where a line goes into clothes as they are bent right now, to a millimetre: for the own body of the player, whose stiff parts for bullets are thinner than what is seen and leave gaps in the joints. For one shot, not for every frame.
-//   const pierce = createPierce(() => meshes); pierce.ready(geometry) for new clothes; pierce.moved() after every move of the bones; pierce.find(from, way, far) = { point, normal, distance, bone: name of the bone that holds the cloth there } or null
+//   const pierce = createPierce(() => meshes, { but: /names of bones whose cloth does not count/ }); pierce.ready(geometry) for new clothes; pierce.moved() after every move of the bones; pierce.find(from, way, far) = { point, normal, distance, bone: name of the bone that holds the cloth there } or null
 // Skinned meshes only, their bones have to be where they were drawn. Cloth is asked in patches, so a question takes a small part of a ms
 import * as THREE from 'three';
 import { later } from './surfaces.js';
@@ -26,7 +26,7 @@ function* cut(geometry) {
   patches.set(geometry, list);
 }
 
-export function createPierce(meshes) {
+export function createPierce(meshes, { but = null } = {}) {
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3();
   const kept = new WeakMap();   // geometry: places of its corners in the world and after which move they were computed, the same seen along the line and in which question
   let turn = 0, move = 1;
@@ -76,9 +76,11 @@ export function createPierce(meshes) {
         if (d < 0 || d > (best?.distance ?? far)) return;
         let bone = 0;
         for (let n = 1; n < 4; n++) if (skinWeight.getComponent(i, n) > skinWeight.getComponent(i, bone)) bone = n;
+        const { name } = skeleton.bones[skinIndex.getComponent(i, bone)];
+        if (but?.test(name)) return;
         const at = (to, o) => to.set(0, 0, 0).addScaledVector(right, seen[o]).addScaledVector(up, seen[o + 1]).addScaledVector(way, seen[o + 2]);
         at(a, A); at(b, B).sub(a); at(c, C).sub(a);
-        best = { distance: d, normal: new THREE.Vector3().crossVectors(b, c).normalize(), bone: skeleton.bones[skinIndex.getComponent(i, bone)].name };
+        best = { distance: d, normal: new THREE.Vector3().crossVectors(b, c).normalize(), bone: name };
       }
     }
     if (!best) return null;

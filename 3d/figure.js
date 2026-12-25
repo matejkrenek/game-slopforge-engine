@@ -9,6 +9,7 @@
 //   figure.onHit = ({ part, at, normal, way, power, deadly, limp, blunt }) => ... after every blow, also into one who lies there (limp). blunt = no bullet but a kick or a push, given to hit() and fall(): it hurts and does not bleed. at, normal = Vector3 in the world on the parts that bullets hit, null = nobody knows; deadly = he falls because of it
 // The player can have the same body: createFigure(stage, { own: true, ... }). Who looks down sees it from the neck to the shoes, without the arms, those are the ones of first person. Its whole shadow falls into the world with those of the real arms
 //   and the weapon, figure.meet(from, way, far) is where a line meets what is seen of it, and figure.targets are where bullets of others hit the player. It never moves the arms of first person: figure.pose(dt, gun.hands.arms); gun.update(dt); figure.draw(dt); show(false) hides it with its shadow
+//   With person.truth it is true first person: the body moves as the one of anybody else, its arms go from its own shoulders to the weapon and the eyes of the player are in its head, see embody() in person.js. While it is not shown the hands of first person are as ever
 // model = a skinned body without hands on a skeleton with the usual names of HumanIK and Mixamo: Hips > Spine > Spine1 > Spine2 > Neck > Head, Spine2 > RightShoulder > RightArm > RightForeArm > RightForeArmRoll > RightHand,
 //   Hips > RightUpLeg > RightLeg > RightFoot > RightToeBase and the same with Left. It may stand in any pose with its front to -Z, bones may have any axes. Those that are missing are left out, only Hips, Spine2, Head and the limbs must be there.
 //   RightForeArmRoll is the lower half of the forearm, it turns with the hand. Bones of the arms have the axes of those in the model of the arms (arms.js): +Y to the end, +Z the back of the hand.
@@ -25,7 +26,7 @@ import { loadModel } from './models.js';
 import { createPierce } from './pierce.js';
 import { createPerson } from './person.js';
 import { keyOf, openPiece } from './pieces.js';
-import { SHADE } from './picture.js';
+import { HELD, SHADE } from './picture.js';
 import { createPuppets } from './puppet.js';
 import { glide } from './spring.js';
 import { createStains } from './stains.js';
@@ -202,21 +203,30 @@ function fit(geometry, from, to) {
 }
 
 // What the player sees of the own body: the same piece without triangles of the head and the arms. They would be right in the eyes, and the arms of first person are drawn by another camera, so they are never at the same place
-const UNSEEN = /^(Neck|Head|(Right|Left)Arm)$/, open = new WeakMap();   // with everything on them
+const UNSEEN = /^(Neck|Head|(Right|Left)Arm)$/, open = [new WeakMap(), new WeakMap()];   // with everything on them
 const unseen = bone => !!bone?.isBone && (UNSEEN.test(bone.name) || unseen(bone.parent));
+const LOW = /(Hips|Leg|Foot|ToeBase)$/;
 const onNeck = bone => !!bone?.isBone && (/^(Neck|Head)$/.test(bone.name) || onNeck(bone.parent));   // a collar goes away with only a little of it, it is right under the eyes
-function withoutArms(geometry, skeleton) {
-  if (open.has(geometry)) return open.get(geometry);
-  const { index, attributes: { skinIndex: bone, skinWeight: weight, position } } = geometry, away = skeleton.bones.map(b => unseen(b) ? onNeck(b) ? 3 : 1 : 0), gone = new Uint8Array(position.count), left = [];
+// whole = with the arms, only the head is away, for eyes that are in it
+function ofOwn(geometry, skeleton, whole) {
+  const known = open[+whole];
+  if (known.has(geometry)) return known.get(geometry);
+  const { index, attributes: { skinIndex: bone, skinWeight: weight, position } } = geometry, away = skeleton.bones.map(b => onNeck(b) ? 3 : !whole && unseen(b) ? 1 : 0), gone = new Uint8Array(position.count), left = [];
   for (let i = 0; i < position.count; i++) { let k = 0; for (let n = 0; n < 4; n++) k += away[bone.getComponent(i, n)] * weight.getComponent(i, n); gone[i] = k > 0.8 ? 1 : 0; }
   for (let i = 0; i < (index ?? position).count; i += 3) { const [a, b, c] = [0, 1, 2].map(n => index ? index.getX(i + n) : i + n); if (!gone[a] && !gone[b] && !gone[c]) left.push(a, b, c); }
   const out = new THREE.BufferGeometry();
   Object.assign(out.attributes, geometry.attributes);   // the same numbers on the graphics card, only another list of triangles and of bones:
   // what is left of the shoulders and the collar stays with the chest. The arms reach for the hands of first person, so the edge would be torn after them
-  const chest = skeleton.bones.findIndex(b => b.name === 'Spine2'), hold = skeleton.bones.map((b, i) => away[i] || /Shoulder$/.test(b.name) ? chest : i), held = out.attributes.skinIndex = bone.clone();
+  const chest = skeleton.bones.findIndex(b => b.name === 'Spine2'), hold = skeleton.bones.map((b, i) => away[i] || !whole && /Shoulder$/.test(b.name) ? chest : i), held = out.attributes.skinIndex = bone.clone();
   for (let i = 0; i < held.count; i++) held.setXYZW(i, hold[bone.getX(i)], hold[bone.getY(i)], hold[bone.getZ(i)], hold[bone.getW(i)]);
   out.setIndex(left);
-  open.set(geometry, out);
+  out.userData = { empty: !left.length, low: left.every(i => LOW.test(skeleton.bones[bone.getX(i)].name)) };   // low = only on the legs
+  if (whole) {   // see VEIL
+    const upper = skeleton.bones.map(b => /(Right|Left)Arm$/.test(b.name)), lower = skeleton.bones.map(b => /ForeArm(Roll)?$/.test(b.name)), ahead = new Float32Array(position.count);
+    for (let i = 0; i < ahead.length; i++) { let a = 0, b = 0; for (let n = 0; n < 4; n++) { const o = bone.getComponent(i, n), k = weight.getComponent(i, n); if (upper[o]) a += k; if (lower[o]) b += k; } ahead[i] = AHEAD[0] + (AHEAD[1] - AHEAD[0]) * min(1, 6 * a * b); }
+    out.setAttribute('ahead', new THREE.BufferAttribute(ahead, 1));
+  }
+  known.set(geometry, out);
   return out;
 }
 
@@ -224,38 +234,58 @@ function withoutArms(geometry, skeleton) {
 const partOf = name => { const s = name.startsWith('Right') ? '_R' : '_L'; return /(Foot|ToeBase)$/.test(name) ? 'foot' + s : /UpLeg/.test(name) ? 'thigh' + s : /Leg/.test(name) ? 'shin' + s : name === 'Hips' ? 'pelvis' : 'chest'; };
 
 // Who looks down looks right into the holes that are left there, and into the waist of the trousers, so the body is full. Only a hem and a cuff stay open, they look down
-const LID = { wants: ({ main, up }) => !/(Leg|Foot|ToeBase)$/.test(main.name) && up.y > -0.8 };
+const LID = { wants: ({ main, up }) => !/(Leg|Foot|ToeBase|ForeArm|Hand)$/.test(main.name) && up.y > -0.8 };
+
+// A little nearer than the clothes, on the same rays: a glove goes up to the elbow and would come through where the cloth is bent sharply
+const VEIL = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide }), AHEAD = [0.015, 0.06];   // m, at an elbow
+VEIL.onBeforeCompile = shader => { shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>\n\tgl_Position = projectionMatrix * vec4(mvPosition.xyz * (1.0 - min(0.5, ahead / length(mvPosition.xyz))), 1.0);`).replace('#include <common>', '#include <common>\nattribute float ahead;'); };
+
+// In a deep fold of a bent sleeve the cloth lies inside out. Its place in the shadow map would be under itself, so right before the eyes there would be a black hole
+function litInside(material) {
+  const before = material.onBeforeCompile, key = material.customProgramCacheKey();
+  material.onBeforeCompile = (shader, renderer) => { before.call(material, shader, renderer); shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>', '#define receiveShadow (receiveShadow && gl_FrontFacing)\n#include <lights_fragment_begin>'); };
+  material.customProgramCacheKey = () => 'inside ' + key;
+}
 
 export async function createFigure(actor, { model, parts, tint = {}, spots = {}, lift = {}, scale = 1, own = false, picture = actor.picture }) {
   const { scene, person } = actor, [body, inside] = await Promise.all([loadModel(model), loadModel(parts)]), puppets = createPuppets(scene, inside, { most: 1, solids: person.walls, onThud: (one, part, speed, at) => figure.onThud?.(part, speed, at) });
   for (const o of puppets.sheets) o.visible = false;
   const one = puppets.add({}), rig = createRig(body.root, inside), painted = new Map(), worn = new Map(), m = new THREE.Matrix4(), v = new THREE.Vector3(), w = new THREE.Vector3(), q = new THREE.Quaternion(), X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3(), flat = new THREE.Quaternion();
-  one.scale = scale; one.steady = own;   // the eyes of the player do not go with the body
+  const alone = () => own && !person.embodied;   // first person without the body: the eyes and the hands do not go with it
+  one.scale = scale; one.steady = own;
   body.root.traverse(o => {
     if (!o.isSkinnedMesh) return;
     o.frustumCulled = false; o.material = o.material.clone();
-    if (own) { o.layers.set(SHADE); o.castShadow = true; }
+    if (own) { o.layers.set(SHADE); o.castShadow = true; litInside(o.material); }
     painted.set(o.name, o.material);
     if (lift[o.name] && !own) { o.material.emissiveMap = o.material.map; o.material.emissive.copy(o.material.color); o.material.emissiveIntensity = lift[o.name]; }   // the shade under a cap would swallow the eyes
     worn.set(o.name, { mesh: o, first: { geometry: o.geometry, material: { ...o.material } }, key: '', wanted: 0, there: false, color: [], going: Promise.resolve(true), piece: null });
   });
   // The player sees the own clothes as other meshes than those that cast the shadow: the shadow has its head and arms, and it never falls on the hands of first person
   if (own) for (const it of worn.values()) {
-    const { mesh } = it, seen = it.seen = new THREE.SkinnedMesh(withoutArms(mesh.geometry, mesh.skeleton), mesh.material);
+    const { mesh } = it, seen = it.seen = new THREE.SkinnedMesh(ofOwn(mesh.geometry, mesh.skeleton, false), mesh.material);
     seen.name = mesh.name + ' seen'; seen.frustumCulled = false; seen.receiveShadow = true;
     seen.bind(mesh.skeleton, mesh.bindMatrix);
     mesh.parent.add(seen);
     seen.position.copy(mesh.position); seen.quaternion.copy(mesh.quaternion); seen.scale.copy(mesh.scale);
     closeRims(seen, LID);
+    // The hands and the weapon are drawn over the world. When the eyes are in the head the same clothes stand before them with no colour, only as something that is in the way: a hand comes out of its sleeve
+    const veil = it.veil = new THREE.SkinnedMesh(seen.geometry, VEIL);
+    veil.name = mesh.name + ' veil'; veil.frustumCulled = veil.visible = false; veil.renderOrder = -1; veil.layers.set(HELD);
+    veil.bind(mesh.skeleton, mesh.bindMatrix);
+    mesh.parent.add(veil);
+    veil.position.copy(mesh.position); veil.quaternion.copy(mesh.quaternion); veil.scale.copy(mesh.scale);
+    closeRims(veil, LID);
   }
-  const pierce = own ? createPierce(() => [...worn.values()].map(it => it.seen)) : null, drawn = new THREE.Vector3(), since = new THREE.Vector3();   // drawn = where it stood when its bones were set
+  const pierce = own ? createPierce(() => [...worn.values()].map(it => it.seen), { but: /Arm|Hand/ }) : null, drawn = new THREE.Vector3(), since = new THREE.Vector3();   // drawn = where it stood when its bones were set
   if (own) for (const it of worn.values()) pierce.ready(it.seen.geometry);
   const eyes = own ? null : createEyes(rig.bones, person);
   scene.add(body.root);
   const stains = own ? null : createStains(body.root);
   const reach = { R: { elbow: new THREE.Vector3(), wrist: new THREE.Vector3(), palm: new THREE.Vector3() }, L: { elbow: new THREE.Vector3(), wrist: new THREE.Vector3(), palm: new THREE.Vector3() } };
   const posture = { eyes: new THREE.Vector3(), pitch: 0, lean: 0, crouch: 0, slide: 0, aim: 0, carry: 0, grip: 0.4, air: false, gait: person.gait, arms: null };
-  let limp = false, arms = null, dressed = false, step = 0;
+  const sight = new THREE.Vector3();
+  let there = true, limp = false, arms = null, dressed = false, step = 0;
   // The body is solid for its arms and its weapon. The shape is taken from the clothes when they are worn for the first time and after every change
   const contact = createContact(), shown = new THREE.Matrix4(), unshown = new THREE.Matrix4(), moved = new THREE.Matrix4(), S = new THREE.Vector3(), E = new THREE.Vector3(), W = new THREE.Vector3(), apart = new THREE.Vector3(), load = { of: null, corners: [], points: [], way: new THREE.Vector3(), long: 0 };
   contact.strain = (s, shoulder, elbow, wrist) => Math.max(0, strain(s, shoulder, elbow, wrist, one.turns.chest) - 0.05);   // see joints.js. The last 3 degrees are left to the holds as they are
@@ -273,7 +303,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
     return others = person.walls.filter(({ min: a, max: b }) => b.y > top + 0.02 || max(ax, bx) + ASIDE < a.x || min(ax, bx) - ASIDE > b.x || max(az, bz) + ASIDE < a.z || min(az, bz) - ASIDE > b.z);
   }
   function wallsOf() {
-    const { parts: P, turns: Q, position: at, scale: k } = one, some = !own && contact.near(solids(), at, at.y, step) > 0;
+    const { parts: P, turns: Q, position: at, scale: k } = one, some = !alone() && contact.near(solids(), at, at.y, step) > 0;
     if (!some && !room.on) return false;
     const { from, trunk, body, to } = room;
     from.set(at.x, max(P.chest.y, at.y + 0.2), at.z);
@@ -367,7 +397,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
       }
     }
     if (tight) { legsOf(); rig.solid(one, contact); }
-    if (own) return;
+    if (alone()) return;
     if (tight && passed) contact.near(person.walls, one.position, one.position.y, step);   // the arms and the weapon do not go through it either
     person.hand.updateWorldMatrix(true, false);
     moved.multiplyMatrices(one.shift, person.hand.matrixWorld);
@@ -414,8 +444,9 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
       load.of = held; load.corners = held ? cornersOf(held) : []; load.long = load.corners.reduce((far, c) => max(far, -c.z), 0) - load.corners.reduce((far, c) => min(far, -c.z), 0);
       load.points = [...load.corners.map(() => { const at = new THREE.Vector3(); return { from: new THREE.Vector3(), at, r: 0.004, stock: at }; }), ...SIDES.flatMap(() => [WRIST, 0.045].map((r, i) => ({ from: new THREE.Vector3(), at: new THREE.Vector3(), r, wrist: !i })))];
     }
-    person.hand.updateWorldMatrix(true, false); moved.copy(person.hand.matrixWorld).invert();
+    person.hand.updateWorldMatrix(true, false); moved.copy(person.hand.matrixWorld).invert();   // of the hand as it is drawn
     if (held) { held.updateWorldMatrix(true, false); m.multiplyMatrices(moved, held.matrixWorld); load.way.set(0, 0, -1).transformDirection(m); load.corners.forEach((c, i) => load.points[i].from.copy(c).applyMatrix4(m)); }
+    if (own) person.unmoved(moved.copy(person.hand.matrixWorld)).invert();   // `reach` is where the person has the hands
     let i = load.corners.length;
     for (const [s] of SIDES) for (const n of ['wrist', 'palm']) load.points[i++].from.copy(reach[s][n]).applyMatrix4(moved);
   }
@@ -427,6 +458,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
     stains,                                                          // blood on the clothes, see blood.js. null = nobody sees them
     onThud: null,                                                    // (part, speed, [x, y, z]) something of him hits the ground
     get limp() { return limp; },
+    get apart() { return apartness; },
     // The colour of one mesh of the model, multiplied with its picture. A list of four colours = camouflage, for meshes that have their `spots`, see dye.js. at = another picture of the spots, for a piece that was put on
     paint(name, color, at = spots[name]) {
       const mat = painted.get(name);
@@ -447,6 +479,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
     // The body goes under the eyes of the person and the arms get their shoulders. After the person moved, before the weapon
     pose(dt, worn = arms) {
       arms = worn; step = dt;
+      if (own) inhabit(person.truth && there && !limp);
       if (!limp) {
         const { position, yaw, camera } = person, { vx, vz } = person.gait;
         one.position.copy(position); one.yaw = yaw; one.vx = vx; one.vz = vz;
@@ -457,16 +490,25 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
       puppets.update(dt);
       if (room.on) for (const [s] of SIDES) room.turned[s].copy(one.turns['foot_' + s]);
       if (own && arms) for (const [, side] of SIDES) for (const o of arms[side].meshes) if (o.name === 'sleeve') o.userData.inner = true;   // it casts on the hands, into the world the sleeve of the body does
-      if (!arms || limp || own) return;
+      if (!arms || limp || alone()) return;
       arms.root.updateWorldMatrix(true, false);
       m.copy(arms.root.matrixWorld);
       m.premultiply(carried());
       shown.copy(m); unshown.copy(m.invert());
+      if (own) {
+        // On the back, looking past the head: the view is the other way up than the face, so the arms would come from above right before the eyes
+        v.set(0, 1, 0).applyQuaternion(one.turns.head);
+        q.setFromEuler(look.set(person.pitch, person.yaw, 0, 'YXZ')); q.premultiply(person.turned);
+        over.step(max(0, min(1, (0.3 - v.dot(w.set(0, 1, 0).applyQuaternion(q))) / 0.5)), dt);
+        apartness = max(person.bent, over.x < 0.01 ? 0 : over.x);
+      }
       for (const [s, side] of SIDES) {
         arms[side].shoulder.copy(one.parts['arm_' + s]).applyMatrix4(m);
         arms[side].clear = clearOf(s);
-        for (const o of arms[side].meshes) if (o.name === 'sleeve') o.visible = false;
+        if (own) { const { shoulder } = arms[side], k = apartness * apartness * (3 - 2 * apartness); shoulder.lerp(arms[side].home, k); arms[side].seated = 1 - k; if (k) arms[side].clear = null; }   // then, and bent over some work, the arms are those of first person
+        else for (const o of arms[side].meshes) if (o.name === 'sleeve') o.visible = false;
       }
+      if (own) person.embody(one.shift, sight.copy(one.body.b.size.eyes).multiplyScalar(one.scale).applyQuaternion(one.turns.head).add(one.parts.head), dt);
     },
     // After the weapon: everything where it is drawn
     draw(dt = 0) {
@@ -474,12 +516,13 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
         arms.root.updateWorldMatrix(true, false);
         if (limp && !own) lie(dt);
         for (const [s, side] of SIDES) {
-          const arm = arms[side], r = reach[s], to = arms.root.matrixWorld;
+          const arm = arms[side], r = reach[s], to = shown.copy(arms.root.matrixWorld);
+          if (own) person.unmoved(to);
           r.elbow.copy(arm.joints.elbow).applyMatrix4(to); r.wrist.copy(arm.joints.wrist).applyMatrix4(to);
           r.palm.set(0, 0, -0.1).applyQuaternion(arm.turn).add(arm.joints.wrist).applyMatrix4(to);
         }
-        if (!limp && !own) weigh();
-        if (!limp) { posture.arms = reach; posture.grip = v.subVectors(reach.R.wrist, person.camera.position).dot(w.set(-Math.sin(person.yaw), 0, -Math.cos(person.yaw))); }
+        if (!limp && !alone()) weigh();
+        if (!limp) { posture.arms = reach; posture.grip = v.subVectors(reach.R.wrist, posture.eyes).dot(w.set(-Math.sin(person.yaw), 0, -Math.cos(person.yaw))); }
         // The body (one.shift) and blows move the weapon with the hands. The animation above does not know about it, otherwise it would go on and on
         if (!limp && !own) {
           const { hand } = person;
@@ -489,7 +532,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
       }
       arms?.root.updateMatrixWorld(true);
       eyes?.update(dt, limp || !posture.arms ? null : seen());
-      rig.set(one, arms, limp, own, limp ? null : outOf);
+      rig.set(one, arms, limp, alone(), limp ? null : outOf);
       if (posture.stunt && arms && !limp) keep();
       if (own) { glance(); pierce.moved(); drawn.copy(one.position); }
     },
@@ -516,22 +559,40 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
       posture.arms = null; contact.clear(); girdle.clear(); room.on = false; for (const n of ['body', 'gun', 'R', 'L']) room[n].set(0, 0, 0); room.across.set(0);
       eyes?.open();
     },
-    show(on) { body.root.visible = on; if (own) actor.picture.shade = on; else person.hand.visible = on; }
+    show(on) { body.root.visible = there = on; if (own && !on) inhabit(false); if (own) actor.picture.shade = on; else person.hand.visible = on; }
   };
+  // Into the body or out of it, see person.js. Nothing of how it was before counts any more
+  function inhabit(on) {
+    if (person.embodied === !!on) return;
+    person.inhabit(on);
+    one.steady = !person.embodied; one.eyed = person.embodied; posture.arms = null; contact.clear(); one.body.clear();
+    for (const it of worn.values()) show(it);
+    if (!on && arms) for (const [, side] of SIDES) { const arm = arms[side]; arm.shoulder.copy(arm.home); arm.seated = 0; arm.clear = null; }
+  }
+  function show({ mesh, seen, veil }) { for (const o of [seen, veil]) { o.geometry = ofOwn(mesh.geometry, mesh.skeleton, person.embodied); closeRims(o, LID); } pierce.ready(seen.geometry); }
+  let apartness = 0;   // 0 = the arms are those of the body, 1 = those of first person
+  const over = glide(0.08), look = new THREE.Euler();
   // The own body costs nothing in a picture where none of it is
-  const view = new THREE.Frustum(), ball = new THREE.Sphere(), near = ['Hips', 'Spine2', ...['Right', 'Left'].flatMap(s => ['UpLeg', 'Leg', 'Foot'].map(n => s + n))].map(n => rig.bones[n]);
+  const view = new THREE.Frustum(), ball = new THREE.Sphere(), near = ['Hips', 'Spine2', 'RightForeArm', 'LeftForeArm', 'RightHand', 'LeftHand', ...['Right', 'Left'].flatMap(s => ['UpLeg', 'Leg', 'Foot'].map(n => s + n))].map(n => rig.bones[n]);
   function glance() {
-    const { camera } = person, on = !limp && person.bent < 0.01;   // bent over a table the eyes are not where the neck is
+    const { camera } = person, on = !limp && (person.embodied ? apartness : person.bent) < 0.01;   // bent over a table the eyes are not where the neck is
     view.setFromProjectionMatrix(m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-    const seen = on && near.some(bone => { ball.center.setFromMatrixPosition(bone.matrixWorld); ball.radius = 0.32; return view.intersectsSphere(ball); });
-    for (const it of worn.values()) it.seen.visible = seen;
+    const inHead = on && person.embodied, looks = (bone, i) => {
+      const small = i > 1 && i < 6;   // an arm, those of first person are drawn anyway
+      if (small && !inHead) return false;
+      ball.center.setFromMatrixPosition(bone.matrixWorld); ball.radius = small ? 0.16 : 0.32;
+      return view.intersectsSphere(ball);
+    };
+    const seen = on && near.some(looks), low = seen && (!inHead || near.some((bone, i) => (i < 1 || i > 5) && looks(bone, i)));
+    for (const it of worn.values()) { const { empty, low: legs } = it.seen.geometry.userData; it.seen.visible = !empty && (legs ? low : seen); it.veil.visible = inHead && it.seen.visible; }
+    if (arms) for (const [, side] of SIDES) for (const o of arms[side].meshes) if (o.name === 'sleeve') o.visible = !inHead;   // the arms of the body are there
   }
   const PICTURES = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap'];
   function put(it, name, geometry, material) {
     const { material: mat } = it.mesh, was = mat.side + PICTURES.map(k => +!!mat[k]).join('');   // it stays, blood and colours are drawn in it
     if (it.mesh.geometry !== geometry) dressed = false;
     it.mesh.geometry = geometry;
-    if (it.seen) { it.seen.geometry = withoutArms(geometry, it.mesh.skeleton); closeRims(it.seen, LID); pierce.ready(it.seen.geometry); }
+    if (it.seen) show(it);
     for (const k of [...PICTURES, 'roughness', 'metalness', 'side']) mat[k] = material[k];
     if (mat.emissiveMap) mat.emissiveMap = material.map;
     if (was !== mat.side + PICTURES.map(k => +!!mat[k]).join('')) mat.needsUpdate = true;   // only then it is another program

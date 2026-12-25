@@ -31,6 +31,7 @@ const REACH = 0.2, LANDS = 0.16;   // s before the ground when the legs reach fo
 const DEEP = 0.062, DEEPEST = 0.26;   // m the body goes down for every m/s of the fall, on top of what person.js does with the eyes
 // The upper body, only from the outside: [chest pitch, head pitch, hands up m, hands to the chest m, muzzle up], radians. It winds up with the dip, throws itself up with the push, opens in the air, looks for the ground and gives in after the legs, head and weapon last
 const UPPER = { dip: [-0.1, -0.12, -0.05, 0.03, -0.16], push: [0.14, 0.1, 0.075, 0.01, 0.2], air: [0.1, 0.02, 0.03, 0.045, 0.1], reach: [-0.1, -0.22, 0.045, 0.02, -0.04], give: [-0.16, -0.2, -0.085, 0.03, -0.24] };
+const EYED = { dip: 0.4, deep: 0.6 };   // the player sees out of this body, so it goes down less: the view would jerk
 const TWIST = 0.16, LATE = 0.05;   // rad the shoulders turn against the knee that goes first, s the head and the weapon take to follow
 
 // A curve from a to b with these speeds at both ends
@@ -57,6 +58,7 @@ export const jump = () => {
     // The first frames of somebody led from elsewhere may know only a part of the speed
     if (t < 0.07) { up = max(up, vy + G * t); if (up > 0.5 && !pushed) { pushed = true; for (const [s] of b.sides) pins[s].fresh = true; } }
     for (const k in STAND) plan[k] = mix(STAND[k], RUN[k], run);
+    if (b.eyed) plan.dip *= EYED.dip;
     const { down, dip, high, free } = plan, y = s => up * s - G * s * s / 2;
     off = b.own ? OWN : plan.off;
     if (pushed) {
@@ -114,7 +116,7 @@ export const jump = () => {
     // It counts here and changes only what it has to, so it is there as a whole
     weight(b) {
       if (b.flying && !air) leave(b);
-      if (!b.flying && air) { left = sag; came = coming; since = 0; bow = bend; deep = min(DEEPEST, max(0, b.fell - 0.6) * DEEP) * mix(1, 0.5, run); }
+      if (!b.flying && air) { left = sag; came = coming; since = 0; bow = bend; deep = min(DEEPEST, max(0, b.fell - 0.6) * DEEP) * mix(1, 0.5, run) * (b.eyed ? EYED.deep : 1); }
       if (!b.flying && b.landed > 1.5) { air = false; for (const g of [...upper, twist]) g.set(0); fly = sag = sank = 0; return 0; }
       air = b.flying; since += b.dt;
       if (air) flying(b); else landing(b);

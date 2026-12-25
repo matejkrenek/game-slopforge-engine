@@ -21,8 +21,11 @@ const matrix = new THREE.Matrix4(), box = new THREE.Box3(), ray = new THREE.Ray(
 // dodge = a quick step to any side: { speed: m/s it starts with, out: m/s it ends with, time: how long it takes, s, rest: s before the next one, down: how much lower the eyes go (m), roll: how the head rolls after it (rad), wide: degrees added to fov when it goes ahead }
 // vaults = jumping goes over things that are in the way, see vault.js
 // zoom = how many times closer the view is while aiming, scopes = a thing with a scope (see hold) shows the picture in it while aiming, sense = radians per pixel of the mouse, stride = length of a step as felt from the inside (somebody seen from the outside takes those of moves/gait.js), tilt = how far the head goes to the side and down (m) and how much it rolls while leaning, sway = breathing and unsteady hands, 0 to turn off, outside = nobody looks through these eyes, somebody else sees the person (figure.js), so the thing in the hand really is where it is, and the head goes with the steps by moves/ and not here
+// true first person: person.truth = true and a body of the player (figure.js, own) that is shown. Then the person moves as somebody seen from the outside, the eyes are in the head of that body and the arms come from its shoulders, see embody()
 // Where the end of a stock lies in the shoulder, from the eyes, and how far the eye stays from a sight at least, m
 const POCKET = [0.125, -0.19, 0.08], CLOSE = 0.09;
+// How the eyes go after the head they are in: s they take, s when they are kept calm, m they stay from walls
+const LEVEL = new THREE.Quaternion(), EYES = { time: 0.09, calm: 0.4, wall: 0.1 };
 function shouldered(butt, turn, sight) {
   const at = way.set(...butt).applyEuler(angles.set(...turn, 'YXZ'));
   return { hip: [POCKET[0] - at.x, POCKET[1] - at.y, POCKET[2] - at.z], relief: max(CLOSE, butt[2] - sight[2] - POCKET[2]) };
@@ -35,6 +38,8 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
   heldCamera.layers.set(1);
   const hand = new THREE.Group(), shadow = [0, 0];   // moves with the eyes, the thing in the hand is in it
   const tilted = [0, 0, 0].map(() => spring(130, 15)), shifted = { at: [0, 0, 0].map(() => glide(0.3)), turn: [0, 0, 0].map(() => glide(0.3)) }, shift = { at: ORIGIN, turn: ORIGIN };
+  let worn = null, inside = null, round = false;   // what hold() was given, where the body has the eyes, see embody()
+  const whole = outside, still = [0, 1, 2].map(() => glide(EYES.time)), moved = new THREE.Matrix4(), unmoved = new THREE.Matrix4(), aimedAt = new THREE.Vector3(), aimedTurn = new THREE.Quaternion(), eyeAt = new THREE.Vector3(), eyeTurn = new THREE.Quaternion(), UPWARD = new THREE.Vector3(0, 1, 0);
   let item = null, pose = null, vx = 0, vz = 0, aim = 0, aimSeen = 0, tuck = 0, phase = 0, moving = 0, haste = 0, lean = 0, leanSpeed = 0, room = 1, time = 0, foot = 0, carry = 0, work = 0, bent = 0, focus = null, wx = 0, wz = 0, side3 = 0, ahead = 0, vy = 0, leaping = 0, air = 0, hurried = false, wish = false, rise = 0, sliding = false, slideWish = false, slideRest = 0, slideTime = 0, asked = 0, flow = false, fresh = 1, fell = 0, vault = null, caught = 0, blow = null, blows = 0, tumble = null, thrown = 0, reeling = 0, guard = 0, power = 0;   // blow = the strike that goes on, thrown = s without control, reeling = how much that is seen
   let slammed = false;   // flow = a slide and what it goes over into, until the feet run again: nothing slows it down and the weapon stays up. asked = s the key of crouching waits for a slide on the ground, fresh = how much of the push the next slide gets
   const lies = { eye: eye, back: 0, pitch: 0, roll: 0 }, TWIST = 1.1;   // where the eyes are in a fall, rad they turn from where the body lies before it turns too
@@ -249,6 +254,29 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
       walls.push(b);
       return b;
     },
+    truth: false,                       // true = first person from inside of the body, whenever there is one, see figure.js. What the player chose
+    turned: new THREE.Quaternion(),     // how the whole view is turned by a roll or a flip
+    calm: false,                        // true = the eyes go after the head only slowly, so they do not go up and down with steps
+    get embodied() { return outside && !whole; },   // it is so now
+    inhabit(on) {
+      if (whole || outside === !!on) return;
+      outside = !!on; if (inside) { inside = null; moved.identity(); }
+      for (const g of still) g.set(0);
+      if (item) person.hold(item, worn);
+    },
+    // Every frame, after update() and once the body stands: matrix = what the body does to the hands in the world, eyes = where the eyes of its head are.
+    // At the hip the view is from the head and looks where the player looks. Over the sights it goes with the weapon, so they stay in line whatever the body does. From then until the next update() place() knows about it
+    embody(matrix, eyes, dt) {
+      if (!person.embodied) return;
+      inside = null; place();
+      // From the eyes the person has to those of the head, as seen from the person, so that looking around is not late
+      const p = camera.position, s = sin(person.yaw), c = cos(person.yaw), x = eyes.x - p.x, y = eyes.y - p.y, z = eyes.z - p.z, to = [x * c - z * s, y, x * s + z * c];
+      still.forEach((g, i) => { g.time = person.calm ? EYES.calm : EYES.time; g.step(to[i], dt); });
+      inside = matrix;
+      place();
+    },
+    // A matrix in the world without what the body does to the hands
+    unmoved(m) { return m.premultiply(unmoved.copy(moved).invert()); },
     // Puts a thing to the hand, null = empty. The thing points to -Z, up is +Y.
     // hip = where it is from the eyes, turn = its angles there, sight = the point of its rear sight, relief = distance of the sight from the eye while aiming, length = how far it reaches in front of its origin, wrist = the point around which a kick turns it,
     // heavy = 1 as usual, more = it stays behind the eyes more and comes up to them later. steady = share of the sway that is left
@@ -256,7 +284,9 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     // butt = the middle of the end of the stock. Whoever is seen from the outside has it at the shoulder, at the hip and aimed, whatever `hip` and `relief` the player has: those are only for a good look from the inside
     // blade = how far the body stands sideways behind it, the left shoulder ahead, so that the left hand reaches the front of a long thing with a bent arm, rad
     // walk, run, slide, vault, work = how it is carried on the way, in a slide, over a thing and while hands work on it: { at: [right, up, back] added to hip, turn: [up, left, roll] added to turn, swing: how much steps move it }
-    hold(object, { hip = [0.13, -0.15, -0.38], turn = [0.02, 0.06, 0], sight = ORIGIN, relief = 0.42, length = 0.2, wrist = ORIGIN, heavy = 1, steady = 1, scope = null, butt = null, blade = 0, walk = {}, run = {}, slide = {}, vault = {}, work = {} } = {}) {
+    hold(object, how = {}) {
+      worn = how;
+      let { hip = [0.13, -0.15, -0.38], turn = [0.02, 0.06, 0], sight = ORIGIN, relief = 0.42, length = 0.2, wrist = ORIGIN, heavy = 1, steady = 1, scope = null, butt = null, blade = 0, walk = {}, run = {}, slide = {}, vault = {}, work = {} } = how;
       if (item) hand.remove(item);
       item = object;
       if (outside && butt) { ({ hip, relief } = shouldered(butt, turn, sight)); if (work.at) work = { ...work, at: [work.at[0], 0, work.at[2]] }; }   // at the shoulder there is no need to raise it before the eyes
@@ -280,6 +310,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     get larger() { return outside ? 1 : Math.tan(camera.fov * PI / 360) / Math.tan(heldCamera.fov * PI / 360); },
     // move = { x, y } from the controls, y down is back. run = in a hurry, aiming is stronger
     update(dt, move = { x: 0, y: 0 }, aiming = false, run = false) {
+      if (inside) { inside = null; moved.identity(); }
       if (person.focus) { move = STILL; aiming = run = false; person.leaning = 0; person.crouching = false; }
       for (let left = min(dt, 0.25); left > 1e-6; left -= 1 / 120) step(min(left, 1 / 120), move, aiming, run && !aiming && !!(move.x || move.y));
       place();
@@ -782,11 +813,12 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     const kick = person.kick, head = kick?.head ?? ORIGIN, view = !outside && blow?.kind.view || ORIGIN, much = view === ORIGIN ? 0 : swell(blow.kind, blow.t);
     camera.rotation.set(person.pitch + breath * 0.0008 + head[0] + view[0] * much - over.w.x * over.much * 0.1 * mix(1, 0.25, aimSeen), person.yaw + head[1] + view[1] * much, side * 0.0022 * walk - lean * tilt[2] + slid.x * slip.roll * mix(1, 0.4, aimSeen) - tossed[0].x * dodge.roll * mix(1, 0.4, aimSeen) + (lay && lay * (-sin(flat.roll) * 0.09 + sin(flat.phase) * 0.014 * flat.pace - (flat.spin && sin(flat.spin) * 0.16)) * mix(1, 0.35, aimSeen)) + over.side.x * over.much * 0.1 * mix(1, 0.4, aimSeen) + rough * 0.0025 + head[2] + view[2] * much);
     if (tumble && !outside) { const { vary } = tumble; camera.rotation.x += lies.pitch * (1 + 0.3 * vary[2]); camera.rotation.z += lies.roll * (vary[0] < 0 ? -1 : 1) * (1 + 0.5 * vary[1]); }
-    if (!outside && (act || rest.pitch || rest.roll || rest.yaw)) {   // the whole view goes around with the body, or only nods
+    if (!whole && (act || rest.pitch || rest.roll || rest.yaw)) {   // the whole view goes around with the body, or only nods
       const much = a => person.around ? a : sin(a) * 0.08, yaw = act ? act.yaw : person.yaw;
       kicked.setFromEuler(angles.set(0, yaw, 0, 'YXZ')); spun.setFromEuler(angles.set(much(gaze.pitch + rest.pitch), much(gaze.yaw + rest.yaw), much(gaze.roll + rest.roll), 'YXZ')); kicked.multiply(spun).multiply(spun.setFromEuler(angles.set(0, -yaw, 0, 'YXZ')));
-      camera.quaternion.premultiply(kicked);
-    }
+      person.turned.copy(kicked); round = true;
+      if (!outside) camera.quaternion.premultiply(kicked);
+    } else if (round) { person.turned.copy(LEVEL); round = false; }
     const b = focus ? soft(bent) : 0;
     if (b) {
       camera.position.lerp(way.set(...focus.eye).add(hit.set(0, breath * 0.0012, 0)), b);
@@ -796,7 +828,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     const seen = f => Math.atan(Math.tan(f * PI / 360) / mix(1, person.zoom, aimSeen)) * 360 / PI;
     camera.fov = seen(person.fov + slip.wide * slid.x * fast + dodge.wide * max(0, tossed[1].x) * (1 - aimSeen));
     // With the same angle for both while aiming, a thing seen over the sights lies exactly where they point
-    heldCamera.fov = mix(person.heldFov, camera.fov, aimSeen);
+    heldCamera.fov = outside ? camera.fov : mix(person.heldFov, camera.fov, aimSeen);   // arms that belong to the body are seen as the body is
     if (b) { camera.fov = mix(camera.fov, focus.fov ?? person.heldFov, b); heldCamera.fov = mix(heldCamera.fov, focus.fov ?? person.heldFov, b); }
     for (const c of [camera, heldCamera]) c.updateProjectionMatrix();
     camera.updateMatrixWorld();
@@ -805,6 +837,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     heldCamera.updateMatrixWorld();
     hand.position.copy(camera.position);
     hand.quaternion.copy(camera.quaternion);
+    if (inside) lookOut(1 - b);
     if (!item) return;
     const { hip, turn, sight, relief, walk: slowly, run: quickly, slide: lowered, vault: close, work: raised } = pose, lx = max(-0.12, min(0.12, lagX.x)), ly = max(-0.12, min(0.12, lagY.x)), loose = mix(0.25, 1, free), t = soft(tuck), r = soft(carry) * free, h = soft(work), l = slid.x * free * (1 - h), o = max(over.w.x * over.much, guard) * free * (1 - h), on = moving * free * (1 - r) * (1 - h);
     // Steps: the hands draw a lying eight, a little behind the feet, and dip when a foot lands
@@ -835,10 +868,32 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     }
     if (person.scoped >= 0.5) lookThrough();
   }
+  // The hands go with the body and the eyes are in its head. k = how much of it there is, less for whoever bends over some work
+  function lookOut(k) {
+    hand.updateMatrix(); unmoved.copy(hand.matrix).invert(); hand.matrix.premultiply(inside).decompose(aimedAt, aimedTurn, hit);
+    const p = camera.position, s = sin(person.yaw), c = cos(person.yaw), [x, y, z] = still.map(g => g.x);
+    eyeAt.set(p.x + x * c + z * s, p.y + y, p.z + z * c - x * s);
+    const far = way.subVectors(eyeAt, p).length();
+    if (far > 1e-4) {   // never into a wall
+      ray.origin.copy(p); ray.direction.copy(way).divideScalar(far);
+      let d = far;
+      for (const w of walls) { box.copy(w).expandByScalar(EYES.wall); if (!box.containsPoint(p) && ray.intersectBox(box, hit)) d = min(d, hit.distanceTo(p)); }
+      eyeAt.copy(p).addScaledVector(ray.direction, d);
+    }
+    eyeTurn.copy(person.turned).multiply(camera.quaternion);
+    if (tumble && person.around) { const { vary } = tumble; eyeTurn.multiply(spun.setFromEuler(angles.set(lies.pitch * (1 + 0.3 * vary[2]), 0, lies.roll * (vary[0] < 0 ? -1 : 1) * (1 + 0.5 * vary[1]), 'YXZ'))); }
+    eyeAt.lerp(aimedAt, aimSeen); eyeTurn.slerp(aimedTurn, aimSeen);
+    hand.position.lerp(aimedAt, k); hand.quaternion.slerp(aimedTurn, k);
+    hand.updateMatrix(); moved.multiplyMatrices(hand.matrix, unmoved);
+    camera.position.lerp(eyeAt, k); camera.quaternion.slerp(eyeTurn, k);
+    camera.updateMatrixWorld();
+    heldCamera.position.copy(camera.position); heldCamera.quaternion.copy(camera.quaternion); heldCamera.updateMatrixWorld();
+  }
   // The view turns with the thing in the hand, so what is in the middle of the scope is where it points. The dark edge comes from the side when it runs away from the eye
   function lookThrough() {
     const { x, y } = item.quaternion, far = v => max(-0.3, min(0.3, v * 6));
     shadow[0] = far(-y); shadow[1] = far(x);
+    if (inside) camera.quaternion.copy(hand.quaternion);
     camera.quaternion.multiply(item.quaternion);
     camera.fov = Math.atan(Math.tan(person.fov * PI / 360) / person.power) * 360 / PI;
     heldCamera.fov = camera.fov; heldCamera.quaternion.copy(camera.quaternion);

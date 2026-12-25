@@ -6,7 +6,7 @@
 //   weight(b)   0 to 1, how much of it there is now. 0 = pose() is not called
 //   pose(p, b)  p is the posture (pose.js) as the moves before left it. It changes what it wants, the result is mixed in by the weight
 // b = what the person does now:
-//   dt, time, sides = [['R', 1], ['L', -1]], size = { hip, upper, lower, ankle, eyes, thigh, drop: how far the joint of a leg is to the side of the pelvis and over it }, own = the body of the player: the eyes and the arms of first person do not go with it, `eyes` and `hands` of the pose are left out. The player sees it by looking down, so `pitch` goes only as low as UPRIGHT: who bows over the own feet has the chest behind the eyes
+//   dt, time, sides = [['R', 1], ['L', -1]], size = { hip, upper, lower, ankle, eyes, thigh, drop: how far the joint of a leg is to the side of the pelvis and over it }, eyed = the player looks out of it, own = the body of the player: the eyes and the arms of first person do not go with it, `eyes` and `hands` of the pose are left out. The player sees it by looking down, so `pitch` goes only as low as UPRIGHT: who bows over the own feet has the chest behind the eyes
 //   speed m/s, vx, vz the same with its direction seen from the figure (-vz = ahead), gx, gz only the direction (the last one when it stands, it turns smoothly), gust = { x, z } m/s how much quicker it goes than a moment ago, minus = it brakes, spin rad/s to the left
 //   phase, long = steps, see gait.js: 2 PI are two, `long` metres each. moving 0 to 1, haste 0 walking to 1 running. skip = radians added to the phase of the person for this figure, a move may set it, it goes back to a whole step by itself
 //   crouch, slide, lean, pitch, aim, carry (1 = the weapon is lowered in a hurry), ready (it is being fired or worked on, so no move may turn it) as in person.js, onward = wants to run, also in a slide
@@ -65,7 +65,7 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
     if (hypot(x - ax, z - az) > FAR && !fresh) clear();
     if (fresh) { facing = one.yaw; before = gait.phase; lx = one.vx; lz = one.vz; lastY = y; }
     ax = x; az = z;
-    b.dt = dt; b.time += dt; b.own = one.steady;
+    b.dt = dt; b.time += dt; b.own = one.steady; b.eyed = !!one.eyed;
     b.speed = one.speed / k; b.vx = (one.vx * c - one.vz * s) / k; b.vz = (one.vx * s + one.vz * c) / k;
     if (b.speed > 0.05) { const turn = b.moving < 0.1 ? 1 : ease(18); b.gx += (b.vx / b.speed - b.gx) * turn; b.gz += (b.vz / b.speed - b.gz) * turn; }
     lx += (one.vx - lx) * ease(5); lz += (one.vz - lz) * ease(5);
