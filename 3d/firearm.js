@@ -112,6 +112,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     for (const [surface, { point, late, speed, pellets }] of groups) send('bullet-hit', point, late, { surface, pellets, speed: speed * 1000, force: Math.min(1, 0.4 + 0.6 * pellets / shooting.pellets.count) });
     groups.clear();
   }
+  const inScene = o => { while (o.parent) o = o.parent; return o === scene; };
   function struck(hit) {
     const { object, surface, point, normal } = hit;
     if (clean.has(object)) return;
@@ -121,8 +122,8 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
       else {
         if (!marks.has(object)) {
           const m = createMarks(surface, { radius: firearm.radius * 0.92, most: limits.get(object) });
-          // On the thing itself, so that the mark moves with it
-          object.add(m.mesh);
+          // On the thing itself, so that the mark moves with it. A shape that only bullets meet and nobody sees may not be in the scene, then right into it
+          if (inScene(object)) object.add(m.mesh); else { m.mesh.matrixAutoUpdate = false; m.mesh.matrix.copy(object.matrixWorld); scene.add(m.mesh); }
           marks.set(object, m);
         }
         marks.get(object).add(object.worldToLocal(point.clone()), normal.clone().transformDirection(object.matrixWorld.clone().invert()), { distance: hit.distance });

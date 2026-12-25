@@ -9,7 +9,7 @@ import { swell } from './strikes.js';
 import { STUNTS, clockOf, eyesOf, failOf, failing, flightOf, landsOn, pickStunt, seedOf, seeded, startStunt, stepStunt, stuntFree, wayOf } from './stunts.js';
 import { findRoll, findVault, placeAt, rollAt, rollClock, timeAt } from './vault.js';
 
-const FLAT = 0.5, G = 9.81, STEP = 0.12, SCOPE = 0.6, WAIT = 0.45, EARLY = 0.25;   // FLAT = m somebody who lies needs over the ground, EARLY = s for which a dodge waits for its moment, WAIT = s the key of a slide is remembered on the ground, STEP = how high an edge is only stepped over, SCOPE = how far aiming is when the eye comes to the scope
+const FLAT = 0.5, G = 9.81, STEP = 0.12, SCOPE = 0.6, STAIR = 0.24, WAIT = 0.45, EARLY = 0.25;   // FLAT = m somebody who lies needs over the ground, EARLY = s for which a dodge waits for its moment, WAIT = s the key of a slide is remembered on the ground, STEP = how high an edge is only stepped over, STAIR = the same for a box that says `stair: true`, SCOPE = how far aiming is when the eye comes to the scope
 // s the legs take over a landing before they push again: standing, in a run, after a flip. AGAIN = s before the same way of a flip can come again, so whoever only hammers the key jumps in between
 const SETTLE = { stand: 0.2, run: 0.15, flip: 0.24 }, AGAIN = 1.6;
 const { sin, cos, abs, min, max, exp, PI } = Math, ORIGIN = [0, 0, 0], STILL = { x: 0, y: 0 };
@@ -41,7 +41,8 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
   let worn = null, inside = null, round = false;   // what hold() was given, where the body has the eyes, see embody()
   const whole = outside, still = [0, 1, 2].map(() => glide(EYES.time)), moved = new THREE.Matrix4(), unmoved = new THREE.Matrix4(), aimedAt = new THREE.Vector3(), aimedTurn = new THREE.Quaternion(), eyeAt = new THREE.Vector3(), eyeTurn = new THREE.Quaternion(), UPWARD = new THREE.Vector3(0, 1, 0);
   let item = null, pose = null, vx = 0, vz = 0, aim = 0, aimSeen = 0, tuck = 0, phase = 0, moving = 0, haste = 0, lean = 0, leanSpeed = 0, room = 1, time = 0, foot = 0, carry = 0, work = 0, bent = 0, focus = null, wx = 0, wz = 0, side3 = 0, ahead = 0, vy = 0, leaping = 0, air = 0, hurried = false, wish = false, rise = 0, sliding = false, slideWish = false, slideRest = 0, slideTime = 0, asked = 0, flow = false, fresh = 1, fell = 0, vault = null, caught = 0, blow = null, blows = 0, tumble = null, thrown = 0, reeling = 0, guard = 0, power = 0;   // blow = the strike that goes on, thrown = s without control, reeling = how much that is seen
-  let slammed = false;   // flow = a slide and what it goes over into, until the feet run again: nothing slows it down and the weapon stays up. asked = s the key of crouching waits for a slide on the ground, fresh = how much of the push the next slide gets
+  let slammed = false, stairs = false, tread = 0;   // stairs = the feet are on one, tread = how high it is: in a run position.y is a little behind it
+  // flow = a slide and what it goes over into, until the feet run again: nothing slows it down and the weapon stays up. asked = s the key of crouching waits for a slide on the ground, fresh = how much of the push the next slide gets
   const lies = { eye: eye, back: 0, pitch: 0, roll: 0 }, TWIST = 1.1;   // where the eyes are in a fall, rad they turn from where the body lies before it turns too
   const slid = glide(0.3);
   slid.set(0);
@@ -247,9 +248,10 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
       const heavy = pose?.heavy ?? 1;
       lagX.v += dx * k * 1.5 * heavy; lagY.v += dy * k * 1.5 * heavy;
     },
-    // Something the body cannot pass through: an object of the scene or { min: [x, y, z], max: [x, y, z], surface }. surface = what it is made of, for sounds, stays on the box
+    // Something the body cannot pass through: an object of the scene or { min: [x, y, z], max: [x, y, z], surface, stair }. surface = what it is made of, for sounds, stays on the box. stair = one step of stairs, up to 24 cm over the one before it: one walks and runs up and down it
     solid(o, surface = o.surface) {
       const b = o.isObject3D ? new THREE.Box3().setFromObject(o) : new THREE.Box3(new THREE.Vector3(...o.min), new THREE.Vector3(...o.max));
+      if (o.stair) b.stair = true;
       if (surface) b.surface = surface;
       walls.push(b);
       return b;
@@ -381,8 +383,9 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     const p = person.position, ox = p.x, oz = p.z, meant = person.speed;
     if (led) { p.x = led.x; p.z = led.z; if (vault) { vault.t = max(vault.t, timeAt(vault.plan, led.x, led.z)); measure(); } } else if (!vault && !act?.plan) { p.x += vx * dt; p.z += vz * dt; }
     let stopped = false;
+    const feet = footing();
     if (!led && !vault && !act?.plan) for (let round = 0; round < 2; round++) for (const b of walls) {
-      if (b.min.y > p.y + mix(mix(person.eye, low, squat.x) + 0.1, FLAT, lay) || b.max.y < p.y + STEP) continue;
+      if (b.min.y > p.y + mix(mix(person.eye, low, squat.x) + 0.1, FLAT, lay) || b.max.y < feet + rises(b)) continue;
       const nx = max(b.min.x, min(p.x, b.max.x)), nz = max(b.min.z, min(p.z, b.max.z)), dx = p.x - nx, dz = p.z - nz, d = Math.hypot(dx, dz);
       if (d >= radius) continue;
       stopped = true;
@@ -740,12 +743,13 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
   }
   // Feet: on the ground, on top of a solid thing, or in the air
   function fly(dt) {
-    const p = person.position, ground = floor();
+    const p = person.position, on = under(), ground = on?.max.y ?? 0;
+    if (air) stairs = false; else if (on || p.y < 0.02) { stairs = !!on?.stair; tread = ground; }   // the last step ends on the ground
     const settled = stood >= (hurried ? SETTLE.run : SETTLE.stand);
     if (air || settled) leaping -= dt;   // on the ground the key waits for the legs
     if (!air && leaping > 0 && settled) { leaping = 0; vy = leap; air = dt; if (sliding) { person.crouching = false; endSlide(); } person.onJump?.(); }
-    else if (!air && p.y > ground + STEP) air = dt;   // walked over an edge
-    if (!air) { p.y += (ground - p.y) * (1 - exp(-dt * 18)); return; }
+    else if (!air && p.y > ground + (stairs ? 2 * STAIR : STEP)) air = dt;   // walked over an edge
+    if (!air) { p.y += (ground - p.y) * (1 - exp(-dt * (stairs ? 26 : 18))); return; }
     air += dt;
     vy -= G * dt;
     const top = roof() - person.height - 0.1;
@@ -765,9 +769,11 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     else if (air) { air = 0; fell = min(fell, 8); knees.v -= fell * 0.55; dip.v -= fell * 0.28; person.onLand?.(fell); }
     if (!led.air) vy = 0;
   }
+  const footing = () => { const { y } = person.position; return stairs && !air ? max(y, min(tread, y + 2 * STAIR)) : y; };
+  const rises = b => b.stair ? STAIR : STEP;
   const above = b => { const p = person.position; return Math.hypot(p.x - max(b.min.x, min(p.x, b.max.x)), p.z - max(b.min.z, min(p.z, b.max.z))) < radius - 0.01; };
   // The highest thing under the feet and the lowest over the head
-  function under() { let y = 0, on = null; for (const b of walls) if (b.max.y > y && b.max.y <= person.position.y + STEP && above(b)) { y = b.max.y; on = b; } return on; }
+  function under() { const from = footing(); let y = 0, on = null; for (const b of walls) if (b.max.y > y && b.max.y <= from + rises(b) && above(b)) { y = b.max.y; on = b; } return on; }
   function floor() { return under()?.max.y ?? 0; }
   function roof() { const head = person.position.y + (flat.k > 0.5 ? FLAT : low); let y = Infinity; for (const b of walls) if (b.min.y < y && b.min.y >= head && above(b)) y = b.min.y; return y; }
   // The middle of the head without steps and breath, `far` = how much it leans
