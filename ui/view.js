@@ -47,7 +47,6 @@ const HTML = `
 <aside class="side" aria-label="Properties"><div class="tabs" id="u-tabs"></div><div class="head" id="u-title"></div><div id="u-props"></div></aside>
 <div id="u-picker" role="dialog" aria-label="Choose an image" hidden></div>
 <svg hidden>
-  <symbol id="i-eye" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M8 3c3.500 0 6 2.500 7.500 5C14 10.500 11.500 13 8 13S2 10.500.5 8C2 5.500 4.500 3 8 3zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6zm0 1.700a1.300 1.300 0 1 1 0 2.600 1.300 1.300 0 0 1 0-2.600z"/></symbol>
   <symbol id="i-lock" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M4 7V5a4 4 0 0 1 8 0v2h1.500v7.500h-11V7zm2 0h4V5a2 2 0 0 0-4 0z"/></symbol>
   <symbol id="i-al" viewBox="0 0 16 16"><path d="M1 1h1.500v14H1zM4 3h10v4H4zM4 9h6v4H4z"/></symbol>
   <symbol id="i-ac" viewBox="0 0 16 16"><path d="M7.200 1h1.600v2H13v4H8.800v2H11v4H8.800v2H7.200v-2H5V9h2.200V7H3V3h4.200z"/></symbol>

@@ -134,6 +134,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   const inScene = o => { while (o.parent) o = o.parent; return o === scene; };
   function struck(hit) {
     const { object, surface, point, normal } = hit;
+    firearm.onStruck?.(hit);
     if (clean.has(object)) return;
     gunfire.hit(hit);
     if (!marking.get(object)?.(hit, firearm)) {
@@ -264,6 +265,8 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     carried: null,
     // The body of the one who shoots, null = nobody can hit themselves: { find: figure.meet of the own body, through = share of the speed left behind it, onHit({ part, point, normal, way, speed }) }. Only what is right under the sights is hit
     itself: null,
+    // (hit) every bullet that met any target, also one where nothing is seen or heard, after its own onHit. For impacts.js
+    onStruck: null,
     instead: {},   // { part: node }: hands hold this node by the grips of that part, for example another magazine that lies on the table
     extra: {},     // more numbers that fingers can follow, see `by` in grips.js
     // One of them goes to a value in `time` s, from wherever it is and at whatever speed
