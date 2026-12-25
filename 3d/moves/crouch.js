@@ -101,8 +101,8 @@ export const crouch = () => {
       return b.crouch;
     },
     pose(p, b) {
-      if (begins && !b.own && b.moving > 0.1) takeOver(p, b);
-      begins = false;
+      if (begins && !b.own && b.moving > 0.1) { takeOver(p, b); begins = false; }
+      if (b.crouch > 0.5) begins = false;
       const on = soft(kneel);
       copyPose(low, p); copyPose(knee, p);
       if (on < 1) going(low, b);
