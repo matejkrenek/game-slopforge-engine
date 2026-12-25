@@ -38,7 +38,7 @@ export const shove = () => {
         if (t < lands + 0.03) more = strike.far === undefined ? 0 : clamp(strike.far - how.reach, LESS, MORE);
         if (t < lands) toes = strike.far === undefined ? 9 : strike.far - 0.28;
       } else t += b.dt;
-      const { load, home } = how, wide = 1 + vary[0] * VARY[0], wound = how.wound * wide, twist = how.twist * wide, out = now && t >= load && t < home, back = now && t < load;
+      const { load, home } = how, wide = 1 + vary[0] * VARY[0], wound = how.wound * wide, twist = how.twist * wide * mix(0.55, 1, soft((room - 0.35) / 0.45)), out = now && t >= load && t < home, back = now && t < load;
       const to = out ? twist : back ? wound : 0;
       go(hips, to, b.dt); go(turn, to, b.dt); go(reach, out ? 1 : back ? -0.25 : 0, b.dt);
       go(hard, now && t >= load - 0.02 && t < home ? 1 : back ? -0.35 : 0, b.dt); go(nod, out ? 1 : back ? -0.5 : 0, b.dt);
