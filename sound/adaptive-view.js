@@ -45,7 +45,7 @@ export function createAdaptiveView({ list, main, side }) {
   const showPlay = () => { setIcon($('.round'), rub ? 'pause' : 'play'); $('.round').setAttribute('aria-label', rub ? 'Stop' : 'Play'); };
   function stop() { rub?.stop(); rub = null; showPlay(); }
   function play() {
-    if (cue.loop) { if (rub) return stop(); rub = sfx.loop(cue.id); rub.set(values); }
+    if (cue.loop) { if (rub) return stop(); rub = sfx.loop(cue.id, { stays: true }); rub.set(values); }
     else sfx.play(cue.id, values, { cue });
     showPlay();
   }
