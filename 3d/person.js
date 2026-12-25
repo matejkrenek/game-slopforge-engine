@@ -8,6 +8,7 @@ import { LYING, createLying, sinks } from './lie.js';
 import { glide, spring } from './spring.js';
 import { swell } from './strikes.js';
 import { STUNTS, clockOf, eyesOf, failOf, failing, flightOf, landsOn, pickStunt, seedOf, seeded, startStunt, stepStunt, stuntFree, wayOf } from './stunts.js';
+import { WALL, WALLRUNS, findWallrun, paceOf, pickWallrun, pullOf, riseOf, startWallrun, stepWallrun } from './wallrun.js';
 import { findRoll, findVault, placeAt, rollAt, rollClock, timeAt } from './vault.js';
 
 const FLAT = 0.5, G = 9.81, STEP = 0.12, SCOPE = 0.6, STAIR = 0.24, WAIT = 0.45, EARLY = 0.25;   // FLAT = m somebody who lies needs over the ground, EARLY = s for which a dodge waits for its moment, WAIT = s the key of a slide is remembered on the ground, STEP = how high an edge is only stepped over, STAIR = the same for a box that says `stair: true`, SCOPE = how far aiming is when the eye comes to the scope
@@ -22,6 +23,7 @@ const matrix = new THREE.Matrix4(), box = new THREE.Box3(), ray = new THREE.Ray(
 // dodge = a quick step to any side: { speed: m/s it starts with, out: m/s it ends with, time: how long it takes, s, rest: s before the next one, down: how much lower the eyes go (m), roll: how the head rolls after it (rad), wide: degrees added to fov when it goes ahead }
 // vaults = jumping goes over things that are in the way, see vault.js
 // climbs = { highest: m over the ground at 0, within: { min: [x, z], max: [x, z] } or null }: jumping at something higher than that climbs up onto it, see climb.js, null = nobody does. It can be changed at any time: person.climbs. A place that people must not leave says `within`, or highest lower than its walls
+// wallruns = whoever jumps along a wall in a hurry runs on along it, see wallrun.js
 // zoom = how many times closer the view is while aiming, scopes = a thing with a scope (see hold) shows the picture in it while aiming, sense = radians per pixel of the mouse, stride = length of a step as felt from the inside (somebody seen from the outside takes those of moves/gait.js), tilt = how far the head goes to the side and down (m) and how much it rolls while leaning, sway = breathing and unsteady hands, 0 to turn off, outside = nobody looks through these eyes, somebody else sees the person (figure.js), so the thing in the hand really is where it is, and the head goes with the steps by moves/ and not here
 // true first person: person.truth = true and a body of the player (figure.js, own) that is shown. Then the person moves as somebody seen from the outside, the eyes are in the head of that body and the arms come from its shoulders, see embody()
 // Where the end of a stock lies in the shoulder, from the eyes, and how far the eye stays from a sight at least, m
@@ -35,7 +37,7 @@ function shouldered(butt, turn, sight) {
   return { hip: [POCKET[0] - at.x, POCKET[1] - at.y, POCKET[2] - at.z], relief: max(CLOSE, butt[2] - sight[2] - POCKET[2]) };
 }
 
-export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, radius = 0.28, speed = 1.7, runSpeed = 5, aimSpeed = 0.8, lowSpeed = 1, leap = 2.9, fov = 62, heldFov = 46, zoom = 1.35, sense = 0.0021, stride = 0.74, tilt = [0.34, 0.06, 0.24], sway = 1, slip = {}, dodge = {}, vaults = true, climbs = null, outside = false, scopes = !outside } = {}) {
+export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, radius = 0.28, speed = 1.7, runSpeed = 5, aimSpeed = 0.8, lowSpeed = 1, leap = 2.9, fov = 62, heldFov = 46, zoom = 1.35, sense = 0.0021, stride = 0.74, tilt = [0.34, 0.06, 0.24], sway = 1, slip = {}, dodge = {}, vaults = true, climbs = null, wallruns = true, outside = false, scopes = !outside } = {}) {
   slip = { push: 1.2, drag: 1, hold: 0.45, brake: 12, least: 1.8, up: 3.4, again: 1.5, steer: 0.9, down: 0.26, roll: 0.085, wide: 7, rest: 0.4, ...slip };
   dodge = { speed: 7.6, out: 5, time: 0.34, rest: 0.5, down: 0.17, roll: 0.075, wide: 5, ...dodge };
   const walls = [], lagX = spring(190, 19), lagY = spring(190, 19), dip = spring(150, 13), knees = spring(130, 15), squat = spring(110, 18), camera = new THREE.PerspectiveCamera(fov, 1, 0.04, 200), heldCamera = new THREE.PerspectiveCamera(heldFov, 1, 0.01, 6);
@@ -57,6 +59,9 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
   let spared = false, dazed = 0;   // spared = the last one went wrong, so the next one does not. dazed = s for which somebody who crashed cannot get up or shoot
   const DAZE = 0.6, SURE = {}, unlucky = share => !spared && Math.random() < (share ?? 0);
   const gaze = { x: 0, y: 0, z: 0, pitch: 0, yaw: 0, roll: 0 }, rest = { x: 0, y: 0, z: 0, pitch: 0, yaw: 0, roll: 0 };
+  let wallrun = null, wallCount = 0, lastWall = '', walled = [], wallTilt = 0, astray = 0;   // walled = ways out of the walls that were used since the feet were on the ground, each one only once, wallTilt = how far the head rolls away from the wall, astray = s for which it is over by stepWallrun()
+  const onWall = glide(0.16);   // how much the eyes are in it
+  onWall.set(0);
   let hop = null, hops = 0, hopRest = 0, hopWish = 0;   // the dodge that goes on, s before the next one, s for which a key pressed too early still counts
   const hopMove = { x: 0, y: 0 }, tossed = [0, 1, 2].map(() => spring(210, 23)), toss = [0, 0, 0];   // how far the head is in it: to the right, ahead, down
   const ledge = { k: glide(0.09), at: new THREE.Vector3(), turn: new THREE.Quaternion() };   // the weapon on the edge of what is climbed
@@ -101,7 +106,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     onLand: null,                       // (speed of the fall in m/s) feet are on the ground again
     crouching: false,                   // what the player wants. Hurrying, a jump and work at a table stand up, a low ceiling does not let them
     get crouch() { return squat.x; },   // how far it is, 0 standing, 1 crouched
-    get height() { if (act || rest.y) return max(0.14, (act ? gaze.y : upright()) + rest.y); if (lay) return upright(); const h = mix(person.eye, low, squat.x) - slid.x * slip.down - max(0, tossed[2].x) * dodge.down * (1 - squat.x) * (1 - slid.x); return tumble ? min(h, lies.eye * person.eye / 1.62) : h; },   // of the eyes over the feet now
+    get height() { const down = onWall.x * 0.07; if (act || rest.y) return max(0.14, (act ? gaze.y : upright()) + rest.y); if (lay) return upright(); const h = mix(person.eye, low, squat.x) - slid.x * slip.down - max(0, tossed[2].x) * dodge.down * (1 - squat.x) * (1 - slid.x) - down; return tumble ? min(h, lies.eye * person.eye / 1.62) : h; },   // of the eyes over the feet now
     get airborne() { return air > 0; },
     get on() { return under(); },       // the solid box under the feet, null = the ground
     get vy() { return vy; },            // m/s up
@@ -121,6 +126,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     // The key of crouching: down, up again, and in a hurry a slide, forward or aside. When that cannot be yet, it is remembered: in the air for the ground, on the ground for a moment. So it never ends in a crouch that nobody wanted
     duck() {
       if (dazed > 0 || blow || thrown > 0 || tumble) return;
+      if (wallrun) endWall();
       if (flat.k > 0) { if (flat.on) { getUp(); person.crouching = true; } else person.crouching = !person.crouching; return; }
       if (act) { if (!stuntFree(act)) { todo = { what: 'duck', left: 0.5 }; return; } endStunt(); hurried ||= wish; }
       if (vault) { if (!letGo()) slideWish = true; return; }
@@ -165,7 +171,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
       return true;
     },
     flip(move = { x: wx, y: wz }) {
-      if (person.led || flat.k > 0 || !air || vy < -1.2 || since < 0.03 || act || vault) return false;
+      if (person.led || flat.k > 0 || !air || wallrun || vy < -1.2 || since < 0.03 || act || vault) return false;
       if (flipped.rest > 0 && flipped.way === wayOf('flip', move)) return false;
       return vaults && canVault() || trick('flip', move);
     },
@@ -194,6 +200,23 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     onLetGo: null,                      // (plan) the hands let go of the edge and the person falls
     onVault: null,                      // (plan) it begins
     onVaultEnd: null,                   // (plan) the feet are on the ground
+    // Along a wall, see wallrun.js: it begins by itself in the air. The key of the jump jumps off the wall, the key of crouching lets go of it
+    get wallrun() { return wallrun; },  // null, or its state
+    wallRun(id, { seed = Math.random() } = {}) {
+      const kind = WALLRUNS[id];
+      if (kind && wallrun && person.led && wallrun.t < 0.3) { const { t, gone, from, n } = wallrun; wallrun = startWallrun(kind, wallrun, { speed: from, n, seed }); wallrun.t = t; wallrun.gone = gone; wallrun.steps += gone / wallrun.stride; return true; }   // it was seen sooner than said
+      const { x, y, z } = person.position, still = person.speed < 0.5, s = sin(person.yaw), c = cos(person.yaw), dx = still ? -s * 5 : vx, dz = still ? -c * 5 : vz;
+      const wall = kind && !wallrun && findWallrun(walls, { x, y, z, vx: dx, vz: dz, wx: dx, wz: dz, sure: true });
+      if (!wall || !person.led && !wallFree()) return false;
+      beginWall(kind, wall, seed);
+      return true;
+    },
+    leaveWall() { if (wallrun) endWall(); },
+    // A wall that could be run along by somebody who goes that way: a unit vector in the world, reach = m to it, long = m of it ahead. null, or { x, z: the way along it, nx, nz: the way out of it, d: m to it, side, ahead }
+    wallThere(dx, dz, reach = 1.1, long = 4) { const { x, y, z } = person.position; return wallruns ? findWallrun(walls, { x, y: y + 0.4, z, vx: dx * runSpeed, vz: dz * runSpeed, wx: dx, wz: dz, sure: true, reach, long }) : null; },
+    onWallRun: null,                    // (state) it begins
+    onWallStep: null,                   // (state, foot 0 or 1) a foot touches the wall
+    onWallRunEnd: null,                 // (state) and it ends
     // Strikes from near, see strikes.js: kind = one of its entries, or anything like them. false = not now. Whom it hits is up to the game, in onStrikeLand
     strike(kind) {
       const { led } = person;
@@ -231,7 +254,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
       person.shove(x, z, 0.1);
       if (!vault && !act?.plan && !person.focus && flat.k < 0.4) startFall(fallOf(person.yaw, x, z), vary);
     },
-    stand() { ledge.k.set(0); flat.clear(); lay = falls = dazed = 0; spared = false; blow = tumble = hop = act = todo = null; actRest = tucked = flipped.rest = 0; stood = 9; for (const k in rest) rest[k] = gaze[k] = 0; thrown = hopRest = hopWish = 0; },   // on the feet at once, such as before a new round
+    stand() { ledge.k.set(0); flat.clear(); lay = falls = dazed = 0; spared = false; blow = tumble = hop = act = todo = wallrun = null; walled.length = 0; onWall.set(0); actRest = tucked = flipped.rest = 0; stood = 9; for (const k in rest) rest[k] = gaze[k] = 0; thrown = hopRest = hopWish = 0; },   // on the feet at once, such as before a new round
     get tumble() { return tumble; },    // null, or { name, fall, t: s since the beginning, n, vary, yaw: where the body lies, in the world, stays: it does not get up but goes on lying }
     get fallen() { return !!tumble && tumble.t > tumble.fall.ground * 0.6 && tumble.t < tumble.fall.up; },   // it lies there
     onFall: null,                       // (name, 'crash' after a flip that went wrong) the body hits the ground
@@ -241,7 +264,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     // Whether there is something to go over that way: a unit vector in the world, `after` = from so many metres further that way, reached in a run, back = backwards. The same plan the jump would take, null = nothing
     overThere(dx, dz, after = 0, back = false) { const { x, y, z } = person.position; return vaults && !vault && !person.focus && !flat.k ? findVault(walls, { x: x + dx * after, y, z: z + dz * after, dx, dz, speed: after ? runSpeed : max(0, vx * dx + vz * dz), eye: person.eye, low, radius, onward: true, back }) : null; },
     // Jumps as soon as the feet are on the ground and the legs have taken over the landing (SETTLE), out of a slide at once. From a crouch it stands up instead
-    jump() { if (flat.k > 0) { if (flat.on) getUp(); return; } if (tumble || thrown > 0 || blow && !air) return; if (act) { if (!stuntFree(act) || act.kind.of === 'flip' && stood < SETTLE.flip) { todo = { what: 'jump', left: 0.3 }; return; } endStunt(); hurried ||= wish; } if (hop) { endHop(); hurried = true; } if (vault) leaping = 0.12; else if (vaults && !person.focus && (air ? canClimb() : canVault())) return; else if (sliding) { person.crouching = false; leaping = 0.12; stood = 9; } else if (person.crouching) person.crouching = false; else if (!person.focus) leaping = 0.12; },
+    jump() { if (wallrun) { if (!vaults || !canClimb()) offWall(); return; } if (flat.k > 0) { if (flat.on) getUp(); return; } if (tumble || thrown > 0 || blow && !air) return; if (act) { if (!stuntFree(act) || act.kind.of === 'flip' && stood < SETTLE.flip) { todo = { what: 'jump', left: 0.3 }; return; } endStunt(); hurried ||= wish; } if (hop) { endHop(); hurried = true; } if (vault) leaping = 0.12; else if (vaults && !person.focus && (air ? canClimb() : canVault())) return; else if (sliding) { person.crouching = false; leaping = 0.12; stood = 9; } else if (person.crouching) person.crouching = false; else if (!person.focus) leaping = 0.12; },
     get aim() { return aimSeen; },      // 0 at the hip, 1 looking over the sights
     // How far the eye is in the scope: up to 0.5 it gets dark while the scope comes to it, then the picture in it opens, 1 = all of it. From 0.5 the view goes exactly where the thing points and what is in the hand is not drawn
     get scoped() { return scopes ? opened() : 0; },
@@ -378,6 +401,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     if (led && !!led.lying !== flat.on) { if (led.lying) goDown(led.axis); else if (dazed <= 0) flat.on = false; }
     if (person.focus || vault || act && flat.on) { flat.clear(); lay = 0; }
     if (flat.k > 0 || flat.on) lieOn(dt, move, aiming, led);
+    wallOn(dt, led, move);
     if (person.crouching || squat.x > 0.4 || flat.on) run = false;
     const down = person.crouching || flat.on || flat.k > 0.45 || act && act.loose > 0.5 && act.kind.of === 'roll' || squat.x > 0.02 && roof() < person.position.y + person.eye + 0.1 ? 1 : 0;
     squat.x -= down; squat.step(dt); squat.x += down;
@@ -387,6 +411,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     if (led) { vx = led.vx; vz = led.vz; }
     else if (flat.k > 0 && !vault && !act?.plan && !(thrown > 0)) crawl(dt, tx / top, tz / top);
     else if (vault) goOver(dt);
+    else if (wallrun) alongWall(dt);
     else if (act?.plan) rollOver();
     else if (tumble) {   // flies, stops on the ground, and the weight goes forward over the feet when it gets up
       const { fall } = tumble, slow = exp(-dt * (tumble.landed ? 6 : tumble.met ? 2.4 : 0.8)), up = tumble.t > fall.up + 0.2 && tumble.t < fall.time - 0.1 ? fall.over / (fall.time - fall.up - 0.3) : 0;
@@ -438,13 +463,13 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     dip.step(dt); knees.step(dt); slid.time = sliding ? 0.3 : 0.42; slid.step(+sliding, dt);
     rise += (vy + squat.v * (low - person.eye) - rise) * (1 - exp(-dt * 14));
     // Hurrying lowers the thing in the hand, it comes up quicker than it goes down
-    const lowered = run && !person.ready && !vault && !flow && !hop && !act ? haste : 0;
+    const lowered = run && !person.ready && !vault && !wallrun && !flow && !hop && !act ? haste : 0;
     carry += (lowered - carry) * (1 - exp(-dt * (lowered > carry ? 7 : 13)));
     // The hands are late behind the body when it starts, stops or goes aside
     const q = 1 - exp(-dt * 6);
     side3 += ((vx * c - vz * s) / speed - side3) * q; ahead += ((-vx * s - vz * c) / speed - ahead) * q;
     // Leaning to the side, as far as there is room for the head
-    if ((run || vault) && !led) person.leaning = 0;
+    if ((run || vault || wallrun) && !led) person.leaning = 0;
     room += (sideRoom(person.leaning || lean) - room) * (1 - exp(-dt * 40));
     leanSpeed += ((person.leaning * room - lean) * 256 - leanSpeed * 32) * dt;
     lean += leanSpeed * dt;
@@ -452,7 +477,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     if (vault) over.much += ((vault.plan.climb ? 0.15 : vault.plan.back ? 0.35 : 1) - over.much) * (1 - exp(-dt * 25));
     over.w.time = vault ? 0.2 : 0.26; over.w.step(vault && vault.left > 0.1 ? 1 : 0, dt); over.side.step(vault && vault.plan.kind !== 'climb' && vault.t > vault.plan.at.near * 0.4 && vault.left > 0.16 ? 1 : 0, dt);
     ledge.k.step(vault?.plan.climb && !person.working ? climbLeans(vault.plan, vault.t) : 0, dt);
-    const near = vault || act ? 0 : reach();
+    const near = vault || act || wallrun ? 0 : reach();
     tuck += (near - tuck) * (1 - exp(-dt * 10));
     aim = max(0, min(1, aim + (aiming && item && near < 0.3 && !person.working ? dt : -dt) * person.sharp / (0.24 * (pose?.heavy ?? 1))));
     aimSeen = soft(aim);
@@ -626,6 +651,52 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     }
     tucked += ((act ? act.fails && act.landed >= 0 ? 0.9 : act.kind.tuck?.(act) ?? 0 : ledge.k.x > 0.15 ? 1 : flat.spinning || dazed > 0.15 ? 1 : 0) - tucked) * (1 - exp(-dt * 20));
   }
+  // --- Along a wall
+  const wallFree = () => air > 0 && !(person.focus || vault || tumble || blow || sliding || flat.on || thrown > 0 || act && !(act.off && stuntFree(act)));
+  function wallOn(dt, led, move) {
+    if (!air && !led) walled.length = 0;
+    const s = sin(person.yaw), c = cos(person.yaw), x = move.x * c + move.y * s, z = -move.x * s + move.y * c, { position: p } = person;
+    if (wallrun) {
+      const before = Math.floor(wallrun.steps), on = stepWallrun(wallrun, dt, walls, { x: p.x, y: p.y, z: p.z, wx: x, wz: z, v: led ? led.vx * wallrun.x + led.vz * wallrun.z : vx * wallrun.x + vz * wallrun.z, led: !!led }), now = Math.floor(wallrun.steps);
+      if (now > before) { dip.v -= 0.3; person.onWallStep?.(wallrun, now & 1); }
+      astray = on ? 0 : astray + dt;
+      if (led ? !led.walling && wallrun.t > 0.25 || !led.air && wallrun.t > 0.25 : !wallFree() || astray > (wallrun.t < wallrun.time ? 0.05 : 0)) endWall();
+    } else if (wallruns && (led ? led.walling : wish && hurried && air > WALL.after && vy > -WALL.falls && wallFree())) {
+      const wall = findWallrun(walls, { x: p.x, y: p.y, z: p.z, vx, vz, wx: led ? vx : x, wz: led ? vz : z, radius, walled: led ? [] : walled, sure: !!led });
+      if (wall) beginWall(pickWallrun({ side: wall.side, speed: person.speed, low: squat.x > 0.3 || slid.x > 0.1, fell: max(0, -vy) }, lastWall), wall, Math.random());
+    }
+    onWall.step(+!!wallrun, dt);
+    if (wallrun) wallTilt += ((wallrun.nz * s - wallrun.nx * c) - wallTilt) * (1 - exp(-dt * (onWall.x < 0.05 ? 60 : 12)));   // 1 = the wall is to the right of where the eyes look
+  }
+  function beginWall(kind, wall, seed) {
+    if (act) endStunt();
+    if (hop) endHop();
+    blow = todo = null; slideWish = false; hopWish = astray = 0;
+    if (!person.led) { person.crouching = false; person.leaning = leaping = 0; walled.push({ nx: wall.nx, nz: wall.nz }); }
+    const v = min(max(person.speed, speed * 1.6), runSpeed * 1.12);
+    wallrun = startWallrun(kind, wall, { speed: v, n: ++wallCount, seed });
+    lastWall = kind.id;
+    if (!person.led) vy = riseOf(wallrun, vy);
+    person.onWallRun?.(wallrun);
+  }
+  function endWall() {
+    const was = wallrun;
+    wallrun = null; since = 9;
+    if (!person.led && air) { vx += was.nx * WALL.lets; vz += was.nz * WALL.lets; hurried = true; }
+    person.onWallRunEnd?.(was);
+  }
+  function offWall() {
+    const { nx, nz } = wallrun, [up, away] = WALL.jump;
+    endWall();
+    vx += nx * (away - WALL.lets); vz += nz * (away - WALL.lets); vy = max(vy, up); since = 0;
+    person.onJump?.();
+  }
+  // Along it as quickly as it came, and to the distance from which the feet reach it
+  function alongWall(dt) {
+    const { x, z, nx, nz, d, off } = wallrun, v = paceOf(wallrun), q = 1 - exp(-dt * 10), side = clampTo((off - d) * 7, 2.2);
+    vx += (x * v + nx * side - vx) * q; vz += (z * v + nz * side - vz) * q;
+  }
+  const clampTo = (v, most) => max(-most, min(most, v));
   // --- A dodge
   function startHop() {
     if (squat.x > 0.02 && roof() < person.position.y + person.eye + 0.1) return false;
@@ -724,6 +795,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     const plan = findClimb(walls, { ...person.position, dx, dz, vx, vy, vz, air: air > 0, eye: person.eye, radius, ...person.climbs, onward: wish, last: climbed, id: person.climbAs });
     if (!plan) return false;
     climbed = plan.climb;
+    if (wallrun) endWall();
     startVault(plan);
     return true;
   }
@@ -813,7 +885,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     else if (!air && p.y > ground + (stairs ? 2 * STAIR : STEP)) air = dt;   // walked over an edge
     if (!air) { p.y += (ground - p.y) * (1 - exp(-dt * (stairs ? 26 : 18))); return; }
     air += dt;
-    vy -= G * dt;
+    vy -= (wallrun ? pullOf(wallrun) : G) * dt;
     const top = roof() - person.height - 0.1;
     p.y += vy * dt;
     if (p.y > top && vy > 0) { p.y = max(ground, top); vy = 0; }
@@ -879,7 +951,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     const fast = min(1, person.speed / runSpeed), rough = sliding && !air ? (sin(time * 61) + sin(time * 97 + 1) * 0.7) * slid.x * fast * w * mix(1, 0.3, aimSeen) : 0;
     headAt(camera.position).add(way.set(side * 0.009 * walk * cos(person.yaw), breath * 0.0015 + (lay && !outside ? sin(2 * flat.phase) * 0.009 * flat.pace * lay * mix(1, 0.3, aimSeen) : 0) - (1 - up) * 0.022 * walk + max(-0.2, knees.x) + rough * 0.0035, -side * 0.009 * walk * sin(person.yaw)));
     const kick = person.kick, head = kick?.head ?? ORIGIN, view = !outside && blow?.kind.view || ORIGIN, much = view === ORIGIN ? 0 : swell(blow.kind, blow.t);
-    camera.rotation.set(person.pitch + breath * 0.0008 + head[0] + view[0] * much - over.w.x * over.much * 0.1 * mix(1, 0.25, aimSeen), person.yaw + head[1] + view[1] * much, side * 0.0022 * walk - lean * tilt[2] + slid.x * slip.roll * mix(1, 0.4, aimSeen) + (vault?.plan.climb && !whole ? climbRoll() : 0) - tossed[0].x * dodge.roll * mix(1, 0.4, aimSeen) + (lay && lay * (-sin(flat.roll) * 0.09 + sin(flat.phase) * 0.014 * flat.pace - (flat.spin && sin(flat.spin) * 0.16)) * mix(1, 0.35, aimSeen)) + over.side.x * over.much * 0.1 * mix(1, 0.4, aimSeen) + rough * 0.0025 + head[2] + view[2] * much);
+    camera.rotation.set(person.pitch + breath * 0.0008 + head[0] + view[0] * much - over.w.x * over.much * 0.1 * mix(1, 0.25, aimSeen), person.yaw + head[1] + view[1] * much, side * 0.0022 * walk - lean * tilt[2] + onWall.x * wallTilt * 0.15 * mix(1, 0.4, aimSeen) + slid.x * slip.roll * mix(1, 0.4, aimSeen) + (vault?.plan.climb && !whole ? climbRoll() : 0) - tossed[0].x * dodge.roll * mix(1, 0.4, aimSeen) + (lay && lay * (-sin(flat.roll) * 0.09 + sin(flat.phase) * 0.014 * flat.pace - (flat.spin && sin(flat.spin) * 0.16)) * mix(1, 0.35, aimSeen)) + over.side.x * over.much * 0.1 * mix(1, 0.4, aimSeen) + rough * 0.0025 + head[2] + view[2] * much);
     if (tumble && !outside) { const { vary } = tumble; camera.rotation.x += lies.pitch * (1 + 0.3 * vary[2]); camera.rotation.z += lies.roll * (vary[0] < 0 ? -1 : 1) * (1 + 0.5 * vary[1]); }
     if (!whole && (act || rest.pitch || rest.roll || rest.yaw)) {   // the whole view goes around with the body, or only nods
       const much = a => person.around ? a : sin(a) * 0.08, yaw = act ? act.yaw : person.yaw;

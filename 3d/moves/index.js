@@ -7,6 +7,7 @@ import { crouch } from './crouch.js';
 import { lean } from './lean.js';
 import { aim } from './aim.js';
 import { jump } from './jump.js';
+import { wallrun } from './wallrun.js';
 import { dodge } from './dodge.js';
 import { shove } from './shove.js';
 import { slide } from './slide.js';
@@ -18,4 +19,4 @@ import { floor } from './floor.js';
 import { vault } from './vault.js';
 import { climb } from './climb.js';
 
-export const MOVES = [stand, walk, run, rush, crouch, lean, aim, jump, dodge, slide, stagger, shove, kick, vault, climb, stunt, lie, floor];
+export const MOVES = [stand, walk, run, rush, crouch, lean, aim, jump, wallrun, dodge, slide, stagger, shove, kick, vault, climb, stunt, lie, floor];
