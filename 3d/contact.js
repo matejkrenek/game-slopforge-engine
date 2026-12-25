@@ -1,4 +1,4 @@
-// The body is solid for its own arms: elbows and forearms lie on the chest, the belly and the thighs instead of going through them, and a weapon that would be in the body is moved out of it, never turned.
+// The body is solid for its own arms: elbows and forearms lie on the chest, the belly and the thighs instead of going through them, and a weapon that would be in the body is moved out of it, never turned. Walls are solid for all of it, see the four below about walls.
 //   const contact = createContact(); contact.measure(meshes, segments);             the shape is that of the clothes as they are worn. Again after other ones are put on
 //   contact.place(name, position, turn, scale)                                     where a segment is now, in the world, for all of them in every frame
 //   contact.arm('R', shoulder, elbow, wrist, dt, scale)                            moves `elbow` around the line from the shoulder to the wrist to where the arm is free, the hand stays
@@ -21,7 +21,7 @@ const v = new THREE.Vector3(), w = new THREE.Vector3(), u = new THREE.Vector3(),
 // Where an arm is asked: share of the upper arm and of the forearm. Next to the shoulder it always touches the chest
 const UPPER = [0.62, 0.82, 1], FORE = [0.3, 0.6, 0.85];
 
-// Goes there at once when it is near, but never quicker than `fast` m/s, so nothing jumps
+// `now` goes to `to`, `most` m at once, so nothing jumps
 export function follow(now, to, most) { const x = to.x - now.x, y = to.y - now.y, z = to.z - now.z, far = hypot(x, y, z), k = far > most ? most / far : 1; now.x += x * k; now.y += y * k; now.z += z * k; return now; }
 
 export function createContact() {
