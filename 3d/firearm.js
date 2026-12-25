@@ -8,7 +8,7 @@
 //   pose: how it is held, see hold() in person.js     recoil: see recoil.js
 //   muzzle, port: names of empty nodes at the end of the barrel and at the opening for cases
 //   zero: distance in m where the sights are right, spread: radians of chance, loose: more of it at the hip, none while aiming, drag: of the air, see ballistics.js
-//   bullet: { mass, radius } in kg and m, it says what the bullet flies through, see matter.js. Without it 8 g and the size of the round
+//   bullet: { mass, radius } in kg and m, it says what the bullet flies through and how much a wall loses, see matter.js and crumble.js. For pellets it is one of them. Without it 8 g and the size of the round
 //   pellets: { count, radius, spread, mark } instead of one bullet: how many, m, radians from the middle to the edge of the pattern, radius of the holes when they should be seen better than real ones. One bullet-hit then says how many `pellets` hit one surface at once
 //   finger: { slack, press } speeds of the trigger finger in mm/s before the wall and through it
 //   fire: how strong the flash and smoke are, about 1
@@ -71,7 +71,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   const recoil = createRecoil(shooting.recoil), gunfire = createGunfire(scene, { held: !outside, lamp: flashOf(person, scene), ...fire }), marks = new Map(), queue = [];
   const clean = new Set(), limits = new Map(), marking = new Map(), known = new Set();   // object: the most marks on it, who marks it instead, surfaces with marks ready
   const holes = holesOf(scene, picture), own = scene.userData.ownHoles ??= new Map(), pierced = new Map();   // holes in everything that stands, in single things that move, and what this weapon shot through: object: [{ x, y, z, distance }]
-  const bullets = createBallistics({ drag: shooting.drag, bullet: { mass: shooting.body?.bullet ?? 0.008, radius: shooting.pellets?.radius ?? C.radius * 0.92, ...shooting.bullet }, parent: scene, onHit: struck });
+  const bullet = { mass: shooting.body?.bullet ?? 0.008, radius: shooting.pellets?.radius ?? C.radius * 0.92, ...shooting.bullet }, bullets = createBallistics({ drag: shooting.drag, bullet, parent: scene, onHit: struck });
   bullets.look = pick(['bullet']);
   const bodies = createBodies({
     most,
@@ -215,7 +215,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   const deviceOf = spec => createMuzzleDevice(spec, { body: shooting.body, speed: mechanics.bullet.speed * MM, air: stage.air });
   const firearm = {
     weapon, nodes, hands, skin, coat,
-    get device() { return can; }, get radius() { return shooting.pellets?.mark ?? shooting.pellets?.radius ?? C.radius; }, outside, root: gun.root,   // radius = of a hole it makes, m, outside = somebody else holds it
+    get device() { return can; }, get radius() { return shooting.pellets?.mark ?? shooting.pellets?.radius ?? C.radius; }, bullet, outside, root: gun.root,   // radius = of a hole it makes, m, bullet = { mass, radius }, outside = somebody else holds it
     recoil, gunfire, bullets, bodies, marks, holes,
     // A magazine on its way to the weapon: { magazine: from weapon.magazine(), at: [x, y, z] metres from the place where it goes in, turn: [x, y, z] radians }, null = none.
     // The hand that holds it goes with it. Once it is in the weapon `at` still moves it, so end at zero
