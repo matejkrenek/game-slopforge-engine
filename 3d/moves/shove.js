@@ -24,8 +24,8 @@ const MORE = 0.33, LESS = -0.16, MOST = 0.5, WALL = 0.2, LOAD = 0.05, SINK = 0.0
 const { sin, PI, abs, max, min } = Math, LANDS = Object.fromEntries(Object.values(SHOVES).map(k => [k.id, k.lands]));
 
 export const shove = () => {
-  // turn = the chest, hips a little ahead of it, reach = the weight and the foot, nod = the head, a little after all of it
-  const turn = spring(FAST ** 2 / 4, FAST * 0.8), hips = spring(FAST ** 2 / 3, FAST * 0.9), reach = spring(FAST ** 2 / 6, FAST * 0.72), hard = spring(FAST ** 2 / 2.6, FAST * 1.02), nod = spring(FAST ** 2 / 8, FAST * 0.5);
+  // turn = the chest, hips a little ahead of it, reach = the weight and the foot, nod = the head, a little after all of it, goes = how much of the way the weight is ahead, from the first moment, nobody is there at once
+  const turn = spring(FAST ** 2 / 4, FAST * 0.8), hips = spring(FAST ** 2 / 3, FAST * 0.9), reach = spring(FAST ** 2 / 6, FAST * 0.72), hard = spring(FAST ** 2 / 2.6, FAST * 1.02), nod = spring(FAST ** 2 / 8, FAST * 0.5), goes = spring(FAST ** 2 / 4.6, FAST * 0.84);
   let how = KINDS['shove-palm'], vary = SAME, n = 0, t = 9, lands = 0.17, firm = 0, more = 0, room = 9, toes = 9;   // firm = 0 to 1 how much the legs belong to the push, more = m the body goes further than usual, toes = m a step may be long before it is on the toes of the other one
   const go = (s, to, dt) => { s.x -= to; s.step(dt); s.x += to; };
   return {
@@ -38,10 +38,10 @@ export const shove = () => {
         if (t < lands + 0.03) more = strike.far === undefined ? 0 : clamp(strike.far - how.reach, LESS, MORE);
         if (t < lands) toes = strike.far === undefined ? 9 : strike.far - 0.28;
       } else t += b.dt;
-      const { load, home } = how, wide = 1 + vary[0] * VARY[0], wound = how.wound * wide, twist = how.twist * wide * mix(0.55, 1, soft((room - 0.35) / 0.45)), out = now && t >= load && t < home, back = now && t < load;
+      const { load, home } = how, wide = 1 + vary[0] * VARY[0], wound = how.wound * wide, twist = how.twist * wide * (b.own ? 1 : mix(0.55, 1, soft((room - 0.35) / 0.45))), out = now && t >= load && t < home, back = now && t < load;
       const to = out ? twist : back ? wound : 0;
       go(hips, to, b.dt); go(turn, to, b.dt); go(reach, out ? 1 : back ? -0.25 : 0, b.dt);
-      go(hard, now && t >= load - 0.02 && t < home ? 1 : back ? -0.35 : 0, b.dt); go(nod, out ? 1 : back ? -0.5 : 0, b.dt);
+      go(hard, now && t >= load - 0.02 && t < home ? 1 : back ? -0.35 : 0, b.dt); go(nod, out ? 1 : back ? -0.5 : 0, b.dt); go(goes, now && t >= 0.015 && t < home ? 1 : 0, b.dt);
       if (abs(turn.x) + abs(hips.x) + abs(reach.x) > 2e-3 || !b.own && firm > 0 && t < how.home + AFTER + OVER) return 1;
       firm = 0;
       return 0;
@@ -54,12 +54,12 @@ export const shove = () => {
       p.pelvis.yaw += hips.x * how.hips * mix(0.5, 1, legs); p.pelvis.pitch += r * (how.bow * 0.35 - 0.05 * legs); p.pelvis.roll -= turn.x * 0.06 * legs;
       p.chest.yaw += turn.x; p.chest.pitch += r * (how.bow - 0.35 * max(0, more)); p.chest.roll += r * (how.side + vary[1] * VARY[1]);
       p.head.pitch -= nod.x * 0.16; p.head.yaw += turn.x * 0.2 - hips.v * 0.004; p.head.roll += nod.x * (how.side * 0.8 + vary[1] * 0.06);
-      p.eyes.z -= r * ahead * free * mix(0.6, 1, legs);
+      p.eyes.z -= goes.x * ahead * free * mix(0.6, 1, legs);
       p.eyes.y -= (max(0, -r) / 0.35 * LOAD + out * (SINK + 0.18 * max(0, more))) * legs * up;
       p.eyes.x += turn.x * 0.035 * legs;
       if (legs > 0) feet(p, legs, step, ahead);
     },
-    clear() { for (const s of [turn, hips, reach, hard, nod]) s.x = s.v = 0; t = 9; firm = more = 0; }
+    clear() { for (const s of [turn, hips, reach, hard, nod, goes]) s.x = s.v = 0; t = 9; firm = more = 0; }
   };
   // The left foot steps ahead and lands with the blow, the right one stays and pushes, then comes after the body. Both stand where they are in the world, whatever walking would do with them
   function feet(p, legs, step, ahead) {
