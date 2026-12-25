@@ -8,7 +8,7 @@
 // shooting: {
 //   pose: how it is held, see hold() in person.js     recoil: see recoil.js
 //   muzzle, port: names of empty nodes at the end of the barrel and at the opening for cases
-//   zero: distance in m where the sights are right, spread: radians of chance, loose: more of it at the hip, none while aiming, drag: of the air, see ballistics.js
+//   zero: distance in m where the sights are right, spread: radians of chance, loose: more of it at the hip, none while aiming, bloom: more of it after many quick shots, climb: how the aim itself goes up and aside, see afterkick.js, drag: of the air, see ballistics.js
 //   bullet: { mass, radius } in kg and m, it says what the bullet flies through and how much a wall loses, see matter.js and crumble.js. For pellets it is one of them. Without it 8 g and the size of the round
 //   pellets: { count, radius, spread, mark } instead of one bullet: how many, m, radians from the middle to the edge of the pattern, radius of the holes when they should be seen better than real ones. One bullet-hit then says how many `pellets` hit one surface at once
 //   finger: { slack, press } speeds of the trigger finger in mm/s before the wall and through it
@@ -17,7 +17,7 @@
 //   body: { mass, bullet, powder, wrist, hands, arms } what weighs how much, needed only for things on the muzzle, see muzzle-device.js
 //   case: { radius, length, mass, away: [right, up, back] m/s, spin: [x, y, z] rad/s, vary: share of chance }
 // }
-// gun.attach('sight', option, object) puts a sight or another thing on the weapon, option is described at `attachments` in weapons.js, null takes it off. With option.device the shot changes too: gun.device
+// gun.attach('sight', option, object) puts a sight or another thing on the weapon, option is described at `attachments` in weapons.js, null takes it off. With option.device the shot changes too: gun.device. option.stats = { rise, side, shove, spread, hip }: shares of recoil and spread that are left with it, those of several things are multiplied: gun.help
 // More weapons: createFirearm(stage, {...}, { held: false }) for those that wait, then gun.take() swaps the one in the hand. update() is called for all of them, what a waiting one has shot goes on
 // stage.outside = true: somebody else holds it and it is seen in the world, see figure.js
 // Sends case-hit, case-rest and bullet-hit to weapon.bus, so sound hears everything in one place
@@ -28,6 +28,7 @@ import { createArms } from './arms.js';
 import { createHands } from './grips.js';
 import { HELD } from './picture.js';
 import { loadModel } from './models.js';
+import { createAfterkick, helpOf, holdOf } from './afterkick.js';
 import { createCoat } from './coat.js';
 import { aimed, createBallistics } from './ballistics.js';
 import { scatter } from './scatter.js';
@@ -86,7 +87,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   if (arms) arms.onDress = () => { if (isHeld()) stage.wear(arms.root); };
   if (hands) { for (const side of ['right', 'left']) hands.hold(side, worn[side] ?? null, { time: 0 }); }
 
-  const recoil = createRecoil(shooting.recoil), gunfire = createGunfire(scene, { held: !outside, lamp: flashOf(person, scene), ...fire }), marks = new Map(), queue = [];
+  const recoil = createRecoil(shooting.recoil), climb = createAfterkick(() => shooting), both = () => !hands || hands.gripOf('left') === worn.left, gunfire = createGunfire(scene, { held: !outside, lamp: flashOf(person, scene), ...fire }), marks = new Map(), queue = [];
   const clean = new Set(), limits = new Map(), marking = new Map(), known = new Set(), still = new Set();   // object: the most marks on it, who marks it instead, surfaces with marks ready, things that never move
   const holes = holesOf(scene, picture), own = scene.userData.ownHoles ??= new Map(), pierced = new Map();   // holes in everything that stands, in single things that move, and what this weapon shot through: object: [{ x, y, z, distance }]
   const bullet = { mass: shooting.body?.bullet ?? 0.008, radius: shooting.pellets?.radius ?? C.radius * 0.92, ...shooting.bullet }, bullets = createBallistics({ drag: shooting.drag, bullet, parent: scene, onHit: struck });
@@ -114,6 +115,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   let can = null, fitted = null, shot = null, front = null;   // the suppressor, compensator or brake, what is attached because of it, what it did to the last shot, the node where it ends
   // First of all listeners: what it makes of a shot belongs to the event, so everybody who hears or records it knows
   weapon.on(e => { if (e.name !== 'fire') return; shot = can?.shot() ?? null; if (shot) Object.assign(e, { sound: fitted.option.sound, also: fitted.option.also, first: shot.first, crack: shot.crack, quiet: shot.quiet, heard: can.heard(shot.first) }); });
+  let wide = 0;   // radians of chance of the bullet that is in the barrel
   let pulling = false, quick = false, end = 0, sight = null, hot = null, posed = {};
   const v = new THREE.Vector3(), w = new THREE.Vector3(), m4 = new THREE.Matrix4(), size = new THREE.Vector3(), q = new THREE.Quaternion(), tilt = new THREE.Quaternion(), angles = new THREE.Euler();
   const at = name => nodes[name].getWorldPosition(new THREE.Vector3()), turned = list => new THREE.Vector3(...list).applyQuaternion(q);
@@ -178,7 +180,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   }
 
   const HANDLED = {
-    fire(e, late) { sight = person.sightLine(); recoil.kick('fire', 1, late, can); },
+    fire(e, late) { sight = person.sightLine(); const much = holdOf(person, both()).kick, help = firearm.help; recoil.kick('fire', much, late, help); wide = climb.spread(person, both(), help); climb.kick(much, help); },
     'bullet-exit'(e, late) {
       const muzzle = person.seen(exit()), speed = e.speed * MM * (can?.speed ?? 1);
       sight ??= person.sightLine();
@@ -187,9 +189,9 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
       if (can?.sag && !own) way.applyAxisAngle(v.set(1, 0, 0).applyQuaternion(person.camera.quaternion), -can.sag);
       // Something so close that the muzzle is already in it is hit too: the bullet starts at the eye
       const eye = muzzle.clone().addScaledVector(way, -way.dot(v.copy(muzzle).sub(person.camera.position)));
-      const from = own?.past ? own.eye : bullets.between(eye, muzzle) ? eye : muzzle, pellets = shooting.pellets, narrow = can?.spread ?? 1;
-      if (pellets) for (const off of scatter(pellets.count, pellets.spread * narrow)) gunfire.streak(muzzle, bullets.fire(from, way, speed * rnd(0.03), { off, late, itself }).way);
-      else bullets.fire(from, way, speed, { spread: (shooting.spread + (shooting.loose ?? 0) * (1 - person.aim)) * narrow, late, itself });
+      const from = own?.past ? own.eye : bullets.between(eye, muzzle) ? eye : muzzle, pellets = shooting.pellets, narrow = firearm.help.spread, aside = pellets ? wide * Math.sqrt(-2 * Math.log(1 - Math.random())) : 0, around = Math.random() * Math.PI * 2;
+      if (pellets) for (const [right, up] of scatter(pellets.count, pellets.spread * narrow)) gunfire.streak(muzzle, bullets.fire(from, way, speed * rnd(0.03), { off: [right + aside * Math.cos(around), up + aside * Math.sin(around)], late, itself }).way);   // all of them go aside together
+      else bullets.fire(from, way, speed, { spread: wide, late, itself });
       gunfire.shot(muzzle, sight.way, shooting.fire ?? 1, shot ?? undefined);
       hot = 1;
     },
@@ -258,8 +260,11 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   const deviceOf = spec => createMuzzleDevice(spec, { body: shooting.body, speed: mechanics.bullet.speed * MM, air: stage.air });
   const firearm = {
     weapon, nodes, hands, skin, coat,
-    get device() { return can; }, get radius() { return shooting.pellets?.mark ?? shooting.pellets?.radius ?? C.radius; }, bullet, outside, root: gun.root,   // radius = of a hole it makes, m, bullet = { mass, radius }, outside = somebody else holds it
-    recoil, gunfire, bullets, bodies, marks, holes,
+    get device() { return can; },
+    // What everything on it does to recoil and spread together: `stats` of the options and the device on the muzzle, see helpOf() in afterkick.js. Read at every shot, so the numbers may change
+    get help() { return helpOf([can && { rise: can.rise, shove: can.shove, spread: can.spread }, ...[...attached.values()].filter(a => a.option.on !== false).map(a => a.option.stats)]); },
+    get radius() { return shooting.pellets?.mark ?? shooting.pellets?.radius ?? C.radius; }, bullet, outside, root: gun.root,   // radius = of a hole it makes, m, bullet = { mass, radius }, outside = somebody else holds it
+    recoil, climb, gunfire, bullets, bodies, marks, holes,
     // A magazine on its way to the weapon: { magazine: from weapon.magazine(), at: [x, y, z] metres from the place where it goes in, turn: [x, y, z] radians }, null = none.
     // The hand that holds it goes with it. Once it is in the weapon `at` still moves it, so end at zero
     carried: null,
@@ -342,7 +347,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
       for (const name in eased) firearm.extra[name] = eased[name].step(eased[name].to, dt);
       gunfire.pace = (stage.loop?.speed ?? 1) * (stage.pace ?? 1);
       can?.update(dt); gunfire.update(dt); recoil.update(dt); bullets.update(dt); holes.update(); bodies.update(dt);
-      if (!isHeld()) { tell(); queue.length = 0; gunfire.draw(); pile(); return; }
+      if (!isHeld()) { climb.stop(); tell(); queue.length = 0; gunfire.draw(); pile(); return; }
       // In steps, so that the finger slows down at the wall whatever the frame rate
       for (let left = dt; left > 1e-9; left -= 0.002) { if (pulling) firearm.trigger(true, quick); weapon.update(Math.min(left, 0.002)); }
       pose();
@@ -356,6 +361,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
         stage.senses?.feel(felt && e.name === 'fire' && shot ? { ...felt, punch: (felt.punch ?? 0) * can.shove * (shot.quiet ? 0.6 : 1), daze: (felt.daze ?? 0) * shot.ears, strain: (felt.strain ?? 0) * shot.ears } : felt, e.name === 'fire' ? can?.shove ?? 1 : e.force ?? 1, late);
       }
       tell();
+      climb.step(dt, person);
       person.place();
       gun.root.updateWorldMatrix(true, true);
       hands?.update(dt, values());
