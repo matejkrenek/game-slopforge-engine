@@ -1,5 +1,7 @@
 // Rolls ahead. The weapon goes to the chest, the trunk folds down between the arms, it rolls from a shoulder over the back to the other hip and gets up over one foot into the next step
 import { hang, limb, mix, soft, track, trunk } from './acrobat.js';
+import { SEEN } from './rolls-seen.js';
+import { tumble } from './tumble.js';
 
 const leg = { hip: 0, knee: 0, out: 0 };
 // Tracks of one roll as a kind: [s, value]. whole = rad around, over = rad to the side of the shoulder, middle and reach = m, see 3d/stunts.js, pelvis, chest and chin = rad, R and L = the leg of the side it goes over and the other one, see limb(),
@@ -10,7 +12,7 @@ function roll({ goes, id, name, odds, fits, time, free, down, hold, go, most, wh
   return {
     id, name, odds, fits, of: 'roll', way: 'ahead', over: goes, time, free, down, hold, go, most, pace,
     whole(s, to) { to.pitch = w(s.t); to.roll = aside(s.t) * s.side; to.yaw = aside(s.t) * -0.8 * s.side; },
-    middle: s => m(s.t), reach: s => r(s.t), tuck: s => tu(s.t),
+    middle: s => m(s.t), reach: s => r(s.t), tuck: s => tu(s.t), seen: SEEN[id] && tumble({ ...SEEN[id], ahead: true, time }).pose,
     rest: s => soft((s.t - lies) / 0.08) * soft((hold[1] - s.t) / 0.08),
     pose(p, b, s) {
       const { t } = s, k = soft(t / 0.1) * soft((time - t) / 0.14);

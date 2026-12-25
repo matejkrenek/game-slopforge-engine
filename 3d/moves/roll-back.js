@@ -7,13 +7,15 @@
 //     high: m the legs hold the hips over the ground, 0 = they do not, go: m/s back while they do, R, L: [s, rad of the thigh ahead from the hip, rad of the knee, rad to the side], lift: s the foot leaves the ground, plant: s it is there again, feet: where it stands at the end from under the hips, [x, z] }
 // They are written for a roll over the right shoulder, over the left one it is all in the mirror
 import { clamp, mix, soft, track } from './gait.js';
+import { SEEN } from './rolls-seen.js';
+import { tumble } from './tumble.js';
 
 const { sin, cos, max, abs, exp, log, hypot, PI } = Math, TAU = PI * 2, RATE = 240;
 // The body in metres as the parts of the puppet have it, x to the right, y up, z back. Points that may lie on the ground: [part, x, y, z, how thick it is there]
 const SIZE = { chest: [0, 0.232, -0.003], neck: [0, 0.349, -0.079], thigh: 0.111, upper: 0.434, lower: 0.442, ankle: 0.073, eyes: [0, 0.125, -0.095], arms: [0, 0.232, -0.068] }, TOES = 0.18;
 const BACK = [['pelvis', -0.09, -0.02, 0.0, 0.115], ['pelvis', 0.09, -0.02, 0.0, 0.115], ['pelvis', 0, 0.12, 0.0, 0.11], ['chest', 0, 0.02, 0.01, 0.115], ['chest', -0.1, 0.14, 0.01, 0.115], ['chest', 0.1, 0.14, 0.01, 0.115], ['chest', -0.15, 0.23, -0.03, 0.09], ['chest', 0.15, 0.23, -0.03, 0.09], ['chest', 0, 0.28, -0.03, 0.075], ['head', 0, 0.12, -0.03, 0.105]];
 
-const ROLLS = {
+export const ROLLS = {
   // Over one shoulder, the head goes out of the way. One leg stays folded under, the other one swings over and pulls the body after it, up through one knee
   'roll-back': {
     name: 'Roll back over the shoulder', odds: 3, goes: { at: [0.34, 0.7, 0.88], near: -0.05, past: -0.1 }, rate: 1.18, free: 1.12,
@@ -136,7 +138,7 @@ export const kinds = Object.entries(ROLLS).map(([id, roll]) => {
   // Down behind a thing the feet reach for the ground first, the hips are that much higher
   const reaches = s => s.clock ? 0.3 * soft((s.t * rate - goes.at[1] + 0.06) / 0.2) * soft((time - s.t * rate) / 0.3) : 0, { time } = roll;
   return {
-    id, name, odds, fits, of: 'roll', way: 'back', placed: true, over: goes && { ...goes, at: goes.at.map(t => t / rate) }, aims: !!aims, time: roll.time / rate, free: roll.free / rate, down: down / rate, hold: [first / rate, up / rate], go, most: 4.5,
+    id, name, odds, fits, of: 'roll', way: 'back', placed: true, seen: tumble({ ...roll, ...SEEN[id], over: goes?.at }).pose, over: goes && { ...goes, at: goes.at.map(t => t / rate) }, aims: !!aims, time: roll.time / rate, free: roll.free / rate, down: down / rate, hold: [first / rate, up / rate], go, most: 4.5,
     pace(s) { const v = sample(s).speed * rate / s.speed; return mix(1, v, soft(s.t / 0.16)); },   // it begins as quickly as the person came
     whole(s, to) { to.pitch = sample(s).whole; }, view(s, to) { to.pitch = sample(s).view; },
     eyes(s, to) { const o = sample(s); to.x = o.ex * s.side; to.y = o.ey + reaches(s); to.z = o.ez; },
