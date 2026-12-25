@@ -223,7 +223,7 @@ export function createPicture(canvas, { quality = 'high', details, lighting = fa
   const final = shader(FINAL, { map: null, glow: null, bloom: look.bloom, vignette: look.vignette, grain: look.grain, sharpen: look.sharpen, time: 0, aspect: 1, daze: 0, rush: 0, dark: 0, shake: new THREE.Vector4(0, 0, 0, 1), scope: new THREE.Vector4(0, 1, 0, 0) }, { toneMapped: true });
 
   const valuesOf = (id, details) => id === 'custom' ? mix(details) : QUALITY[id];
-  let level = valuesOf(quality) ? quality : 'high', q = valuesOf(level, details), W = 0, H = 0, targets = null, size = [0, 0, 1], frame = 0, blank = null;   // blank = the empty picture of the hand, while nothing is in it
+  let level = valuesOf(quality) ? quality : 'high', q = valuesOf(level, details), W = 0, H = 0, targets = null, size = [0, 0, 1], frame = 0, blank = null, resting = null;   // blank = the empty picture of the hand, while nothing is in it, resting = what programs are prepared for while there are no targets, see rest()
   const nothing = new THREE.Scene();
   const target = (w, h, more) => new THREE.WebGLRenderTarget(Math.max(1, Math.round(w)), Math.max(1, Math.round(h)), { type: THREE.HalfFloatType, depthBuffer: false, ...more });
   const drawn = (w, h) => target(w, h, { depthBuffer: true, samples: q.samples, depthTexture: new THREE.DepthTexture(Math.round(w), Math.round(h), THREE.UnsignedIntType) });
@@ -240,7 +240,7 @@ export function createPicture(canvas, { quality = 'high', details, lighting = fa
     const [w, h, dpr] = size, k = Math.min(dpr, q.dpr) * q.scale;
     W = Math.max(2, Math.round(w * k)); H = Math.max(2, Math.round(h * k));
     renderer.setPixelRatio(1);
-    renderer.setSize(W, H, false);
+    if (canvas.width !== W || canvas.height !== H) renderer.setSize(W, H, false);   // it would empty the canvas
     targets = {
       world: drawn(W, H), held: drawn(W, H), joined: target(W, H),
       distances: q.ao || q.air ? target(W / 2, H / 2, { format: THREE.RGFormat, type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }) : null,
@@ -288,13 +288,17 @@ export function createPicture(canvas, { quality = 'high', details, lighting = fa
       if (!next || id === level && Object.keys(next).every(key => next[key] === q[key])) return;
       level = id; q = next;
       shadows.forget();
-      if (size[0]) make();
+      if (size[0] && !resting) make();
       picture.onQuality?.(id);
     },
     onQuality: null,
-    resize(w, h, dpr = 1) { if (w === size[0] && h === size[1] && dpr === size[2]) return; size = [w, h, dpr]; make(); },
+    resize(w, h, dpr = 1) { if (w === size[0] && h === size[1] && dpr === size[2]) return; size = [w, h, dpr]; if (!resting) make(); },
+    // While nobody looks: what is seen on the canvas stays, but the memory of the graphics card for drawing it is given back, about 0.5 GB in 2560 x 1440. render() or wake() take it again
+    rest() { if (resting) return; resting = drawn(1, 1); free(); shadows.rest(); },
+    wake() { if (!resting) return; resting.depthTexture.dispose(); resting.dispose(); resting = null; if (size[0]) make(); },
     // held = camera for the things in the hand, null = nothing is held, touching = the hands work on something in the world, so their shadow falls on it too
     render(scene, camera, held = null, touching = false) {
+      picture.wake();
       if (!targets) return;
       eye = camera;
       const { world, held: hand, joined, distances, corners, glow, haze } = targets;
@@ -376,7 +380,7 @@ export function createPicture(canvas, { quality = 'high', details, lighting = fa
       for (const [o, m] of [...shadows.pairs(meshes), ...depth.pairs(meshes)]) add(o, m);
       // three.js asks every mesh with bones for its middle, to sort by, and that goes through all of its points
       for (const o of meshes) if (o.isSkinnedMesh && !o.frustumCulled && !o.boundingSphere && o.geometry.attributes.position) await ready.piece(() => o.computeBoundingSphere());
-      const from = whole ?? scene, to = targets?.world ?? null;
+      const from = whole ?? scene, to = targets?.world ?? resting;
       const shapes = (async () => { for (const work = shadows.shapes(meshes); ;) { let step; await ready.piece(() => { step = work.next(); }); if (step.done) return; } })();
       await Promise.all([ready.programs(pairs, camera, from, to), shapes]);
       if (passed || !to) return;
@@ -401,10 +405,10 @@ export function createPicture(canvas, { quality = 'high', details, lighting = fa
       await ready.textures(found);
     },
     // What a mesh will need once there are holes in it, see holes.js
-    async holed(mesh, holes, scene) { if (eye) await ready.programs([[mesh, holes.copyOf(mesh.material)], [mesh, holes.depthOf(mesh.material.side)]], eye, scene, targets?.world ?? null); },
+    async holed(mesh, holes, scene) { if (eye) await ready.programs([[mesh, holes.copyOf(mesh.material)], [mesh, holes.depthOf(mesh.material.side)]], eye, scene, targets?.world ?? resting); },
     // Programs for a material on its own, see surroundings.js
     programs: (pairs, camera, scene, target) => ready.programs(pairs, camera, scene, target),
-    dispose() { free(); shadows.dispose(); depth.dispose(); air.dispose(); for (const m of [far, ao, blur, join, down, up, final]) m.dispose(); full.geometry.dispose(); white.dispose(); renderer.dispose(); }
+    dispose() { free(); resting?.dispose(); shadows.dispose(); depth.dispose(); air.dispose(); for (const m of [far, ao, blur, join, down, up, final]) m.dispose(); full.geometry.dispose(); white.dispose(); renderer.dispose(); }
   };
   return picture;
 }
