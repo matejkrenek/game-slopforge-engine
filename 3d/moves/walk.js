@@ -25,18 +25,18 @@ export const walk = () => {
       const heading = hips * 1.25, s = sin(heading), c = cos(heading), n = hypot(dx, dz) || 1, along = (-dx * s - dz * c) / n, cross = (dx * c - dz * s) / n;   // 1 the feet go ahead, -1 back; 1 to their right, -1 to their left
       const ahead = max(0, along) ** 1.5, back = max(0, -along) ** 1.5, aside = max(0, 1 - ahead - back), tilt = (how, k) => ahead * how(AHEAD, k) + back * how(BACK, k) + aside * how(ASIDE, k);
       const stance = mix(0.6, 0.52, soft((speed - 0.8) / 1.5)), lane = 0.085 + 0.05 * (1 - abs(along)), swing = cos(phase) * along, over = sin(phase - 0.3) * (1 - 0.35 * b.aim);
-      // Hips swing with the leg that goes ahead and are lower over the leg in the air, the shoulders answer a little
-      p.eyes.y -= 0.02 * (1 - 0.6 * b.aim) + (1 - abs(sin(phase))) * 0.022 * (1 - 0.7 * b.aim); p.eyes.x += cos(phase) * 0.009 * (1 - 0.7 * b.aim);
-      p.pelvis.pitch -= 0.03 * ahead; p.pelvis.yaw = hips + swing * 0.16; p.pelvis.roll += over * 0.055;
-      p.chest.pitch -= 0.05; p.chest.yaw = hips * 0.15 - swing * 0.03; p.chest.roll += over * 0.014;
+      // Hips swing a little with the leg that goes ahead and are lower over the leg in the air (more looks like a duck), the shoulders answer a little
+      p.eyes.y -= 0.02 * (1 - 0.6 * b.aim) + (1 - abs(sin(phase))) * 0.022 * (1 - 0.7 * b.aim); p.eyes.x += cos(phase) * 0.005 * (1 - 0.7 * b.aim);
+      p.pelvis.pitch -= 0.03 * ahead; p.pelvis.yaw = hips + swing * 0.07; p.pelvis.roll += over * 0.022;
+      p.chest.pitch -= 0.05; p.chest.yaw = hips * 0.15 - swing * 0.03; p.chest.roll += over * 0.006;
       for (const [side, o] of b.sides) {
         const f = p[side], u = cycle(phase, o), on = u < stance, k = on ? u / stance : (u - stance) / (1 - stance);
         // On the ground it stays while the body goes over it, in the air it starts and lands without speed over the ground
         const far = long * (on ? stance * (1 - 2 * k) : 2 * soft(k) - 2 * (1 - stance) * k - stance) - 0.18 * along - o * lane * cross * 0.7;
         f.x = dx * far + c * o * lane; f.z = FEET + dz * far - s * o * lane;
         f.y = on ? 0 : mix(0.035, 0.06, max(aside, back)) * sin(PI * k ** 0.85) ** 1.3;
-        f.pitch = on ? tilt(onGround, k) : tilt(inAir, k); f.yaw = heading - o * 0.1; f.roll = 0;
-        f.down = on ? 1 : 0; f.slack = 0.22; f.out = 0.08;
+        f.pitch = on ? tilt(onGround, k) : tilt(inAir, k); f.yaw = heading - o * 0.05; f.roll = 0;
+        f.down = on ? 1 : 0; f.slack = 0.22; f.out = 0.04;
       }
     }
   };
