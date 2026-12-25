@@ -12,7 +12,7 @@ import { createMarks } from './marks.js';
 const { min, max, abs, floor, round, sqrt, hypot, random, PI } = Math;
 const CELL = 0.02, N = 8, M = N + 1;                  // m, cells of a chunk along one side, its numbers
 const DEEP = 0.1, WIDE = 0.3;                         // m: how deep a flat side may be dug, and how much of an edge may go (sum of the ways to both sides)
-const MOST = 700, SPEND = 1.2;                        // chunks at once in a map, ms of one picture for lumps and as many for surfaces, the rest waits for the next one
+const MOST = 700, SPEND = 1.2;                        // chunks at once in a map, ms of one picture, the rest waits for the next one
 const PIECES = 150, STEADY = 90;                      // pieces lying around, pictures after which a broken wall is still again for shadows
 const PISTOL = 460;                                   // J of a 9 mm bullet, its pits are the measure
 const BROKEN = { concrete: [0.33, 0.32, 0.3], clay: [0.6, 0.45, 0.3] };   // colour inside, as light
@@ -192,7 +192,7 @@ function createBlock({ mesh, from = 0, count = Infinity, size, frame = new THREE
   const cells = size.map(s => max(5, round(s / CELL))), step = size.map((s, i) => s / cells[i]), half = size.map(s => s / 2), many = cells.map(n => Math.ceil((n + 1) / N)), chunks = new Map(), dirty = new Set();
   const thin = min(...size), deep = core ? min(DEEP, thin * 0.3) : 1e3, back = frame.clone().invert(), shape = form ?? boxForm(size, min(edge, thin / 2.2), [...closed]), bounds = new THREE.Box3(new THREE.Vector3(...half).negate(), new THREE.Vector3(...half)).applyMatrix4(frame);
   const node = (k, i) => (i - 0.5) * step[k] - half[k], whole = walls.map(b => ({ min: { ...b.min }, max: { ...b.max } })), slow = target?.raycast;
-  let polys = null, ways = null, soup = null, seen = null, kept = null, flat = { from: 0, room: 0 }, cutAway = false;
+  let polys = null, ways = null, soup = null, seen = null, kept = null, flat = { from: 0, room: 0 }, cutAway = false, hidden = false;
 
   const chunkAt = (i, j, k) => chunks.get(i + many[0] * (j + many[1] * k));
   // How far the surface is from a place in the thing, with everything that broke off
@@ -232,7 +232,6 @@ function createBlock({ mesh, from = 0, count = Infinity, size, frame = new THREE
     seen = new THREE.Mesh(undefined, material);
     seen.castShadow = mesh.castShadow; seen.receiveShadow = true; seen.matrixAutoUpdate = false; seen.raycast = () => {}; seen.userData.steady = STEADY; seen.name = 'broken';
     soup = createSoup(seen, bounds.getBoundingSphere(new THREE.Sphere()));
-    hide();
   }
   // How its picture lies on each of its sides: uv = u0 + place * u
   function learn(p) {
@@ -245,6 +244,7 @@ function createBlock({ mesh, from = 0, count = Infinity, size, frame = new THREE
     ways.push({ n: unit, area, u, v: s, u0: p[6] - u[0] * p[0] - u[1] * p[1] - u[2] * p[2], v0: p[7] - s[0] * p[0] - s[1] * p[1] - s[2] * p[2], color: p.slice(8, 11) });
   }
   function hide() {
+    hidden = true;
     mesh.userData.steady ??= 12;
     if (!from && count === Infinity) { mesh.visible = false; return; }
     const P = mesh.geometry.attributes.position;
@@ -372,7 +372,7 @@ function createBlock({ mesh, from = 0, count = Infinity, size, frame = new THREE
     draw(end) {
       if (!dirty.size) return;
       let done = 0, fresh = false;
-      if (!polys) open();
+      if (!polys) { open(); if (performance.now() > end) return; }
       for (const chunk of dirty) {
         if (done && performance.now() > end) break;
         if (!chunk.clipped) {
@@ -385,7 +385,8 @@ function createBlock({ mesh, from = 0, count = Infinity, size, frame = new THREE
         skin(chunk);
         dirty.delete(chunk); done++;
       }
-      if (fresh || !flat.room) flats();
+      if (!hidden) hide();   // now the new one stands there
+      if (fresh) flats();
     },
     get waits() { return dirty.size; },
     // What stops people ends where the thing ends now. Only for one that stands along the axes and is the whole box
@@ -411,9 +412,9 @@ function createBlock({ mesh, from = 0, count = Infinity, size, frame = new THREE
       cutAway = false;
       walls.forEach((b, i) => { Object.assign(b.min, whole[i].min); Object.assign(b.max, whole[i].max); });
       if (!polys) return;
-      if (kept) { const P = mesh.geometry.attributes.position; P.array.set(kept, from * 3); P.addUpdateRange(from * 3, count * 3); P.needsUpdate = true; kept = null; } else mesh.visible = true;
+      if (!hidden) {} else if (kept) { const P = mesh.geometry.attributes.position; P.array.set(kept, from * 3); P.addUpdateRange(from * 3, count * 3); P.needsUpdate = true; kept = null; } else mesh.visible = true;
       seen.removeFromParent(); seen.geometry.dispose();
-      polys = ways = soup = seen = null; flat = { from: 0, room: 0 };
+      hidden = false; polys = ways = soup = seen = null; flat = { from: 0, room: 0 };
     }
   };
   // The nearest place where a ray meets what is left
@@ -588,10 +589,9 @@ export function createCrumble(scene, { walls = [], floor: ground = 0 } = {}) {
       waiting.push({ p, n, r, s });
     },
     update(dt) {
-      let end = performance.now() + SPEND;
-      while (waiting.length) { strike(waiting.shift()); if (performance.now() > end) break; }
-      end = performance.now() + SPEND;
-      for (const b of blocks) {
+      const end = performance.now() + SPEND;
+      while (waiting.length && performance.now() < end) strike(waiting.shift());
+      if (performance.now() < end) for (const b of blocks) {
         if (!b.waits) continue;
         b.draw(end);
         if (b.mesh && !b.mesh.parent) scene.add(b.mesh);
