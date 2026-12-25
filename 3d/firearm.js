@@ -297,6 +297,8 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     },
     // Before the first picture and after a jump to another state
     place() { pose(); person.place(); hands?.update(0, values()); },
+    // Only what already left the weapon goes on: fire, smoke and cases, while a replay moves the weapon itself, see replay.js. pace = how fast its time runs
+    drift(dt, pace = 1) { gunfire.pace = pace; gunfire.update(dt); bullets.update(dt); bodies.update(dt); gunfire.draw(); pile(); },
     // dt = time of the world in s. Call it after the player moved
     update(dt) {
       end = weapon.state.t + dt;
