@@ -4,7 +4,7 @@
 //   sfx.ears(0.5, 0.2);                                            // after loud shots, 0 to 1, every frame: quieter sounds are dull and they ring (ringing.js), by the second number if it is given. sfx.calm() ends it
 //   createSampler({ from: () => ({ vol: 0.3, pan: -0.5 }) })      // everything it plays comes from a place: how loud it is there and from which side, asked again for every sound
 //   sfx.fade('id', 0.12);                                          // the rest of a sound goes silent
-//   const rub = sfx.loop('slide-move'); rub.set({ speed: 0.3 }); rub.stop();
+//   const rub = sfx.loop('slide-move'); rub.set({ speed: 0.3 }); rub.stop();   // set() in every frame: without it the sound goes silent, so that nothing rubs on while the game is paused. { stays: true } = one set() is enough
 import { CUES, ROOMS, TAKES, createBag, heard, plan, settle } from './adaptive.js';
 import { createRinging } from './ringing.js';
 import { RATE, render } from './synth.js';
@@ -70,6 +70,7 @@ function compute(ctx, room) {
   return buffer;
 }
 // Quiet sounds pass as they are, loud ones are squeezed, as ears and microphones do it. That makes the echo of a shot dense
+const LAPSE = 0.15;   // s without set() after which a lasting sound goes silent
 const RING = 0.016, BREATH = 140;   // loudness of ringing ears, how narrow the noise around their tones is
 const SQUEEZE = Float32Array.from({ length: 4097 }, (_, i) => { const x = i / 2048 - 1; return Math.tanh(x * 4.4) / 2.2; });
 
@@ -234,7 +235,7 @@ export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random
   // What is left of a sound goes silent in `time` s, for one that belongs to a move which was broken off
   function fade(id, time = 0.12) { for (const c of live) if (c.id === id) { c.gain.gain.setTargetAtTime(0, ctx.currentTime, time / 4); c.echoed.gain.setTargetAtTime(0, ctx.currentTime, time / 4); c.src.stop(ctx.currentTime + time * 2); } }
   // A sound that lasts and follows its values all the time. Until sound is allowed it waits silently
-  function loop(id) {
+  function loop(id, { stays = false } = {}) {
     let nodes = null, ended = false;
     const handle = {
       set(values = {}, pan = 0) {
@@ -255,7 +256,9 @@ export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random
         const v = withRoom(values), t = ctx.currentTime, far = from?.().vol ?? 1;
         for (const { layer, src, gain, low, echoed } of nodes.layers) {
           const s = settle(layer, v);
+          gain.gain.cancelScheduledValues(t);
           gain.gain.setTargetAtTime(heard(layer, v) ? s.vol * far : 0, t, 0.012);
+          if (!stays) gain.gain.setTargetAtTime(0, t + LAPSE, 0.03);   // planned ahead, so it works also when no frame comes any more
           src.playbackRate.setTargetAtTime(2 ** (s.pitch / 12), t, 0.02);
           low.frequency.setTargetAtTime(Math.min(s.lp, ctx.sampleRate / 2), t, 0.02);
           echoed.gain.setTargetAtTime(s.room, t, 0.02);
