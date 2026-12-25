@@ -1,6 +1,7 @@
 // A weapon in the hand that really shoots. The state of the weapon says when, everything else listens to its events: parts, recoil, fire and smoke, bullets, cases.
 //   const gun = await createFirearm(stage, { model, round, mechanics, shooting });
 // coat: options of createCoat(), see coat.js: the weapon and whatever is on it can be painted, gun.coat.put(finish, texture => stage.picture.ready(texture))
+// inside: { part: [mm², mm²] } how much of what is inside of it can be seen, from tools/within.mjs: what cannot is not drawn, see within.js
 //   gun.target(paper, 'paper', { through: 0.98, onHit }); gun.solid(table, 'wood');
 //   gun.trigger(input.down('fire')); gun.update(dt);          in frame() of the stage, dt already slowed by loop.speed
 // hands: { model: arms, see arms.js, skins: other gloves, see skins.js, gives gun.skin, grips: [...] see grips.js, right, left: ids of the grips at the start, shoulder, elbow } adds gun.hands, null = the weapon hangs in the air
@@ -21,7 +22,8 @@
 // stage.outside = true: somebody else holds it and it is seen in the world, see figure.js
 // Sends case-hit, case-rest and bullet-hit to weapon.bus, so sound hears everything in one place
 import * as THREE from 'three';
-import { applyPose, createWeapon, faceOf, magazinePose, poseOf, valuesOf } from '../weapon/index.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { applyPose, createWeapon, faceOf, magazinePose, openness, poseOf, valuesOf, watchOpen } from '../weapon/index.js';
 import { createArms } from './arms.js';
 import { createHands } from './grips.js';
 import { HELD } from './picture.js';
@@ -38,12 +40,13 @@ import { createRecoil } from './recoil.js';
 import { glide } from './spring.js';
 import { openSkin } from './skins.js';
 import { createMuzzleDevice } from './muzzle-device.js';
+import { keepWithin } from './within.js';
 
 const AT_ONCE = 1e4;   // mm/s, a finger that needs no time
 const SELF = 3, NEAR = 0.05, EYES = 0.2;   // m from the eyes where a part of the own body can be, m in front of the muzzle from which a bullet begins there, m from the eyes where clothes only brush the picture and nobody aims at them
 
 const LYING = 0.0012;   // m, corners of cases on the ground that are closer than this become one
-const ROUND = /^(case|primer|bullet|case_fired)$/, MM = 0.001, HELD_TIME = 0.06, BLEND = 0.35;
+const ROUND = /^(live|case|primer|bullet|case_fired)$/, MM = 0.001, HELD_TIME = 0.06, BLEND = 0.35;
 const rnd = k => 1 + (Math.random() * 2 - 1) * k;
 
 // Springs, rounds and everything else that is inside of a larger part: their shadows would not be told from that of the larger one, so the world does without them, see shadows.js
@@ -56,11 +59,23 @@ function hide(root) {
   for (const [o, box, size] of boxes) if (boxes.some(([p, around, its]) => p !== o && large(its) > 2 * large(size) && around.containsBox(box))) o.userData.inner = true;
 }
 
-export async function createFirearm(stage, { model, round, mechanics, shooting, hands: worn = null, coat: painted = null }, { most = 400, fire = {}, held = true } = {}) {
+// A round that stands in the weapon is one thing to draw, not three. root = its model, all parts stay in it when they cannot be joined
+function whole(root) {
+  const copy = root.clone(true), list = ['case', 'primer', 'bullet'].map(n => copy.getObjectByName(n)), [first] = list;
+  if (list.some(o => !o?.isMesh || o.children.length || o.material !== first.material || o.parent !== first.parent)) return copy;
+  const joined = mergeGeometries(list.map(o => { o.updateMatrix(); return o.geometry.clone().applyMatrix4(o.matrix); }));
+  if (!joined) return copy;
+  const live = new THREE.Mesh(joined, first.material);
+  live.name = 'live'; live.receiveShadow = first.receiveShadow;
+  first.parent.add(live); list.forEach(o => o.removeFromParent());
+  return copy;
+}
+
+export async function createFirearm(stage, { model, round, mechanics, shooting, hands: worn = null, coat: painted = null, inside = null }, { most = 400, fire = {}, held = true } = {}) {
   const { scene, person, picture = null, outside = false } = stage, C = shooting.case, weapon = createWeapon(mechanics);
-  const [gun, one, arms] = await Promise.all([loadModel(model), loadModel(round), worn && createArms(worn.model, { ...worn, outside, picture, seen: () => stage.loop?.running ?? true })]), nodes = Object.fromEntries(gun.parts), rounds = [];
+  const [gun, one, arms] = await Promise.all([loadModel(model), loadModel(round), worn && createArms(worn.model, { ...worn, outside, picture, seen: () => stage.loop?.running ?? true })]), nodes = Object.fromEntries(gun.parts), rounds = [], filled = whole(one.root);
   const coat = painted && createCoat(gun.root, painted);   // before there are rounds in it
-  const put = (name, into) => { const g = into ?? new THREE.Group(); if (!into) { g.name = name; gun.root.add(g); nodes[name] = g; } const copy = one.root.clone(true); copy.traverse(o => { o.castShadow = false; }); g.add(copy); rounds.push([name, copy]); };
+  const put = (name, into) => { const g = into ?? new THREE.Group(); if (!into) { g.name = name; gun.root.add(g); nodes[name] = g; } const copy = filled.clone(true); copy.traverse(o => { o.castShadow = false; }); g.add(copy); rounds.push([name, copy]); };
   for (const name of gun.parts.keys()) if (/^(mag|load)_round_/.test(name)) put(name, nodes[name]);
   if (!mechanics.cylinder) { put('round_chamber'); put('round_feed'); }
   if (mechanics.magazine.tube) { put('round_load'); gun.root.add(nodes.load_hand = new THREE.Object3D()); }   // the hand stays outside when the shell goes in
@@ -94,6 +109,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   function pick(names) { const g = new THREE.Group(); for (const n of names) g.add(one.part(n).clone(true)); g.traverse(o => { o.visible = true; }); return g; }
 
   hide(gun.root);
+  if (inside) { const moved = watchOpen(mechanics, nodes); keepWithin(scene, gun.root, inside, { nodes, open: () => firearm.carried ? 2 : Math.max(openness(mechanics, weapon.state), moved()), far: outside }); }
   const attached = new Map();   // slot: { option, object }
   let can = null, fitted = null, shot = null, front = null;   // the suppressor, compensator or brake, what is attached because of it, what it did to the last shot, the node where it ends
   // First of all listeners: what it makes of a shot belongs to the event, so everybody who hears or records it knows
