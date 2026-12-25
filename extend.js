@@ -20,6 +20,7 @@ import { SPRITES } from './2d/sprites.js';
 import { KINDS as PART_KINDS, MARKS } from './2d/modular.js';
 import { BUILDING } from './2d/building.js';
 import { EFFECTS } from './2d/particles.js';
+import { MAPS } from './3d/maps.js';
 import { WEAPONS } from './3d/weapons.js';
 import { TABLES } from './lib/tables.js';
 import { EDITS } from './lib/store.js';
@@ -44,6 +45,7 @@ export function extend(game) {
   Object.assign(BUILDING, game.building);                   // buildings on a grid: { cell, kinds: { id: name }, link: id of a sprite }, see 2d/building.js
   Object.assign(PART_KINDS, game.building?.kinds);
   WEAPONS.push(...(game.weapons ?? []));                    // realistic weapons and other things for the Objects view, format in 3d/weapons.js
+  MAPS.push(...(game.maps ?? []));                          // places to walk through for the Maps view, with their hitboxes, format in 3d/maps.js
   TABLES.push(...(game.tables ?? []));                      // data of the game for the Database view, format in lib/tables.js. Out of numbers the code already has: tuned() of lib/tuning.js
   addDialogues(game.dialogues ?? []);                       // what characters say, a tree edited in the Story view, format in story/dialogues.js
   if (game.characters) { if (!TABLES.includes(CHARACTERS)) TABLES.push(CHARACTERS); CHARACTERS.rows.push(...game.characters); }   // who speaks with what voice, edited in the Story view, format in speech/characters.js

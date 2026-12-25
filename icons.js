@@ -30,6 +30,7 @@ export default `
   <symbol id="i-face" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M8 1a7 7 0 1 1 0 14A7 7 0 0 1 8 1zM5.500 5a1.200 1.200 0 1 0 0 2.400 1.200 1.200 0 0 0 0-2.400zm5 0a1.200 1.200 0 1 0 0 2.400 1.200 1.200 0 0 0 0-2.400zM4.300 9.500a4 4 0 0 0 7.400 0z"/></symbol>
   <symbol id="i-cube" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M8 .800 14.500 4.300v7.400L8 15.200 1.500 11.700V4.300zM8 2.500 4 4.700l4 2.200 4-2.200zM3 6v4.800l4.200 2.300V8.300zm10 0L8.800 8.300v4.800L13 10.800z"/></symbol>
   <symbol id="i-panel" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M1 2h14v12H1zm1.500 1.500V6h11V3.500zm0 4v5H6v-5zm5 0v5h6v-5z"/></symbol>
+  <symbol id="i-map" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M1 3.500 5.500 1.500l5 2 4.500-2v11l-4.500 2-5-2-4.500 2zM5 3.300v7.900l-2.500 1.100V4.400zM6.500 3.200v7.900l3 1.200V4.400zM11 4.500v7.900l2.500-1.100V3.500z"/></symbol>
   <symbol id="i-land" viewBox="0 0 16 16"><path d="M6 3l4 6 1.500-2L15.500 13.500H.500zM12.500 2a1.700 1.700 0 1 1 0 3.400 1.700 1.700 0 0 1 0-3.400z"/></symbol>
   <symbol id="i-film" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M1 6.500h14V14H1zM1 2h2.500l1.500 3H1zm4.500 0h3L10 5H7zm5 0h3L15 5h-3z"/></symbol>
   <symbol id="i-table" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M1 2h14v12H1zM2.500 6v2h3V6zM7 6v2h6.500V6zM2.500 9.500v3h3v-3zM7 9.500v3h6.500v-3z"/></symbol>

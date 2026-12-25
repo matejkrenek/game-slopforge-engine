@@ -8,6 +8,7 @@
 @import "cutscenes/cutscenes.css";
 @import "2d/view.css";
 @import "3d/weapons-view.css";
+@import "3d/maps-view.css";
 @import "lib/views.css";
 @import "lib/export.css";
 @import "lib/database.css";

@@ -30,6 +30,10 @@
 .w-buttons{display:flex;flex-wrap:wrap;gap:4px;margin-top:12px}
 .w-buttons button{background:var(--field)}
 .w-buttons button[aria-pressed=true]{background:var(--pick);color:#fff}
+.w-kinds{display:grid;grid-template-columns:1fr auto;gap:5px 12px;margin:4px 0 12px}
+.w-kinds dt{display:flex;align-items:center;gap:8px}
+.w-kinds dd{margin:0;color:var(--dim);font-variant-numeric:tabular-nums}
+.w-kinds i{flex:none;width:12px;height:12px;border-radius:3px}
 .w-hands{margin-top:18px;padding-top:12px;border-top:1px solid var(--line)}
 .w-hands h3{margin:14px 0 4px;font-size:13px;font-weight:500;color:var(--dim)}
 .w-pick{display:grid;gap:6px;padding:4px 0 8px;color:var(--dim)}

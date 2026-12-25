@@ -7,6 +7,7 @@ import { createWeaponPanel } from '../weapon/panel.js';
 import { soundName } from '../weapon/sound.js';
 import { createGripsView } from './grips-view.js';
 import { createGround } from './ground.js';
+import { paletteOf, showBody } from './hitboxes.js';
 import { loadModel } from './models.js';
 import { createCoat } from './coat.js';
 import { createPicture } from './picture.js';
@@ -74,6 +75,7 @@ export function createWeaponsView(root, setSub) {
   const plane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0);   // keeps what is left of it
   const inside = new THREE.MeshBasicMaterial({ color: '#8c4a43', side: THREE.BackSide, clippingPlanes: [plane] });   // the inner side of a cut wall seen through the cut looks like the cut itself
   let weapon = null, nodes = {}, rests = new Map(), away = new Map(), skins = [], rounds = [], panel = null, pose = null, hands = null, shots = null, moment = null, sfx = null;
+  let hitboxes = false, body = null;   // parts that bullets meet, shown over something alive that has `targets`
   let coat = null;   // paint of a weapon that has `finishes`
   let fitted = {}, hidden = [];   // chosen attachments: { slot: { option, object } }, names of parts they hide
   let spread = 0, filled = 0, cut = null, names = false, writing = true, picked = null, alone = false, move = null, fallen = [], live = null, ground = null, speed = 1, went = 0, shown = false, dirty = true, frame = 0, turn = 0, fly = null;
@@ -144,15 +146,30 @@ export function createWeaponsView(root, setSub) {
     move = live.moves[0].id;
     live.play(move);
     went = 0; stay.copy(live.at);
+    bare();
     fit();
     look(weapon.side ?? 'Front', true);
     drawList(); drawSide(); say(); setSub(weapon.id);
+  }
+  // Kinds of its parts, left and right are one: { name, note, color }
+  function kinds() {
+    const found = new Map();
+    for (const o of live?.targets ?? []) { const { part } = o.userData, { name = part, note = '' } = live.partOf?.(part) ?? {}; if (!found.has(name)) found.set(name, { name, note, color: paletteOf(found.size), parts: new Set() }); found.get(name).parts.add(part); }
+    return [...found.values()];
+  }
+  function bare() {
+    body?.dispose(); body = null;
+    if (!hitboxes || !live?.targets) return;
+    const all = kinds();
+    body = showBody(live.targets, part => all.find(k => k.parts.has(part)).color);
+    scene.add(body.root);
   }
   const stay = new THREE.Vector3();   // where it was in the last picture
   function goOn(now) {
     const dt = went ? Math.min(0.05, (now - went) / 1000) * speed : 0;
     went = now;
     live.update(dt, camera);
+    body?.follow();
     say();
     // A jump back to the start takes the camera along too
     step.subVectors(live.at, stay).setY(0);
@@ -259,7 +276,7 @@ export function createWeaponsView(root, setSub) {
   }
   function clear() {
     panel?.dispose(); hands?.dispose(); shots?.dispose(); panel = null; pose = null; hands = null; shots = null; moment = null; laid = 0; picked = null; alone = false; move = null; fallen = []; eyes.hidden = true;
-    ground?.dispose(); live = ground = null; sun.target.position.set(0, 0, 0);
+    ground?.dispose(); body?.dispose(); live = ground = body = null; sun.target.position.set(0, 0, 0);
     foot.replaceChildren(); say();
     for (const o of skins) o.material.dispose();
     if (weapon) scene.children.filter(o => o !== sun && o !== sun.target).forEach(o => scene.remove(o));
@@ -422,6 +439,7 @@ export function createWeaponsView(root, setSub) {
       ...[...new Set(list.map(m => m.group))].flatMap(g => [el('h3', { textContent: g }), el('div', { className: 'w-buttons' }, ...list.filter(m => m.group === g).map(m => button(m.name, m.id === move, () => play(m.id))))]),
       ...live && list.length ? [range('Speed', 0, 1, 0.05, speed, v => { speed = v; })] : [],
       ...choices(false),
+      ...live?.targets ? [check('Hitboxes', hitboxes, on => { hitboxes = on; bare(); drawSide(); }), ...hitboxes ? [el('dl', { className: 'w-kinds' }, ...kinds().flatMap(k => { const dot = el('i'); dot.style.background = k.color; return [el('dt', {}, dot, k.name), el('dd', { textContent: k.note })]; }))] : []] : [],
       ...weapon.fill && !panel ? [range(weapon.fill.name, 0, weapon.fill.max, 1, filled, v => { filled = v; pose = weapon.fill.pose(v); place(); })] : [],
       ...(weapon.attachments ?? []).flatMap(({ id, name, options }) => [el('h2', { textContent: name }), el('div', { className: 'w-buttons' },
         ...[{ name: 'Own' }, ...options].map(o => button(o.name, (fitted[id]?.option.id ?? undefined) === o.id, () => attach(id, o.id ? o : null).catch(console.error))))]),
@@ -497,7 +515,7 @@ export function createWeaponsView(root, setSub) {
 
   return {
     get weapon() { return weapon; }, get nodes() { return nodes; }, get hands() { return hands; }, get panel() { return panel; }, get live() { return live; }, camera, controls, open, look, pick, attach, paint, lookThrough,
-    set({ spread: s = spread, cut: c = cut, names: n = names }) { spread = s; cut = c; names = n; place(); drawSide(); },
+    set({ spread: s = spread, cut: c = cut, names: n = names, hitboxes: h = hitboxes }) { spread = s; cut = c; names = n; hitboxes = h; bare(); place(); drawSide(); },
     render() { fly && (camera.position.copy(fly.position), controls.target.copy(fly.target), fly = null); controls.update(); drawNames(); picture.render(scene, camera); },
     show(sub) {
       if (!shown) { shown = true; went = 0; resize(); frame = requestAnimationFrame(tick); }

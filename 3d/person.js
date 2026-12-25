@@ -254,7 +254,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     solid(o, surface = o.surface) {
       const b = o.isObject3D ? new THREE.Box3().setFromObject(o) : new THREE.Box3(new THREE.Vector3(...o.min), new THREE.Vector3(...o.max));
       if (o.stair) b.stair = true;
-      if (o.clear) b.clear = true;
+      if (o.clear === true) b.clear = true;   // every object of three.js has a function of that name
       if (surface) b.surface = surface;
       walls.push(b);
       return b;
