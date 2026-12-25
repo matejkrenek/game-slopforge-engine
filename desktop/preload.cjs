@@ -8,6 +8,7 @@ ipcRenderer.on('fullscreen', (e, on) => { full = on; });
 contextBridge.exposeInMainWorld('desktop', {
   read: name => ask('read', name),
   write: (name, text) => { ask('write', name, text); },
+  remove: name => { ask('remove', name); },
   fullscreen: {
     on: () => full,
     set: on => ipcRenderer.send('set-fullscreen', on)
