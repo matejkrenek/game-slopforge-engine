@@ -17,6 +17,8 @@ export const VAULT = {
   drop: 0.35,                // m the ground behind it has to be lower
   back: { most: 1.15, deep: 0.95, reach: 1.1 }   // backwards: m, only as high as the hips get, not far over it, and it has to be near
 };
+// Rolling over it instead, see findRoll(): m, what is lower than `least` is only stepped over, most = how high ahead and backwards, on = m of the top a roll needs to end up there
+export const ROLL = { least: 0.13, most: 1.2, back: 1.05, on: 1.4, land: 0.5 };
 const { min, max, hypot, ceil, abs } = Math, GRAIN = 0.05, WIDE = 0.2, FLAT = 0.12, LEAN = 0.66, SEAT = 0.83;   // LEAN = m, over something lower no hand is needed, SEAT = m from it to the eyes of somebody who sits there
 const clamp = (x, a, b) => max(a, min(b, x)), mix = (a, b, k) => a + (b - a) * k;
 // From a to b in a time h with these speeds at both ends, [where, how quickly]
@@ -25,8 +27,8 @@ function hermite(t, h, a, va, b, vb) {
   return [(2 * c - 3 * q + 1) * a + (c - 2 * q + k) * h * va + (3 * q - 2 * c) * b + (c - q) * h * vb, ((6 * q - 6 * k) * (a - b)) / h + (3 * q - 4 * k + 1) * va + (3 * q - 2 * k) * vb];
 }
 
-export function findVault(walls, { x, y, z, dx, dz, speed = 0, eye = 1.65, low = 1.1, radius = 0.28, onward = speed > 0.5, back = false }) {
-  const deepest = back ? VAULT.back.deep : VAULT.deep, reach = clamp(0.8 + speed * 0.2, 0.8, back ? VAULT.back.reach : 1.9), end = reach + VAULT.deep + 1, close = walls.filter(b => {
+export function findVault(walls, { x, y, z, dx, dz, speed = 0, eye = 1.65, low = 1.1, radius = 0.28, onward = speed > 0.5, back = false, rolls = 0 }) {
+  const deepest = back && !rolls ? VAULT.back.deep : VAULT.deep, reach = rolls || clamp(0.8 + speed * 0.2, 0.8, back ? VAULT.back.reach : 1.9), end = reach + VAULT.deep + 1, close = walls.filter(b => {
     const cx = clamp(x + dx * end / 2, b.min.x, b.max.x) - x - dx * end / 2, cz = clamp(z + dz * end / 2, b.min.z, b.max.z) - z - dz * end / 2;
     return hypot(cx, cz) < end / 2 + 0.5;
   });
@@ -44,15 +46,22 @@ export function findVault(walls, { x, y, z, dx, dz, speed = 0, eye = 1.65, low =
   }
   // Whether a body can be there, at least in a crouch, with its feet at h
   const fits = (u, h) => { const px = x + dx * u, pz = z + dz * u; return !close.some(b => b.max.y > h + FLAT && b.min.y < h + low + 0.1 && hypot(px - clamp(px, b.min.x, b.max.x), pz - clamp(pz, b.min.z, b.max.z)) < radius - 0.01); };
-  const base = height(0), least = max(base + VAULT.least, y + 0.12), most = min(base, y) + (back ? VAULT.back.most : VAULT.most);
+  const base = height(0), least = max(base + (rolls ? ROLL.least : VAULT.least), y + 0.12), most = min(base, y) + (rolls ? back ? ROLL.back : ROLL.most : back ? VAULT.back.most : VAULT.most);
   let near = 0, top = 0, far = null;
   while (near <= reach && (top = height(near)) < least) near += GRAIN;
   if (near > reach || top > most) return null;
   for (let u = near; u <= near + deepest + 1e-6; u += GRAIN) {
     const h = height(u);
     if (h > most) break;
-    if (h < top - VAULT.drop) { far = u; break; }
+    if (h < top - (rolls ? min(VAULT.drop, (top - base) * 0.6) : VAULT.drop)) { far = u; break; }
     top = max(top, h);
+  }
+  if (rolls) {
+    const plan = { x, y, z, dx, dz, back, near, far, top, floor: top };
+    if (far !== null && fits(far + ROLL.land, height(far + ROLL.land)) && height(far + ROLL.land) < top) return { ...plan, floor: height(far + ROLL.land) };
+    if (top > VAULT.highest) return null;
+    for (let u = near + GRAIN; u <= near + ROLL.on; u += GRAIN) if (abs(height(u) - top) > FLAT) return null;
+    return fits(near + ROLL.on - radius, top) ? { ...plan, far: null } : null;
   }
   const v = min(speed, 7), rise = max(0, top - y), quick = clamp(v / 5.5, 0, 1);
   const sits = back && rise > LEAN, plan = { kind: '', back, sits, x, y, z, dx, dz, near, far, top, thing: null, land: 0, floor: 0, time: 0, speed: v, out: 0, peak: 0, hand: true, at: { near: 0, far: 0 } };
@@ -77,6 +86,23 @@ export function findVault(walls, { x, y, z, dx, dz, speed = 0, eye = 1.65, low =
   Object.assign(plan, { kind: 'climb', far: null, land: at, floor: top, out: onward ? clamp(v * 0.7, 1.2, back ? 1.6 : 3.2) : 0.3, peak: sits ? top + SEAT - eye : top });
   plan.time = sits ? mix(1, 0.85, quick) + 0.3 * rise : max(mix(0.62, 0.5, quick) + 0.24 * rise, at / max(1.6, v * 0.8));
   return timed(plan);
+}
+// A roll of stunts.js over a thing or up onto it: { x, y, z, dx, dz, back, near, far, top, floor }, far = null: it ends up there. reach = how far ahead the thing may be. null = nothing there, or it is too high, or no room behind it
+export const findRoll = (walls, from, reach) => findVault(walls, { ...from, rolls: reach });
+// How long its three parts take, s: until the body comes down on the thing, the way over it, and down to the feet. over = that of the kind, speed = m/s it comes with
+export function rollClock({ near, far, top, floor, y }, { at, near: before, past }, speed) {
+  const from = max(0.05, near + before), to = far === null ? near + 0.75 : max(from + 0.2, far + past), drop = top - floor;
+  return [max(at[0] * 0.9, 0.2 + 0.16 * max(0, top - y), from / max(2.4, speed * 0.95)), max(at[1] - at[0], (to - from) / 3.2), max(at[2] - at[1], drop > 0.05 ? Math.sqrt(2 * drop / 9.81) + 0.03 : 0)];
+}
+// Where the feet of the person are t seconds after its beginning, clock = the three parts. true until the feet are down
+export function rollAt(plan, { near: before, past }, [a, b, c], speed, t, to) {
+  const { x, y, z, dx, dz, back, near, far, top, floor } = plan, from = max(0.05, near + before), over = far === null ? near + 0.75 : max(from + 0.2, far + past), land = far === null ? near + ROLL.on - 0.3 : max(over + 0.2, far + ROLL.land);
+  const v1 = min((over - from) / b, 2.5 * from / a), v2 = min((over - from) / b, (land - over) / c * 1.3), out = min(1.6 * (land - over) / c, max(1.4, speed * 0.7));
+  const [u, v] = t < a ? hermite(t, a, 0, min(speed, 2.6 * from / a), from, v1) : t < a + b ? hermite(t - a, b, from, v1, over, v2) : hermite(t - a - b, c, over, v2, land, out);
+  // Backwards the hips have to be up sooner, they come to the edge first
+  const q = back ? clamp(t / a / 0.8, 0, 1) : clamp((t / a - 0.16) / 0.84, 0, 1), k = clamp((t - a - b) / c, 0, 1);
+  to.x = x + dx * u; to.z = z + dz * u; to.vx = dx * v; to.vz = dz * v; to.y = t < a ? mix(y, top, q * q * (3 - 2 * q)) : mix(top, floor, k * k);
+  return t < a + b + c;
 }
 // When the body is over the edges
 function timed(plan) {
