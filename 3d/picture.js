@@ -8,6 +8,7 @@ import { createShadows } from './shadows.js';
 import { createDepth } from './depth.js';
 import { createAir } from './air.js';
 import './lights.js';
+import { betterLight, softEdges } from './lighting.js';
 
 export const HELD = 1;   // layer of things in the hand, see hold() in stage.js
 export const SHADE = 2;  // layer of things that only cast a shadow, no camera sees them: the body of the player, see figure.js
@@ -195,8 +196,10 @@ void main() {
 const NO_SHADOW = [0, 0];
 
 // look: exposure, bloom (0 to 1), ao (0 to 1), aoReach [metres in the world, in the hand], vignette, grain, tone (a tone mapping of three.js), sharpen (0 to 1, 0 unless said), aoSamples (fewer samples of corners than the quality says, set when the picture is made), air (what is seen in the air, see air.js, null = nothing)
-export function createPicture(canvas, { quality = 'high', details, ...look } = {}) {
-  look = { exposure: 1, bloom: 0.06, ao: 1, aoReach: [0.35, 0.02], vignette: 0.25, grain: 0.025, sharpen: 0, air: null, tone: THREE.ACESFilmicToneMapping, ...look };
+// lighting: true = the better model of light, see lighting.js, set when the picture is made
+export function createPicture(canvas, { quality = 'high', details, lighting = false, ...look } = {}) {
+  if (lighting) betterLight();
+  look = { exposure: 1, bloom: 0.06, ao: 1, aoReach: [0.35, 0.02], vignette: 0.25, grain: 0.025, sharpen: 0, air: null, tone: lighting ? THREE.CustomToneMapping : THREE.ACESFilmicToneMapping, ...look };
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, depth: false, stencil: false, alpha: false, powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;   // the one whose softness follows light.shadow.radius
@@ -261,6 +264,7 @@ export function createPicture(canvas, { quality = 'high', details, ...look } = {
     lights.push(o);
     const s = o.shadow;
     if (!s) return;
+    if (lighting) softEdges(o);
     const n = Math.max(256, Math.round(side * (o.userData.detail ?? 0.5)));   // light.userData.detail = share of the largest shadow map
     if (s.mapSize.x === n) return;
     s.mapSize.set(n, n);
