@@ -1,11 +1,12 @@
 // The way to one place around everything that stands in between, for many who go there at once: one map for all of them.
+// Maps to the last KEPT places stay, so several can go each to somewhere else, and a map grows only as far as somebody asks.
 //   const flow = createFlow({ min: [-11, -11], max: [11, 11], solids: person.walls, radius: 0.3 });
 //   flow.aim(player.x, player.z);  const [dx, dz] = flow.way(enemy.x, enemy.z);
 // Seen from above, x and z in metres. solids = boxes { min, max } with x, y, z, those lower than `step` or higher than `head` are not in the way. Runs in Node
-const { min, max, floor, ceil, hypot, SQRT2 } = Math;
+const { min, max, floor, ceil, hypot, SQRT2 } = Math, KEPT = 8;
 
 export function createFlow({ min: lo, max: hi, cell = 0.35, radius = 0.3, solids = [], step = 0.25, head = 1.8 }) {
-  const W = ceil((hi[0] - lo[0]) / cell), H = ceil((hi[1] - lo[1]) / cell), shut = new Uint8Array(W * H), far = new Float32Array(W * H), queue = [[], [], []];
+  const W = ceil((hi[0] - lo[0]) / cell), H = ceil((hi[1] - lo[1]) / cell), shut = new Uint8Array(W * H);
   const middle = i => [lo[0] + (i % W + 0.5) * cell, lo[1] + (floor(i / W) + 0.5) * cell];
   const cx = x => max(0, min(W - 1, floor((x - lo[0]) / cell))), cz = z => max(0, min(H - 1, floor((z - lo[1]) / cell)));
   // Only cells near a box are asked about it: a large map has ten thousands of cells and hundreds of boxes
@@ -16,7 +17,38 @@ export function createFlow({ min: lo, max: hi, cell = 0.35, radius = 0.3, solids
       if (hypot(max(b.min.x - x, 0, x - b.max.x), max(b.min.z - z, 0, z - b.max.z)) < radius) shut[j * W + i] = 1;
     }
   }
-  let goal = null, at = -1;
+  const maps = [];   // the last asked one first. far = in cells, from its place, queue = cells to go on from by the whole part of how far they are, reached = everything nearer than that is final
+  let goal = null, far = null, map = null;
+  function mapTo(at) {
+    const n = maps.findIndex(m => m.at === at);
+    if (n >= 0) return maps.splice(n, 1)[0];
+    const m = maps.length < KEPT ? { at, far: new Float32Array(W * H), queue: [[], [], []], reached: 0 } : maps.pop();
+    m.at = at; m.reached = 0;
+    m.far.fill(Infinity);
+    for (const list of m.queue) list.length = 0;
+    if (at >= 0) { m.far[at] = 0; m.queue[0].push(at); }
+    return m;
+  }
+  // The map grows until it is sure how far this cell is.
+  // Dijkstra with buckets: steps are 1 or 1.41, so whole numbers of cells are fine enough to sort by and nothing goes further than two buckets ahead
+  function reach(cell) {
+    const { queue } = map;
+    while (far[cell] >= map.reached && (queue[0].length || queue[1].length || queue[2].length)) {
+      const d = map.reached++, now = queue[d % 3];
+      for (let n = 0; n < now.length; n++) {
+        const i = now[n], here = far[i];
+        if (here < d) continue;   // it was reached by a shorter way
+        const x = i % W, z = (i - x) / W;
+        for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+          const u = x + dx, v = z + dz, k = v * W + u;
+          if (!(dx || dz) || u < 0 || v < 0 || u >= W || v >= H || shut[k] || dx && dz && (shut[z * W + u] || shut[v * W + x])) continue;   // not over a corner
+          const e = here + (dx && dz ? SQRT2 : 1);
+          if (e < far[k] - 1e-4) { far[k] = e; queue[floor(e) % 3].push(k); }
+        }
+      }
+      now.length = 0;
+    }
+  }
   // The nearest open cell, for someone pressed to a wall
   function open(x, z) {
     const a = cx(x), b = cz(z);
@@ -43,33 +75,12 @@ export function createFlow({ min: lo, max: hi, cell = 0.35, radius = 0.3, solids
     aim(x, z) {
       goal = [x, z];
       const start = open(x, z);
-      if (start === at) return;
-      at = start;
-      far.fill(Infinity);
-      if (start < 0) return;
-      // Dijkstra with buckets: steps are 1 or 1.41, so whole numbers of cells are fine enough to sort by and nothing goes further than two buckets ahead
-      far[start] = 0;
-      for (const list of queue) list.length = 0;
-      queue[0].push(start);
-      for (let d = 0, left = 1; left; d++) {
-        const now = queue[d % 3];
-        for (let n = 0; n < now.length; n++) {
-          const i = now[n], here = far[i];
-          if (here < d) continue;   // it was reached by a shorter way
-          const x = i % W, z = (i - x) / W;
-          for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
-            const u = x + dx, v = z + dz, k = v * W + u;
-            if (!(dx || dz) || u < 0 || v < 0 || u >= W || v >= H || shut[k] || dx && dz && (shut[z * W + u] || shut[v * W + x])) continue;   // not over a corner
-            const e = here + (dx && dz ? SQRT2 : 1);
-            if (e < far[k] - 1e-4) { far[k] = e; queue[floor(e) % 3].push(k); }
-          }
-        }
-        now.length = 0;
-        left = queue[0].length + queue[1].length + queue[2].length;
-      }
+      if (map?.at === start) return;
+      maps.unshift(map = mapTo(start));
+      far = map.far;
     },
     // How far it is along the way, metres
-    distance(x, z) { const i = open(x, z); return i < 0 ? Infinity : far[i] * cell; },
+    distance(x, z) { const i = open(x, z); if (i < 0) return Infinity; if (!map) return 0; reach(i); return far[i] * cell; },
     // Direction of the next step, [0, 0] = there, or no way
     way(x, z) {
       if (!goal) return [0, 0];
@@ -77,7 +88,9 @@ export function createFlow({ min: lo, max: hi, cell = 0.35, radius = 0.3, solids
       if (!flow.straight(x, z, tx, tz)) {
         // A few cells ahead, as far as it goes straight, so that the way is not made of eighths of a circle
         let i = open(x, z), seen = i;
-        if (i < 0 || far[i] === Infinity) return [0, 0];
+        if (i < 0) return [0, 0];
+        reach(i);
+        if (far[i] === Infinity) return [0, 0];
         for (let n = 0; n < 12; n++) {
           let next = i;
           const a = i % W, b = floor(i / W);
