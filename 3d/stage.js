@@ -31,7 +31,7 @@ const LOCK_REST = 1300;   // a browser refuses to take the mouse again right aft
 //   look           values of the picture, see picture.js
 //   person         values of the player, see person.js
 //   quality        'auto' (from the highest down until it is smooth), 'high', 'medium' or 'low'. What the player chose in `graphics` of quality.js wins
-//   actions        controls, see 2d/input.js. `aim` is the right button of the mouse, `run` Shift, `leanLeft` and `leanRight` Q and E, `crouch` C (a slide out of a run), `jump` Space, `dodge` Caps Lock and the buttons at the side of the mouse, those are Mouse3 and Mouse4
+//   actions        controls, see 2d/input.js. `aim` is the right button of the mouse, `run` Shift, `leanLeft` and `leanRight` Q and E, `crouch` C (a slide out of a run), `jump` Space, `lie` Z, `dodge` Caps Lock and the buttons at the side of the mouse, those are Mouse3 and Mouse4
 //   live           ids of screens during which the game runs and the mouse belongs to it (['hud'])
 //   away           id of the screen shown when the player lets the mouse go by Esc. A click on it outside its buttons goes back
 //   data, models, render, hearing, rate   as in createStage2d. Places of sounds are metres
@@ -53,7 +53,7 @@ export function createStage3d(host, options = {}) {
   scene.add(person.hand);
   const first = { ...picture.look }, places = new Set();
   let W = 640, H = HEIGHT, saved = [], moods = {}, screens = [], mood = null, song = false, quiet = () => {}, used = null, clicked = false, drag = null, watch = null, last = live[0], locked = false, free = false, released = -1e9, asking = 0, built = null, turn = 0, done = false, here = null, busy = 0;
-  const input = createInput(paper, { get w() { return W; }, get h() { return H; }, toWorld: (x, y) => ({ x, y }) }, { ...options, actions: { aim: ['Mouse2', 'Pad6'], run: ['ShiftLeft', 'ShiftRight', 'Pad10'], leanLeft: ['KeyQ'], leanRight: ['KeyE'], crouch: ['KeyC'], jump: ['Space'], dodge: ['CapsLock', 'Mouse3', 'Mouse4', 'Pad5'], ...options.actions } });
+  const input = createInput(paper, { get w() { return W; }, get h() { return H; }, toWorld: (x, y) => ({ x, y }) }, { ...options, actions: { aim: ['Mouse2', 'Pad6'], run: ['ShiftLeft', 'ShiftRight', 'Pad10'], leanLeft: ['KeyQ'], leanRight: ['KeyE'], crouch: ['KeyC'], jump: ['Space'], lie: ['KeyZ'], dodge: ['CapsLock', 'Mouse3', 'Mouse4', 'Pad5'], ...options.actions } });
   const senses = createSenses();
   const sfx = createEffects({ reach: 60, side: 5, ...options.hearing }), uiSounds = createUiSounds(), music = createMusic();
   const uiHost = {
@@ -115,6 +115,7 @@ export function createStage3d(host, options = {}) {
       if (pressed(action)) person.leaning = person.leaning === side ? 0 : side;
     }
     if (pressed('crouch')) person.duck();
+    if (pressed('lie')) person.lie();
     if (pressed('jump')) person.flip(input.move) || person.jump();
     if (pressed('dodge')) person.roll(input.move) || person.dodge(input.move);
   }
