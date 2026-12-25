@@ -4,6 +4,7 @@
 //
 // Where the numbers are from: the hip and the knee push together and the ankle about 0.13 s after them (countermovement jumps, PMC11208864). Soldiers with a load come down from 0.5 m with knees bent by 10 to 12 degrees
 // and bend them to about 80 in 0.24 to 0.3 s (Sell 2010). Here the person is in the air from the moment of the key, so the dip and the push are pressed into the first 0.2 s: meanwhile the body is lower than the person, see `sag`
+import { glide } from '../spring.js';
 import { cycle, mix } from './gait.js';
 
 const { sin, cos, min, max, exp, sqrt, PI, hypot, round, floor, random } = Math, G = 9.81, D = PI / 180, STANCE = 0.4;
@@ -28,12 +29,16 @@ const VARIANTS = [
 const HEELS = 50 * D, BALL = 0.135;   // how far the heels go up in the push, m from the ankle to the ball of the foot
 const REACH = 0.2, LANDS = 0.16;   // s before the ground when the legs reach for it, s from the touch to the lowest place
 const DEEP = 0.062, DEEPEST = 0.26;   // m the body goes down for every m/s of the fall, on top of what person.js does with the eyes
+// The upper body, only from the outside: [chest pitch, head pitch, hands up m, hands to the chest m, muzzle up], radians. It winds up with the dip, throws itself up with the push, opens in the air, looks for the ground and gives in after the legs, head and weapon last
+const UPPER = { dip: [-0.12, -0.12, -0.05, 0.03, -0.16], push: [0.16, 0.1, 0.075, 0.01, 0.2], air: [0.1, 0.02, 0.03, 0.045, 0.1], reach: [-0.1, -0.22, 0.045, 0.02, -0.04], give: [-0.16, -0.2, -0.085, 0.03, -0.24] };
+const TWIST = 0.16, LATE = 0.05;   // rad the shoulders turn against the knee that goes first, s the head and the weapon are behind the chest
 
 // A curve from a to b with these speeds at both ends
 const curve = (t, t0, a, va, t1, b, vb) => { const h = t1 - t0, k = clamp((t - t0) / h), q = k * k, c = q * k; return (2 * c - 3 * q + 1) * a + (c - 2 * q + k) * h * va + (3 * q - 2 * c) * b + (c - q) * h * vb; };
 
 export const jump = () => {
-  let air = false, up = 0, run = 0, first = 'L', pushed = false, left = 0, since = 9, deep = 0, fly = 0, coming = 0, away = 0, lift = 0, bend = 0, sag = 0, sank = 0, off = 0, gx = 0, both = true, bow = 0, last = -1, now = VARIANTS[0];   // both = both legs push, bow = what is left of the bend of the landing before, last = which one of VARIANTS it is
+  let air = false, up = 0, run = 0, first = 'L', pushed = false, left = 0, since = 9, deep = 0, fly = 0, coming = 0, away = 0, lift = 0, bend = 0, sag = 0, sank = 0, off = 0, gx = 0, both = true, bow = 0, last = -1, now = VARIANTS[0], came = 0;   // came = how much it reached for the ground when it touched it, both = both legs push, bow = what is left of the bend of the landing before, last = which one of VARIANTS it is
+  const upper = UPPER.dip.map((_, i) => glide(i ? LATE : 0.025)), twist = glide(0.06), free = glide(0.12);   // free = how much the weapon may move: not while it is aimed or fired
   const pin = () => ({ x: 0, z: 0, ox: 0, oy: 0, oz: 0, pitch: 0, fresh: false }), pins = { R: pin(), L: pin() };   // where a foot was when the push began, ox, oy, oz = how far that was from the way it goes now
 
   function leave(b) {
@@ -95,25 +100,36 @@ export const jump = () => {
     f.pitch = mix(f.pitch, pitch, share); f.roll *= 1 - share; f.pivot = mix(f.pivot, 0, share);
     if (air) f.down = 0;
   }
+  // Nobody jumps with the legs alone: what the chest, the head and the hands with the weapon do besides
+  function above(p, b, o, open) {
+    const wound = air ? bend / 0.65 * (1 - lift) : 0, thrown = air && pushed ? lift * (1 - soft((b.airTime - off) / 0.2)) : 0, gives = air ? 0 : bend, looks = air ? coming : came * exp(-b.landed * 14), floats = open * (1 - thrown), calm = mix(1, 0.75, run);
+    const [chest, head, up, near, muzzle] = upper.map((g, i) => g.step((UPPER.dip[i] * wound + UPPER.push[i] * thrown + UPPER.air[i] * floats + UPPER.reach[i] * looks + UPPER.give[i] * gives) * calm, b.dt));
+    const k = free.step(b.aim > 0.05 || b.ready ? 0 : 1, b.dt), turn = twist.step(air ? (away * (1 - coming * 0.5)) * mix(0.5, 1, run) : 0, b.dt) * TWIST * o;
+    p.chest.pitch += chest; p.chest.yaw -= turn; p.chest.roll -= turn * 0.3;
+    p.head.pitch += head * mix(0.4, 1, k); p.head.yaw += turn * 0.4;
+    p.hands.y += up * k; p.hands.z += near * k; p.hands.pitch += muzzle * k; p.hands.roll += turn * 0.5 * k;
+    p.eyes.z -= (wound * 0.05 + gives * 0.06) * calm;
+  }
   return {
     // It counts here and changes only what it has to, so it is there as a whole
     weight(b) {
       if (b.flying && !air) leave(b);
-      if (!b.flying && air) { left = sag; since = 0; bow = bend; deep = min(DEEPEST, max(0, b.fell - 0.6) * DEEP) * mix(1, 0.5, run); }
-      if (!b.flying && b.landed > 1.5) { air = false; fly = sag = sank = 0; return 0; }
+      if (!b.flying && air) { left = sag; came = coming; since = 0; bow = bend; deep = min(DEEPEST, max(0, b.fell - 0.6) * DEEP) * mix(1, 0.5, run); }
+      if (!b.flying && b.landed > 1.5) { air = false; for (const g of [...upper, twist]) g.set(0); fly = sag = sank = 0; return 0; }
       air = b.flying; since += b.dt;
       if (air) flying(b); else landing(b);
       sag += left * exp(-since * 11); bend += bow * exp(-since * 14);   // what is left of the one before, when he jumps again and again
       return 1;
     },
     pose(p, b) {
-      const o = first === 'R' ? 1 : -1, open = air ? away * (1 - coming) : 0, near = air ? coming : 0, drive = air ? run * (1 - coming * 0.6) * soft(b.airTime / 0.12) : run * 0.4 * fly;
+      const o = first === 'R' ? 1 : -1, open = air ? away * (1 - coming) : 0, near = air ? coming : b.own ? 0 : came * exp(-b.landed * 9), drive = air ? run * (1 - coming * 0.6) * soft(b.airTime / 0.12) : run * 0.4 * fly;
       p.pelvis.pitch += -0.17 * bend + 0.05 * open - 0.05 * near; p.pelvis.yaw += 0.2 * drive * o + now.turn * open; p.pelvis.roll += 0.07 * drive * o;
       p.chest.pitch += -0.41 * bend + 0.05 * open * (2 - run) - 0.12 * near; p.chest.yaw -= 0.04 * drive * o; p.chest.roll += 0.02 * drive * o;
       p.eyes.y -= sag;
+      if (!b.own) above(p, b, o, open);
       for (const [side, s] of b.sides) { p[side].out += 0.12 * bend; if (fly > 0 || run > 0 && b.landed < 0.24) leg(p[side], side, s, b); }
       sank = sag;
     },
-    clear() { air = false; last = -1; now = VARIANTS[0]; bow = run = left = deep = fly = coming = away = lift = bend = sag = sank = 0; since = 9; }
+    clear() { air = false; came = 0; for (const g of [...upper, twist]) g.set(0); last = -1; now = VARIANTS[0]; bow = run = left = deep = fly = coming = away = lift = bend = sag = sank = 0; since = 9; }
   };
 };
