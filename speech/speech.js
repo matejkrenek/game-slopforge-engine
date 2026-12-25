@@ -2,6 +2,7 @@
 // The game brings the pack with the model (tools/speech-pack.py, over 100 MB). It is downloaded once, only after load(), and kept by the browser. Until it is ready, or where it cannot run, nothing is said and the game has to do without: talk.state is 'late'.
 // Sentences that must be heard at once, such as those of an opening film, can be made ahead by tools/speak.mjs, these need no model
 import { sentences } from './words.js';
+import { tend } from '../sound/allowed.js';
 import { hashOf, settle } from './voices.js';
 
 const KEPT = 90;   // how many sentences are remembered
@@ -113,7 +114,7 @@ export function createSpeech({ pack: folder, made: bank = '', lang = 'en', volum
   }
 
   // --- Sound
-  const start = () => { if (!ctx) try { ctx = new AudioContext(); } catch (e) { console.error(e); return false; } if (ctx.state === 'suspended' && !held) ctx.resume().catch(() => {}); return true; };
+  const start = () => { if (!ctx) try { ctx = tend(new AudioContext(), () => held); } catch (e) { console.error(e); return false; } if (ctx.state === 'suspended' && !held) ctx.resume().catch(() => {}); return true; };
   function say(text, voice = settle(), { fit = 0, wait = WAIT } = {}) {
     now?.stop();
     const pieces = jobsOf(text, voice, { lang, fit }), loud = volume(), asked = performance.now();
