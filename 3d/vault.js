@@ -1,5 +1,5 @@
 // Over a thing that is in the way, with a hand on it: a low wall, a crate, the hood of a car. What stands in the way, whether there is room behind it, and how the body goes there. person.js moves by it, moves/vault.js moves the legs.
-// Only numbers, no three.js, runs in Node.
+// Only numbers, no three.js, runs in Node. What is higher than that is climbed, see climb.js: such a plan goes through placeAt() and handOn() here too
 //   const plan = findVault(walls, { x, y, z, dx, dz, speed, eye, low, radius, back });   null = nothing to go over there, or no room behind it. back = it goes backwards, the eyes stay on what is in front
 //   placeAt(plan, t, out) = where the feet of the person are t seconds later: { x, y, z, vx, vy, vz, u }, whoever hangs under the eyes goes with them
 // walls = boxes { min, max }, (dx, dz) = the way it goes, a unit vector, y = of the feet, low = height of the eyes in a crouch
@@ -9,9 +9,11 @@
 //   near, far, land   metres from the beginning: both edges of the thing and where the feet are on the ground again. top, floor = heights in the world of the thing and of the ground behind it
 //   thing   the box of `walls` it goes over, where the hand is
 //   time    s it takes, speed and out = m/s at the beginning and at the end, peak = how high the person is over it, hand = false: too low to lean on, only the legs go over, at = s when the body is over the edges
+import { climbAt, climbHand } from './climb.js';
+
 export const VAULT = {
   least: 0.42, most: 1.4,    // m, what is lower is only jumped on, what is higher stops everybody
-  highest: 1.25,            // m over the ground at 0 where one can climb up and stay: from there nobody gets onto roofs, over higher things one only goes
+  highest: 1.25,            // m over the ground at 0 where one can climb up and stay unless `highest` says more: from there nobody gets onto roofs, over higher things one only goes
   deep: 1.6,                 // m, over something wider one does not get at once
   room: 0.95,                // m of free space over it
   falls: 1.6,                // m the ground behind it is lower than the one before it, from which on the way ends in the air: { falls: true }
@@ -28,7 +30,7 @@ function hermite(t, h, a, va, b, vb) {
   return [(2 * c - 3 * q + 1) * a + (c - 2 * q + k) * h * va + (3 * q - 2 * c) * b + (c - q) * h * vb, ((6 * q - 6 * k) * (a - b)) / h + (3 * q - 4 * k + 1) * va + (3 * q - 2 * k) * vb];
 }
 
-export function findVault(walls, { x, y, z, dx, dz, speed = 0, eye = 1.65, low = 1.1, radius = 0.28, onward = speed > 0.5, back = false, rolls = 0 }) {
+export function findVault(walls, { x, y, z, dx, dz, speed = 0, eye = 1.65, low = 1.1, radius = 0.28, onward = speed > 0.5, back = false, rolls = 0, highest = VAULT.highest }) {
   const deepest = back && !rolls ? VAULT.back.deep : VAULT.deep, reach = rolls || clamp(0.8 + speed * 0.2, 0.8, back ? VAULT.back.reach : 1.9), end = reach + VAULT.deep + 1, close = walls.filter(b => {
     const cx = clamp(x + dx * end / 2, b.min.x, b.max.x) - x - dx * end / 2, cz = clamp(z + dz * end / 2, b.min.z, b.max.z) - z - dz * end / 2;
     return hypot(cx, cz) < end / 2 + 0.5;
@@ -73,7 +75,7 @@ export function findVault(walls, { x, y, z, dx, dz, speed = 0, eye = 1.65, low =
   if (rolls) {
     const plan = { x, y, z, dx, dz, back, near, far, top, floor: top };
     if (far !== null && fits(far + ROLL.land, height(far + ROLL.land)) && height(far + ROLL.land) < top && open(far, far + ROLL.land, top)) return { ...plan, floor: height(far + ROLL.land) };
-    if (top > VAULT.highest) return null;
+    if (top > highest) return null;
     for (let u = near + GRAIN; u <= near + ROLL.on; u += GRAIN) if (abs(height(u) - top) > FLAT) return null;
     return fits(near + ROLL.on - radius, top) ? { ...plan, far: null } : null;
   }
@@ -95,7 +97,7 @@ export function findVault(walls, { x, y, z, dx, dz, speed = 0, eye = 1.65, low =
     }
   }
   // Up onto it, when there is a place to stand
-  if (top > VAULT.highest) return null;
+  if (top > highest) return null;
   const at = near + max(radius + 0.06, sits ? 0.5 : 0.4);
   for (let u = near + GRAIN; u <= at + 0.12; u += GRAIN) if (abs(height(u) - top) > FLAT) return null;
   if (!fits(at, top)) return null;
@@ -132,6 +134,7 @@ function timed(plan) {
 }
 const along = ({ time, speed, land, out }, t) => hermite(t, time, 0, speed, land, out);
 export function placeAt(plan, t, to = {}) {
+  if (plan.climb) return climbAt(plan, t, to);
   const { x, y, z, dx, dz, kind, sits, time, peak, floor, at } = plan, [u, v] = along(plan, t), down = at.far;
   // Up before the edge, level over it, down behind it. A climb is one long push, or a seat and then up from it
   const up = kind === 'climb', [h, vy] = up && !sits ? hermite(t, time, y, 0.6, floor, 0) : t < at.near ? hermite(t, at.near, y, 0.5, peak, 0.25) : t < down ? hermite(t - at.near, down - at.near, peak, 0.25, peak, -0.25) : hermite(t - down, time - down, peak, -0.25, floor, up ? 0 : floor < peak - 0.5 ? -3 : -1.5);
@@ -142,6 +145,7 @@ export function placeAt(plan, t, to = {}) {
 const HAND = { in: 0.15, aside: 0.24, reach: 0.62, leave: 0.26 }, BEHIND = { in: 0.1, aside: -0.3, reach: 0.34, leave: 0.32 };   // m from the near edge, to the left of the way, how far before the hand and behind it the body is while it is there. BEHIND = backwards, the left hand is on the other side of the way
 // reaches = true: for a body seen from the outside, all the way: the arm itself says when it is long enough, see range/shooter.js of a game. Its hand is further aside, the legs go through beside it
 export function handOn({ plan, t, u, left }, ahead = 0, to = {}, reaches = false) {
+  if (plan.climb) return climbHand(plan, t, to);
   if (!plan.hand) return null;
   const { x, z, dx, dz, near, far, top, back } = plan, { reach, leave, in: edge } = back ? BEHIND : HAND, aside = (back ? BEHIND : HAND).aside * (reaches ? 1.3 : 1), deep = far === null ? 0.6 : far - near, on = near + min(edge + (back ? 0 : ahead), deep * 0.6);
   if (reaches ? t < 0.03 || left < 0.12 || t > plan.at.far - 0.02 && plan.kind !== 'climb' || u > on + 0.42 : u < on - reach || u > on + leave || left < 0.1) return null;
