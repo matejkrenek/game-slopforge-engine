@@ -7,7 +7,7 @@ import { createReady } from './ready.js';
 import { createShadows } from './shadows.js';
 import { createDepth } from './depth.js';
 import { createAir } from './air.js';
-import { bringBack, leaveOut } from './within.js';
+import { bringBack, leaveEmpty, leaveOut } from './within.js';
 import './lights.js';
 import { betterLight, softEdges } from './lighting.js';
 
@@ -275,7 +275,7 @@ export function createPicture(canvas, { quality = 'high', details, lighting = fa
   };
   const setLens = (v, c) => { const y = Math.tan(c.getEffectiveFOV() * Math.PI / 360); v.set(y * c.aspect, y, c.near, c.far); };
   const sized = (scene, side) => { lights.length = 0; depth.clear(); scene.traverse(o => {
-    if (o.isMesh) depth.gather(o);
+    if (o.isMesh) { leaveEmpty(o); depth.gather(o); }
     if (!o.isLight) return;
     lights.push(o);
     const s = o.shadow;
