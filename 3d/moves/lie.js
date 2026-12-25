@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { glide } from '../spring.js';
 import { facing, over as beyond } from '../joints.js';
 import { clamp, mix, soft } from './gait.js';
+import { HIPS as OWN, legs as ownLegs } from './lie-own.js';
 
 const { sin, cos, abs, max, min, asin, sign, sqrt, round, PI } = Math, wrap = a => a - round(a / (2 * PI)) * 2 * PI;
 const HIPS = [0.145, 0.185, 0.135], NECK = 1.2, LOW = 0.075, KNEE = 0.085, LAG = 0.45, SOLE = 0.14;   // m the middle of the pelvis is over the ground on the belly, on a side and on the back, rad the head turns from the chest at most, m an ankle and a knee are over the ground at least, rad the legs are rolled less than the pelvis at most: hips do not turn further, m of a shoe behind the ankle that `room` does not know
@@ -77,12 +78,12 @@ export const lie = () => {
       const world = a + axis, step = wrap(world), roll = near(over.chest, whole, dt), low = near(over.pelvis, whole, dt), under = near(over.legs, whole, dt), ap = near(turned.pelvis, step, dt) - axis, al = near(turned.legs, step, dt) - axis;
       const k = s.k, loose = mine ? 0 : 1 - 0.85 * b.aim, sway = sin(s.phase) * s.pace, flat = 1 - abs(sin(roll)), around = abs(wrap(low)) / (PI / 2), T = soft(k / 0.86);
       // All of the body goes down and up, not only the legs: one shoulder goes ahead over the hands, the head looks where they land and the weapon goes aside
-      const goes = sin(PI * k) * loose, way = whichWay.step(s.on ? 1 : -1, dt), along = heads.step(s.way, dt), onto = flat * soft(1.4 - around), twist = goes * mix(0.3, 1, onto) * way;
+      const goes = sin(PI * k) * loose, way = whichWay.step(s.on ? 1 : -1, dt), along = mine ? s.way : heads.step(s.way, dt), onto = flat * soft(1.4 - around), twist = goes * mix(0.3, 1, onto) * way;
       // The pelvis on the ground, the chest off it as much as the eyes need
       const looks = clamp(b.looks, -0.9, 1.3), off = wrap(-a);
       head.setFromEuler(e.set(looks, 0, -sin(roll) * 0.22, 'YXZ'));
-      laid(pelvis, ap + sway * (mine ? 0.13 : 0.16) * along, 0.02 + 0.06 * max(0, around - 1), low + sway * 0.2);
-      const high = three(around, HIPS), bow = sin(off) * mix(mine ? 0.42 : 0.55, 0.15, soft(around - 0.5));
+      laid(pelvis, ap + sway * (mine ? 0.13 : 0.16) * along, 0.02 + 0.06 * max(0, around - 1), low + sway * (mine ? 0.16 : 0.2));
+      const high = three(around, mine ? OWN : HIPS), bow = sin(off) * mix(mine ? 0.42 : 0.55, 0.15, soft(around - 0.5));
       // In a roll over the ground the head and the hands go around with the chest, close to the line it turns about, instead of staying where they were
       const left = abs(s.spin), spun = s.spin ? soft(min((2 * PI - left) / 0.9, left / 0.9)) : 0, behind = wrap(roll - s.roll);
       if (s.spin) rolls = !mine; else if (abs(behind) < 0.02) rolls = false;
@@ -92,10 +93,12 @@ export const lie = () => {
       const need = b.eyeY - dips - high - v.copy(size.at.chest).applyQuaternion(pelvis).y - w.copy(size.eyes).applyQuaternion(head).y;
       laid(chest, a + bow - sway * 0.1 * (1 + 0.7 * loose) * along, raise(need / size.at.head.y), roll - sway * (0.12 + 0.08 * loose));
       const bent = head.angleTo(chest); if (bent > NECK) head.slerp(chest, (bent - NECK) / bent);
+      // Where the chest can not make up for that, the head goes higher, so that nothing of the trunk is in the ground
+      const sunk = rolls ? max(0, high - (b.eyeY - dips - w.copy(size.eyes).applyQuaternion(head).y - w.copy(size.at.head).applyQuaternion(chest).y - v.copy(size.at.chest).applyQuaternion(pelvis).y)) : 0;
       put(p.pelvis, pelvis, soft((k - 0.04) / 0.86)); put(p.chest, chest, T);
-      e.setFromQuaternion(head, 'YXZ'); p.head.pitch = mix(0, e.x, T) - 0.4 * goes * onto; p.head.yaw = e.y + 0.12 * twist; p.head.roll = e.z; p.head.free = T;
+      e.setFromQuaternion(head, 'YXZ'); p.head.pitch = (mine ? e.x : mix(0, e.x, T)) - 0.4 * goes * onto; p.head.yaw = e.y + 0.12 * twist; p.head.roll = e.z; p.head.free = T;
       for (const of of [p.eyes, p.hands]) for (const n in of) of[n] *= 1 - T;
-      if (!mine) {
+      if (mine) { p.hands.roll += sway * 0.05; p.hands.y += abs(sway) * 0.008; } else {
         p.chest.yaw += 0.26 * twist; p.chest.roll += 0.14 * twist; p.chest.pitch -= 0.16 * goes * onto; p.pelvis.yaw -= 0.14 * twist;
         const pull = abs(sin(s.phase)) * s.pace, lifts = 0.05 * lifted.step(soft(abs(over.chest.v) / 5), dt) * T;   // every pull of an elbow takes the shoulders and the head along, and who rolls over gets off the ground for it
         p.eyes.y += pull * mix(0.02, 0.006, b.aim) + lifts; p.eyes.x -= sin(a) * along * sin(2 * s.phase) * s.pace * 0.02; p.eyes.z -= cos(a) * along * sin(2 * s.phase) * s.pace * 0.02;
@@ -103,12 +106,13 @@ export const lie = () => {
         if (rolls) {
           const to = abs(wrap(a)) < PI / 2 ? wrap(a) : wrap(a + PI);
           q.setFromEuler(e.set(p.hands.pitch, p.hands.yaw + to * spun, p.hands.roll, 'YXZ')).premultiply(tumbled); e.setFromQuaternion(q, 'YXZ');
-          p.hands.pitch = e.x; p.hands.yaw = e.y; p.hands.roll = e.z; p.hands.x += sin(a) * 0.12 * spun; p.hands.z += cos(a) * 0.12 * spun; p.hands.y += 0.1 * spun * abs(sin(behind)); p.eyes.y -= dips;
+          p.hands.pitch = e.x; p.hands.yaw = e.y; p.hands.roll = e.z; p.hands.x += sin(a) * 0.12 * spun; p.hands.z += cos(a) * 0.12 * spun; p.hands.y += 0.1 * spun * abs(sin(behind)); p.eyes.y += sunk - dips;
         }
       }
+      pelvis.setFromEuler(e.set(p.pelvis.pitch, p.pelvis.yaw, p.pelvis.roll, 'YXZ'));
+      if (mine) { ownLegs(p, b, pelvis, under, al, around, long); return; }
       // Legs
       const r = wrap(low + clamp(under - low, -LAG, LAG)), much = abs(r) / (PI / 2), side = sign(r) || 1, fx = sin(al), fz = cos(al), rx = cos(al), rz = -sin(al), lean = clamp(much < 1 ? much : much - 1, 0, 1);
-      pelvis.setFromEuler(e.set(p.pelvis.pitch, p.pelvis.yaw, p.pelvis.roll, 'YXZ'));
       for (const [n, o] of b.sides) {
         const f = p[n], first = o > 0, t = soft((k - (first ? 0.02 : 0.1)) / (first ? 0.55 : 0.64)), u = (((s.phase / (2 * PI) + (first ? 0 : 0.5)) * s.way) % 1 + 1) % 1, drawn = pulls[n].step(u < 0.4 ? soft(u / 0.4) : 1 - soft((u - 0.4) / 0.6), dt);
         if (t <= 0) { knees[n].x = null; continue; }

@@ -45,8 +45,8 @@ export function createLying() {
     // A roll over the ground. o = 1 to the right of the body, -1 to its left
     turnOver(o) { if (s.spin || rest > 0 || s.k < 0.8) return false; s.spin = o * 2 * PI; return true; },
     // free = side to which the legs have room to go around, -1 left, 1 right, 0 both. dx, dz = where it wants to go in the world, 0 = nowhere, v = how quickly it goes, axis and spin = of somebody who is led
-    step(dt, { yaw, pitch, dx = 0, dz = 0, v = 0, aiming = false, axis = null, spin = 0, free = 0 }) {
-      s.k = max(0, min(1, s.k + (s.on ? dt / LYING.down : -dt / LYING.up)));
+    step(dt, { yaw, pitch, dx = 0, dz = 0, v = 0, aiming = false, axis = null, spin = 0, free = 0, ease = 1 }) {
+      s.k = max(0, min(1, s.k + (s.on ? ease * dt / LYING.down : -dt / LYING.up)));
       const moves = hypot(dx, dz) > 0.3, was = s.axis;
       if (axis !== null) { s.axis = axis; s.spin = spin; } else {
         if (s.spin) { const left = abs(s.spin) - 2 * PI * dt / LYING.spin.time; s.spin = left > 0 ? sign(s.spin) * left : 0; if (!s.spin) rest = LYING.spin.rest; } else rest -= dt;
