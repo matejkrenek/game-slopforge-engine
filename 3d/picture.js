@@ -120,7 +120,7 @@ void main() {
 const FINAL = `
 varying vec2 vUv;
 uniform sampler2D map, glow;
-uniform float bloom, vignette, grain, time, aspect, daze, dark, sharpen;
+uniform float bloom, vignette, grain, time, aspect, daze, rush, dark, sharpen;
 uniform vec4 shake;   // right, up in shares of the height, roll, zoom
 uniform vec4 scope;   // how far the eye is in a scope, tangent of half of the angle of view, where its shadow is, see glass in person.js
 const float LENS = 0.462;   // radius of the picture in a scope, shares of the height
@@ -143,7 +143,17 @@ void main() {
     uv = vec2(p.x / aspect, p.y) + 0.5;
   }
   vec3 c = texture2D(map, uv).rgb;
-  if (daze > 0.0) {
+  if (rush > 0.0) {
+    // Speed: edges are smeared away from the middle without a change of colours. It lasts, so it is finer than the daze and its noise is another one in every frame
+    vec2 way = q * (rush + daze) * smoothstep(0.03, 0.4, dot(q, q)) * 0.09, split = way * 0.22 * daze / (rush + daze);
+    float turn = fract(52.9829189 * fract(dot(gl_FragCoord.xy + fract(time * 5.31) * 47.0, vec2(0.06711056, 0.00583715))));
+    c = vec3(0.0);
+    for (int i = 0; i < 14; i++) {
+      vec2 at = uv - way * (float(i) + turn) / 14.0;
+      c += daze > 0.0 ? vec3(texture2D(map, at - split).r, texture2D(map, at).g, texture2D(map, at + split).b) : texture2D(map, at).rgb;
+    }
+    c /= 14.0;
+  } else if (daze > 0.0) {
     // Edges are smeared away from the middle, red the furthest. The middle, where the sights are, stays sharp
     vec2 way = q * daze * smoothstep(0.03, 0.4, dot(q, q)) * 0.09;
     float turn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
@@ -206,7 +216,7 @@ export function createPicture(canvas, { quality = 'high', details, ...look } = {
   const far = shader(FAR, { worldDepth: null, heldDepth: null, worldLens: lens(), heldLens: lens() }), ao = shader(AO, { distances: null, worldLens: lens(), heldLens: lens(), dot_: vec(), reach: new THREE.Vector2(...look.aoReach) }, { defines: { SAMPLES: 16 } });
   const blur = shader(BLUR, { map: null, way: vec() }), join = shader(JOIN, { world: null, held: null, corners: white, ao: look.ao, air: white, distances: white, airy: 0 });
   const down = shader(DOWN, { map: null, dot_: vec(), first: 0 }), up = shader(UP, { map: null, dot_: vec(), power: 1 }, { blending: THREE.AdditiveBlending, transparent: true });
-  const final = shader(FINAL, { map: null, glow: null, bloom: look.bloom, vignette: look.vignette, grain: look.grain, sharpen: look.sharpen, time: 0, aspect: 1, daze: 0, dark: 0, shake: new THREE.Vector4(0, 0, 0, 1), scope: new THREE.Vector4(0, 1, 0, 0) }, { toneMapped: true });
+  const final = shader(FINAL, { map: null, glow: null, bloom: look.bloom, vignette: look.vignette, grain: look.grain, sharpen: look.sharpen, time: 0, aspect: 1, daze: 0, rush: 0, dark: 0, shake: new THREE.Vector4(0, 0, 0, 1), scope: new THREE.Vector4(0, 1, 0, 0) }, { toneMapped: true });
 
   const valuesOf = (id, details) => id === 'custom' ? mix(details) : QUALITY[id];
   let level = valuesOf(quality) ? quality : 'high', q = valuesOf(level, details), W = 0, H = 0, targets = null, size = [0, 0, 1], frame = 0, blank = null;   // blank = the empty picture of the hand, while nothing is in it
@@ -260,7 +270,7 @@ export function createPicture(canvas, { quality = 'high', details, ...look } = {
   const picture = {
     shadows, renderer, look, canvas,
     shade: false,  // the player has a body: it casts a shadow into the world, and the arms and the thing in the hand with it
-    shock: null,   // what shakes the finished picture: { x, y, roll, zoom, daze, dark }, see senses.js
+    shock: null,   // what shakes the finished picture: { x, y, roll, zoom, daze, dark }, see senses.js. rush = edges smeared by speed, 0 = not at all, 1 = as much as the most daze, may be more
     scope: null,   // the eye is in a scope: { open, angle, shadow: [right, up] }, see `glass` in person.js
     get quality() { return level; },
     get size() { return { w: W, h: H }; },
@@ -333,11 +343,11 @@ export function createPicture(canvas, { quality = 'high', details, ...look } = {
       renderer.autoClear = false;   // each level is added to the larger one
       for (let i = glow.length - 1; i > 0; i--) { up.uniforms.dot_.value.set(1 / glow[i].width, 1 / glow[i].height); pass(up, glow[i - 1], { map: glow[i].texture }); }
       renderer.autoClear = true;
-      const { x = 0, y = 0, roll = 0, zoom = 1, daze = 0, dark = 0 } = picture.shock ?? {};
+      const { x = 0, y = 0, roll = 0, zoom = 1, daze = 0, rush = 0, dark = 0 } = picture.shock ?? {};
       final.uniforms.shake.value.set(x, y, roll, zoom);
       const { open = 0, angle = 1, shadow = NO_SHADOW } = picture.scope ?? {};
       final.uniforms.scope.value.set(open, angle, ...shadow);
-      pass(final, null, { aspect: W / H, daze, dark, map: joined.texture, glow: glow[0].texture, bloom: look.bloom / glow.length * 2, vignette: look.vignette, grain: look.grain, sharpen: look.sharpen, time: frame++ % 64 / 64 });
+      pass(final, null, { aspect: W / H, daze, rush, dark, map: joined.texture, glow: glow[0].texture, bloom: look.bloom / glow.length * 2, vignette: look.vignette, grain: look.grain, sharpen: look.sharpen, time: frame++ % 64 / 64 });
     },
     // Prepares all materials ahead, so that nothing hitches when it is first seen: how it looks, its shadow and what draws the finished picture. Best before the thing is in the scene, see stage.bring()
     // whole = the scene with the lights, when only a part of it is new
