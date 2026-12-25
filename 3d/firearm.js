@@ -37,7 +37,7 @@ import { openSkin } from './skins.js';
 import { createMuzzleDevice } from './muzzle-device.js';
 
 const AT_ONCE = 1e4;   // mm/s, a finger that needs no time
-const SELF = 3, NEAR = 0.05;   // m from the eyes where a part of the own body can be, m in front of the muzzle from which a bullet begins there
+const SELF = 3, NEAR = 0.05, OVER = 0.25;   // m from the eyes where a part of the own body can be, m in front of the muzzle from which a bullet begins there, m the muzzle may be over it: what is nearer lies beside the weapon, not in front of it
 
 const ROUND = /^(case|primer|bullet|case_fired)$/, MM = 0.001, HELD_TIME = 0.06, BLEND = 0.35;
 const rnd = k => 1 + (Math.random() * 2 - 1) * k;
@@ -129,17 +129,20 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   }
 
   // Who has a part of the own body in the line of sight shoots it: the bullet goes just where the sights are, from the eye when the muzzle is already past it. Nobody hits themselves in any other way,
-  // whatever the legs do under the weapon. null = there is nothing of it
-  function itself(sight) {
+  // whatever the legs do under the weapon, and not in a fall, a flip, a vault or on the way to the ground, when legs fly through the picture. null = there is nothing of it
+  function itself(sight, muzzle) {
+    if (person.tumble || person.stunting || person.vault || person.thrown || person.lying && person.lying.k < 1) return null;
     const eye = v.copy(sight.from).addScaledVector(sight.way, -w.copy(sight.from).sub(person.camera.position).dot(sight.way)).clone(), hit = bullets.itself(eye, sight.way, SELF);
-    return hit && { eye, point: hit.point };
+    if (!hit) return null;
+    const ahead = w.copy(hit.point).sub(muzzle).dot(sight.way);
+    return ahead < -OVER ? null : { eye, point: hit.point, past: ahead < NEAR };
   }
   const HANDLED = {
     fire(e, late) { sight = person.sightLine(); recoil.kick('fire', 1, late, can); },
     'bullet-exit'(e, late) {
       const muzzle = person.seen(exit()), speed = e.speed * MM * (can?.speed ?? 1);
       sight ??= person.sightLine();
-      const own = itself(sight), past = own && w.copy(own.point).sub(muzzle).dot(sight.way) < NEAR;
+      const own = itself(sight, muzzle), past = own?.past;
       const way = !own ? aimed(muzzle, sight, { speed, zero: shooting.zero, drag: shooting.drag }) : past ? sight.way.clone() : own.point.clone().sub(muzzle).normalize();
       if (can?.sag && !own) way.applyAxisAngle(v.set(1, 0, 0).applyQuaternion(person.camera.quaternion), -can.sag);
       // Something so close that the muzzle is already in it is hit too: the bullet starts at the eye
