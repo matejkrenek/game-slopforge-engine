@@ -1,6 +1,6 @@
 // Geometry of a .gltf.json made two or three times smaller to download. The page for players has its models like this (tools/site.mjs), loadModel opens both, nobody else has to know.
 // Numbers are rounded to a grid much finer than a pixel, only differences between neighbours are kept, and high and low bytes lie apart, so that gzip of the server finds what repeats.
-// In the file: slim: { size of the buffer, parts: [[offset, count, width, lo, step] | [offset, bytes]], data: base64 }. lo, step = lists for each of the `width` numbers, 0 instead of them = whole numbers of 16 bits
+// In the file: slim: { size of the buffer, parts: [[offset, count, width, lo, step] | [offset, bytes]], data: base64 }. lo, step = lists for each of the `width` numbers, 0 instead of them = whole numbers of 16 bits. deflated: true = `data` was deflated before base64, for a server whose limit counts files as they lie there
 const WIDTH = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }, BITS = { POSITION: 16, NORMAL: 12, TANGENT: 12, TEXCOORD_0: 15, WEIGHTS_0: 12 }, FLOAT = 5126, SHORT = 5123;
 
 // bin = the buffer of the model as Uint8Array. Returns { size, parts, bytes }, null = nothing here can be made smaller

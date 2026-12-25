@@ -38,7 +38,7 @@ for (const f of models) for (const path of new Set((f.gltf.images ?? []).map(i =
 const inside = new Set(files.filter(f => users.get(f.path) === 1 && TYPES[extname(f.path)] && !code.includes(basename(f.path))).map(f => f.path)), packed = new Map();
 for (const f of models) {
   const { gltf } = f, images = gltf.images?.map(i => { const path = pictureOf(f, i); return inside.has(path) ? { ...i, uri: `data:${TYPES[extname(path)]};base64,${readFileSync(path).toString('base64')}` } : i; });
-  const path = join(out, 'packed', f.as), smaller = slim(gltf) ?? gltf;
+  const path = join(out, 'packed', f.as), smaller = slim(gltf, { deflate: true }) ?? gltf;
   if (smaller === gltf && !images?.some((i, n) => i !== gltf.images[n])) continue;
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, JSON.stringify(images ? { ...smaller, images } : smaller));
