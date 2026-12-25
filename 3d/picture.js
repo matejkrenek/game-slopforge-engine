@@ -77,13 +77,13 @@ uniform float ao, airy;
 // The air is drawn at a quarter of the size: from the four places around, those as far as this one count, so that thin things keep their edges
 vec3 haze() {
   vec2 size = vec2(textureSize(air, 0)), at = vUv * size - 0.5, low = floor(at), f = at - low;
-  float far = min(texture2D(distances, vUv).x, 1e4), all = 0.0;
-  vec4 plain = texture2D(air, vUv);
+  float far = min(textureLod(distances, vUv, 0.0).x, 1e4), all = 0.0;
+  vec4 plain = textureLod(air, vUv, 0.0);
   if (abs(plain.a - far) < 0.04 * far) return plain.rgb;   // no edge here
   vec3 sum = vec3(0.0);
   for (int i = 0; i < 4; i++) {
     vec2 o = vec2(float(i & 1), float(i >> 1)), k = mix(1.0 - f, f, o);
-    vec4 s = texture2D(air, (low + o + 0.5) / size);
+    vec4 s = textureLod(air, (low + o + 0.5) / size, 0.0);
     float w = (k.x * k.y + 0.01) / (0.02 + abs(s.a - far) / (far + 0.1));
     sum += s.rgb * w; all += w;
   }
