@@ -1,6 +1,7 @@
 // Fire, gas, sparks and smoke of a shot, and what a bullet knocks out of the things it hits.
 //   const gunfire = createGunfire(scene); gunfire.shot(muzzle, way, power); gunfire.hit(hit); gunfire.update(dt); ... gunfire.draw();
 import * as THREE from 'three';
+import { torchOf } from './beams.js';
 import { createParticles3d } from './particles.js';
 
 const SMOKE = [0.62, 0.62, 0.64], FLASH = 0.014, REAL = 0.003;   // s, how long the fire lasts: long enough to be seen at 60 frames a second, and in slow motion as short as it really is
@@ -23,6 +24,7 @@ const HITS = {
 
 // Lamps for weapons that come into the scene later. The number of lights is a part of every program of the graphics card, so with these there from the start nothing has to be made again when createGunfire takes one
 export function spareLamps(scene, count) {
+  torchOf(scene);
   const lamps = scene.userData.lamps ??= [];
   for (let i = 0; i < count; i++) { const lamp = new THREE.PointLight('#ffffff', 0, 0, 2); lamps.push(lamp); scene.add(lamp); }
 }

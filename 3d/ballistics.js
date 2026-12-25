@@ -28,6 +28,8 @@ export function createBallistics({ drag = 0.0029, bullet = { mass: 0.008, radius
     set look(o) { look = o; },
     // The first thing on the way from one place to another, null = nothing
     between(from, to) { step.subVectors(to, from); const long = step.length(); return long > 1e-6 ? first(from, step, long) : null; },
+    // The same for a ray of light, clear = it is glass
+    along(from, way, far) { const hit = first(from, way, far); return hit && { point: hit.point, distance: hit.distance, clear: info.get(hit.object).surface === 'glass' }; },
     // way = unit vector, spread = radians of chance, off = [right, up] radians aside for certain, see scatter, late = how long ago it left the barrel, s
     // itself = the body of the one who shoots is in the way: { find(from, way, far) => { point, normal, distance, ... } or null, far, through, onHit(hit) }, asked once, before it flies on
     fire(from, way, speed, { spread = 0, off = null, late = 0, itself = null } = {}) {

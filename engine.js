@@ -142,6 +142,7 @@ export { PANE, throughPane } from './3d/pane.js';
 export { MARKS3D, createMarks, marksOf } from './3d/marks.js';
 export { createHoles, holesOf } from './3d/holes.js';
 export { MATTER, passes } from './3d/matter.js';
+export { createBeams, torchOf } from './3d/beams.js';
 export { createGunfire, spareLamps } from './3d/gunfire.js';
 export { createGlass, createMark, fitOptic } from './3d/optics.js';
 export { PARTICLE_SHAPES, createParticles3d } from './3d/particles.js';
