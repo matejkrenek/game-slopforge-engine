@@ -11,6 +11,7 @@ import { coarse, roughen } from './coarse.js';
 
 const PICK = 29;                        // layer of what is drawn into a map just now, nobody else may use it
 const REST = 12, LONGEST = 1200;        // pictures without a change after which a thing counts as standing still, the most when it moves again and again
+const AWAY = 120;                       // pictures without a thing after which it did not only blink: another scene was drawn meanwhile, so it does not count as one that moves again
 const FORGET = 2000;                    // pictures after which the map of a lamp that is not there any more is thrown away
 const SMALL = 2.4, EDGE = 6;            // pixels of the map: radius of a thing whose shadow nobody would see, border around what moves (the soft edge reads over it)
 const { min, max, ceil, floor } = Math;
@@ -85,7 +86,7 @@ export function createShadows(renderer) {
     if (!same) {
       k.matrix.set(world); k.form = geometry.id; k.drawn = geometry.drawRange.count; k.count = object.count ?? 0;
       k.version = object.isInstancedMesh ? object.instanceMatrix.version : geometry.attributes.position.version;
-      if (k.still) { k.still = false; k.turn++; k.need = object.userData.steady ?? min(LONGEST, k.need * 4); standing++; }
+      if (k.still) { k.still = false; k.turn++; k.need = object.userData.steady ?? (picture - k.seen > AWAY ? k.need : min(LONGEST, k.need * 4)); standing++; }
       k.rest = 0;
       list.grain[i] = 0; measure(object, place, at); k.one = list.grain[i] ||= place[at + 3];
       k.x = place[at]; k.y = place[at + 1]; k.z = place[at + 2]; k.r = place[at + 3];

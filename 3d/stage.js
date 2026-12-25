@@ -35,7 +35,7 @@ const LOCK_REST = 1300;   // a browser refuses to take the mouse again right aft
 //   live           ids of screens during which the game runs and the mouse belongs to it (['hud'])
 //   away           id of the screen shown when the player lets the mouse go by Esc. A click on it outside its buttons goes back
 //   data, models, render, hearing, rate   as in createStage2d. Places of sounds are metres
-//   update(dt, stage)  fixed step, frame(dt, stage)  once per picture before it is drawn, paint(ctx, w, h, stage)
+//   update(dt, stage)  fixed step, frame(dt, stage)  once per picture before it is drawn, paint(ctx, w, h, stage, seconds since the last one)
 //   onUse(el, kind, id, stage), onScreen(id, stage)   as in createStage2d
 export function createStage3d(host, options = {}) {
   const { live = ['hud'], away = '', models = [], data = sampleData(models) } = options;
@@ -52,7 +52,7 @@ export function createStage3d(host, options = {}) {
   const scene = new THREE.Scene(), person = createPerson(options.person), picture = createPicture(canvas, { ...options.look, quality: level(), details: graphics.details() });
   scene.add(person.hand);
   const first = { ...picture.look }, places = new Set();
-  let W = 640, H = HEIGHT, saved = [], moods = {}, screens = [], mood = null, song = false, quiet = () => {}, used = null, clicked = false, drag = null, watch = null, last = live[0], locked = false, free = false, released = -1e9, asking = 0, built = null, turn = 0, done = false, here = null, busy = 0;
+  let W = 640, H = HEIGHT, saved = [], moods = {}, screens = [], mood = null, song = false, quiet = () => {}, used = null, clicked = false, drag = null, watch = null, last = live[0], locked = false, free = false, released = -1e9, asking = 0, built = null, turn = 0, done = false, here = null, busy = 0, lookedAt = null;   // lookedAt = the place whose values the picture has
   const input = createInput(paper, { get w() { return W; }, get h() { return H; }, toWorld: (x, y) => ({ x, y }) }, { ...options, actions: { aim: ['Mouse2', 'Pad6'], run: ['ShiftLeft', 'ShiftRight', 'Pad10'], leanLeft: ['KeyQ'], leanRight: ['KeyE'], crouch: ['KeyC'], jump: ['Space'], lie: ['KeyZ'], dodge: ['CapsLock', 'Mouse3', 'Mouse4', 'Pad5'], ...options.actions } });
   const senses = createSenses();
   const sfx = createEffects({ reach: 60, side: 5, ...options.hearing }), uiSounds = createUiSounds(), music = createMusic();
@@ -120,6 +120,8 @@ export function createStage3d(host, options = {}) {
     if (pressed('dodge')) person.roll(input.move) || person.dodge(input.move);
   }
 
+  function lookOf(place) { if (place === lookedAt) return; lookedAt = place; Object.assign(picture.look, first, place?.look); }
+
   const loop = createLoop({
     rate: options.rate,
     before() { input.poll(); if (input.way === 'pad' && !isLive() && ui.screen === away && input.hit('Pad0')) enter(); },
@@ -134,11 +136,13 @@ export function createStage3d(host, options = {}) {
         options.frame?.(real * loop.speed, stage);
         if (quality() === 'auto' && !document.hidden) watch(real);
       } else input.step();
-      const { eyes } = stage;
-      picture.shock = eyes ? null : senses.shock; picture.scope = eyes ? eyes.glass ?? null : person.glass;
-      if (!busy && !stage.still) picture.render(scene, eyes ?? person.camera, eyes ? eyes.held ?? null : person.hand.children.length && person.scoped < 0.5 ? person.heldCamera : null, !eyes && person.bent > 0.5);
+      const { eyes, elsewhere } = stage;
+      lookOf(elsewhere?.place ?? here);
+      picture.shock = eyes || elsewhere ? null : senses.shock; picture.scope = elsewhere ? null : eyes ? eyes.glass ?? null : person.glass;
+      if (elsewhere) { if (!stage.still) picture.render(elsewhere.place.scene, elsewhere.camera); }
+      else if (!busy && !stage.still) picture.render(scene, eyes ?? person.camera, eyes ? eyes.held ?? null : person.hand.children.length && person.scoped < 0.5 ? person.heldCamera : null, !eyes && person.bent > 0.5);
       ctx.clearRect(0, 0, W, H);
-      options.paint?.(ctx, W, H, stage);
+      options.paint?.(ctx, W, H, stage, real);
       uiSounds.watch(data);
       if (!stage.bare || !isLive()) ui.draw(ctx, W, H, real);
       input.wheel = 0;
@@ -290,11 +294,22 @@ export function createStage3d(host, options = {}) {
       scene.add(place.scene);
       for (const key of ['fog', 'background', 'backgroundIntensity', 'environmentIntensity']) scene[key] = place.scene[key];
       person.walls.splice(0, Infinity, ...place.walls);
-      Object.assign(picture.look, first, place.look);
+      lookedAt = null; lookOf(place);
       scene.userData.surroundings = place.surroundings;
       if (!done) return;   // start() does the rest
       busy++;
       try { if (place.surroundings) { scene.environment = place.surroundings.texture; await picture.compile(scene, person.camera); } else await light(); } finally { busy--; }
+    },
+    // A place that is only looked at, the player is not in it: await stage.prepare(place), then stage.elsewhere = { place, camera } draws it instead of the scene of the stage, null = the scene again.
+    // Everything is made ready in small steps while the stage goes on. Such a place cannot be visited as well, and nobody but the game moves things in it
+    elsewhere: null,
+    async prepare(place) {
+      await readyForLight(picture);
+      place.scene.environment = darkness(picture.renderer);
+      await picture.compile(place.scene, person.camera, place.scene);
+      await picture.upload(place.scene.children);
+      await lightGradually(picture.renderer, place.scene, place.light);
+      place.surroundings = place.scene.userData.surroundings; places.add(place);
     },
     // A sound at a place in the world: play('id', { at: [x, y, z] or a Vector3, vol, rate }), without `at` it is everywhere. It is louder when near and comes from its side
     play(id, { at, ...o } = {}) {
