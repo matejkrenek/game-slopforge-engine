@@ -1,6 +1,6 @@
 {
   "name": "game-slopforge-engine",
-  "version": "1.121.3",
+  "version": "1.122.0",
   "description": "Slopforge Engine: a browser engine and editors for 3D and 2D games",
   "private": true,
   "type": "module",

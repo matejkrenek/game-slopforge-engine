@@ -6,6 +6,7 @@ import { QUALITY, mix } from './quality.js';
 import { createReady } from './ready.js';
 import { createShadows } from './shadows.js';
 import { createDepth } from './depth.js';
+import { createAir } from './air.js';
 import './lights.js';
 
 export const HELD = 1;   // layer of things in the hand, see hold() in stage.js
@@ -70,13 +71,30 @@ void main() {
 // The world, the hand over it and the corners. Bright places keep their light: corners take only what comes from around
 const JOIN = `
 varying vec2 vUv;
-uniform sampler2D world, held, corners;
-uniform float ao;
+uniform sampler2D world, held, corners, air;
+uniform highp sampler2D distances;
+uniform float ao, airy;
+// The air is drawn at a quarter of the size: from the four places around, those as far as this one count, so that thin things keep their edges
+vec3 haze() {
+  vec2 size = vec2(textureSize(air, 0)), at = vUv * size - 0.5, low = floor(at), f = at - low;
+  float far = min(texture2D(distances, vUv).x, 1e4), all = 0.0;
+  vec4 plain = texture2D(air, vUv);
+  if (abs(plain.a - far) < 0.04 * far) return plain.rgb;   // no edge here
+  vec3 sum = vec3(0.0);
+  for (int i = 0; i < 4; i++) {
+    vec2 o = vec2(float(i & 1), float(i >> 1)), k = mix(1.0 - f, f, o);
+    vec4 s = texture2D(air, (low + o + 0.5) / size);
+    float w = (k.x * k.y + 0.01) / (0.02 + abs(s.a - far) / (far + 0.1));
+    sum += s.rgb * w; all += w;
+  }
+  return sum / all;
+}
 void main() {
   vec4 h = texture2D(held, vUv);
   vec3 c = texture2D(world, vUv).rgb * (1.0 - h.a) + h.rgb;
   float k = mix(1.0, texture2D(corners, vUv).r, ao);
   c *= mix(k, 1.0, smoothstep(0.6, 2.5, max(c.r, max(c.g, c.b))));
+  if (airy > 0.0) c += haze() * (1.0 - h.a);
   gl_FragColor = vec4(min(max(c, 0.0), 60.0), 1.0);
 }`;
 const DOWN = `
@@ -102,7 +120,7 @@ void main() {
 const FINAL = `
 varying vec2 vUv;
 uniform sampler2D map, glow;
-uniform float bloom, vignette, grain, time, aspect, daze, dark;
+uniform float bloom, vignette, grain, time, aspect, daze, dark, sharpen;
 uniform vec4 shake;   // right, up in shares of the height, roll, zoom
 uniform vec4 scope;   // how far the eye is in a scope, tangent of half of the angle of view, where its shadow is, see glass in person.js
 const float LENS = 0.462;   // radius of the picture in a scope, shares of the height
@@ -135,6 +153,13 @@ void main() {
       c += vec3(texture2D(map, at - way * 0.22).r, texture2D(map, at).g, texture2D(map, at + way * 0.22).b) / 6.0;
     }
   }
+  if (sharpen > 0.0) {
+    // Smoothed edges and pictures of surfaces lose a little of their detail, this gives it back. Never lighter or darker than what is around, so nothing gets a rim
+    vec2 dot_ = 1.0 / vec2(textureSize(map, 0));
+    vec3 a = texture2D(map, uv + vec2(dot_.x, 0.0)).rgb, b = texture2D(map, uv - vec2(dot_.x, 0.0)).rgb, e = texture2D(map, uv + vec2(0.0, dot_.y)).rgb, f = texture2D(map, uv - vec2(0.0, dot_.y)).rgb;
+    vec3 least = min(c, min(min(a, b), min(e, f))), most = max(c, max(max(a, b), max(e, f)));
+    c = clamp(c + (c - (a + b + e + f) * 0.25) * sharpen, least, most);
+  }
   c = mix(c, texture2D(glow, uv).rgb, bloom);
   c *= 1.0 - vignette * smoothstep(0.15, 0.75, dot(q, q) * 1.6);
   c *= 1.0 - dark * smoothstep(0.05, 0.5, dot(q, q));
@@ -158,15 +183,15 @@ void main() {
 
 const NO_SHADOW = [0, 0];
 
-// look: exposure, bloom (0 to 1), ao (0 to 1), aoReach [metres in the world, in the hand], vignette, grain, tone (a tone mapping of three.js)
+// look: exposure, bloom (0 to 1), ao (0 to 1), aoReach [metres in the world, in the hand], vignette, grain, tone (a tone mapping of three.js), sharpen (0 to 1, 0 unless said), aoSamples (fewer samples of corners than the quality says, set when the picture is made), air (what is seen in the air, see air.js, null = nothing)
 export function createPicture(canvas, { quality = 'high', details, ...look } = {}) {
-  look = { exposure: 1, bloom: 0.06, ao: 1, aoReach: [0.35, 0.02], vignette: 0.25, grain: 0.025, tone: THREE.ACESFilmicToneMapping, ...look };
+  look = { exposure: 1, bloom: 0.06, ao: 1, aoReach: [0.35, 0.02], vignette: 0.25, grain: 0.025, sharpen: 0, air: null, tone: THREE.ACESFilmicToneMapping, ...look };
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, depth: false, stencil: false, alpha: false, powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;   // the one whose softness follows light.shadow.radius
   renderer.shadowMap.autoUpdate = false;          // once a frame, see render()
   // The player casts no shadow on the world, only on what is in the hands: the world and the hands have shadow maps of their own, drawn one after the other
-  const shadows = createShadows(renderer), depth = createDepth(renderer), ready = createReady(renderer), lights = [];
+  const shadows = createShadows(renderer), depth = createDepth(renderer), ready = createReady(renderer), air = createAir(), lights = [];
   let passed = false;   // materials of the finished picture are prepared
   renderer.toneMapping = look.tone;
   renderer.info.autoReset = false;
@@ -179,9 +204,9 @@ export function createPicture(canvas, { quality = 'high', details, ...look } = {
   white.needsUpdate = true;
   const lens = () => new THREE.Vector4(), vec = () => new THREE.Vector2();
   const far = shader(FAR, { worldDepth: null, heldDepth: null, worldLens: lens(), heldLens: lens() }), ao = shader(AO, { distances: null, worldLens: lens(), heldLens: lens(), dot_: vec(), reach: new THREE.Vector2(...look.aoReach) }, { defines: { SAMPLES: 16 } });
-  const blur = shader(BLUR, { map: null, way: vec() }), join = shader(JOIN, { world: null, held: null, corners: white, ao: look.ao });
+  const blur = shader(BLUR, { map: null, way: vec() }), join = shader(JOIN, { world: null, held: null, corners: white, ao: look.ao, air: white, distances: white, airy: 0 });
   const down = shader(DOWN, { map: null, dot_: vec(), first: 0 }), up = shader(UP, { map: null, dot_: vec(), power: 1 }, { blending: THREE.AdditiveBlending, transparent: true });
-  const final = shader(FINAL, { map: null, glow: null, bloom: look.bloom, vignette: look.vignette, grain: look.grain, time: 0, aspect: 1, daze: 0, dark: 0, shake: new THREE.Vector4(0, 0, 0, 1), scope: new THREE.Vector4(0, 1, 0, 0) }, { toneMapped: true });
+  const final = shader(FINAL, { map: null, glow: null, bloom: look.bloom, vignette: look.vignette, grain: look.grain, sharpen: look.sharpen, time: 0, aspect: 1, daze: 0, dark: 0, shake: new THREE.Vector4(0, 0, 0, 1), scope: new THREE.Vector4(0, 1, 0, 0) }, { toneMapped: true });
 
   const valuesOf = (id, details) => id === 'custom' ? mix(details) : QUALITY[id];
   let level = valuesOf(quality) ? quality : 'high', q = valuesOf(level, details), W = 0, H = 0, targets = null, size = [0, 0, 1], frame = 0, blank = null;   // blank = the empty picture of the hand, while nothing is in it
@@ -190,10 +215,10 @@ export function createPicture(canvas, { quality = 'high', details, ...look } = {
   const drawn = (w, h) => target(w, h, { depthBuffer: true, samples: q.samples, depthTexture: new THREE.DepthTexture(Math.round(w), Math.round(h), THREE.UnsignedIntType) });
   function free() {
     if (!targets) return;
-    const { world, held, joined, distances, corners, glow } = targets;
+    const { world, held, joined, distances, corners, glow, haze } = targets;
     distances?.dispose();
     for (const t of [world, held]) t.depthTexture.dispose();
-    for (const t of [world, held, joined, ...corners, ...glow]) t.dispose();
+    for (const t of [world, held, joined, ...corners, ...glow, ...haze]) t.dispose();
     targets = null;
   }
   function make() {
@@ -204,11 +229,13 @@ export function createPicture(canvas, { quality = 'high', details, ...look } = {
     renderer.setSize(W, H, false);
     targets = {
       world: drawn(W, H), held: drawn(W, H), joined: target(W, H),
-      distances: q.ao ? target(W / 2, H / 2, { format: THREE.RGFormat, type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }) : null,
+      distances: q.ao || q.air ? target(W / 2, H / 2, { format: THREE.RGFormat, type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }) : null,
       corners: q.ao ? [0, 1].map(() => target(W / 2, H / 2, { format: THREE.RGFormat })) : [],
+      haze: q.air ? [0, 1].map(() => target(W / 4, H / 4)) : [],
       glow: Array.from({ length: q.bloom }, (_, i) => target(W / 2 ** (i + 1), H / 2 ** (i + 1)))
     };
-    if (q.ao && ao.defines.SAMPLES !== q.ao) { ao.defines.SAMPLES = q.ao; ao.needsUpdate = true; }
+    const samples = Math.min(q.ao, look.aoSamples ?? q.ao);
+    if (samples && ao.defines.SAMPLES !== samples) { ao.defines.SAMPLES = samples; ao.needsUpdate = true; }
   }
   const pass = (material, to, set) => {
     for (const k in set) material.uniforms[k].value = set[k];
@@ -251,7 +278,7 @@ export function createPicture(canvas, { quality = 'high', details, ...look } = {
     // held = camera for the things in the hand, null = nothing is held, touching = the hands work on something in the world, so their shadow falls on it too
     render(scene, camera, held = null, touching = false) {
       if (!targets) return;
-      const { world, held: hand, joined, distances, corners, glow } = targets;
+      const { world, held: hand, joined, distances, corners, glow, haze } = targets;
       renderer.info.reset();
       sized(scene, q.shadow);
       renderer.toneMappingExposure = look.exposure;
@@ -281,17 +308,26 @@ export function createPicture(canvas, { quality = 'high', details, ...look } = {
         for (const [light, full] of dimmed) light.intensity = full;
       }
       shadows.done();
-      if (q.ao && look.ao) {
-        ao.uniforms.reach.value.set(...look.aoReach);
+      const corner = q.ao && look.ao, airy = distances && look.air && air.ready(look.air, lights, camera, distances.texture, q.air);
+      if (corner || airy) {
         for (const { uniforms } of [far, ao]) { setLens(uniforms.worldLens.value, camera); setLens(uniforms.heldLens.value, held ?? camera); }
+        pass(far, distances, { worldDepth: world.depthTexture, heldDepth: hand.depthTexture });
+      }
+      if (airy) {
+        const [march, spread] = air.materials;
+        pass(march, haze[0]);
+        spread.uniforms.way.value.set(1 / haze[0].width, 0); pass(spread, haze[1], { map: haze[0].texture });
+        spread.uniforms.way.value.set(0, 1 / haze[0].height); pass(spread, haze[0], { map: haze[1].texture });
+      }
+      if (corner) {
+        ao.uniforms.reach.value.set(...look.aoReach);
         const w = corners[0].width, h = corners[0].height;
         ao.uniforms.dot_.value.set(1 / w, 1 / h);
-        pass(far, distances, { worldDepth: world.depthTexture, heldDepth: hand.depthTexture });
         pass(ao, corners[0], { distances: distances.texture });
         blur.uniforms.way.value.set(1 / w, 0); pass(blur, corners[1], { map: corners[0].texture });
         blur.uniforms.way.value.set(0, 1 / h); pass(blur, corners[0], { map: corners[1].texture });
       }
-      pass(join, joined, { world: world.texture, held: hand.texture, corners: q.ao && look.ao ? corners[0].texture : white, ao: look.ao });
+      pass(join, joined, { world: world.texture, held: hand.texture, corners: corner ? corners[0].texture : white, ao: look.ao, air: airy ? haze[0].texture : white, distances: airy ? distances.texture : white, airy: airy ? 1 : 0 });
       let from = joined;
       glow.forEach((to, i) => { down.uniforms.dot_.value.set(1 / from.width, 1 / from.height); pass(down, to, { map: from.texture, first: i ? 0 : 1 }); from = to; });
       renderer.autoClear = false;   // each level is added to the larger one
@@ -301,7 +337,7 @@ export function createPicture(canvas, { quality = 'high', details, ...look } = {
       final.uniforms.shake.value.set(x, y, roll, zoom);
       const { open = 0, angle = 1, shadow = NO_SHADOW } = picture.scope ?? {};
       final.uniforms.scope.value.set(open, angle, ...shadow);
-      pass(final, null, { aspect: W / H, daze, dark, map: joined.texture, glow: glow[0].texture, bloom: look.bloom / glow.length * 2, vignette: look.vignette, grain: look.grain, time: frame++ % 64 / 64 });
+      pass(final, null, { aspect: W / H, daze, dark, map: joined.texture, glow: glow[0].texture, bloom: look.bloom / glow.length * 2, vignette: look.vignette, grain: look.grain, sharpen: look.sharpen, time: frame++ % 64 / 64 });
     },
     // Prepares all materials ahead, so that nothing hitches when it is first seen: how it looks, its shadow and what draws the finished picture. Best before the thing is in the scene, see stage.bring()
     // whole = the scene with the lights, when only a part of it is new
@@ -324,7 +360,7 @@ export function createPicture(canvas, { quality = 'high', details, ...look } = {
       await ready.programs(pairs, camera, from, to);
       if (passed || !to) return;
       passed = true;
-      await ready.programs([[shadows.sheet, shadows.sheet.material], ...[far, ao, blur, join, down, up].map(m => [full, m])], flat, sheet, to);
+      await ready.programs([[shadows.sheet, shadows.sheet.material], ...[far, ao, blur, join, down, up, ...air.materials].map(m => [full, m])], flat, sheet, to);
       await ready.programs([[full, final]], flat, sheet, null);
     },
     // Things added to a scene that is being drawn: they are seen only when nothing about them makes the picture wait. Before that the scene is not lit and all of it is prepared at once
@@ -345,7 +381,7 @@ export function createPicture(canvas, { quality = 'high', details, ...look } = {
     },
     // Programs for a material on its own, see surroundings.js
     programs: (pairs, camera, scene, target) => ready.programs(pairs, camera, scene, target),
-    dispose() { free(); shadows.dispose(); depth.dispose(); for (const m of [far, ao, blur, join, down, up, final]) m.dispose(); full.geometry.dispose(); white.dispose(); renderer.dispose(); }
+    dispose() { free(); shadows.dispose(); depth.dispose(); air.dispose(); for (const m of [far, ao, blur, join, down, up, final]) m.dispose(); full.geometry.dispose(); white.dispose(); renderer.dispose(); }
   };
   return picture;
 }

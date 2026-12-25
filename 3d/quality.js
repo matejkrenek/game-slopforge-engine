@@ -1,13 +1,13 @@
 // Three levels of quality. scale = share of the screen's resolution, dpr = the most pixels per point of the screen, samples = smoothing of edges,
-// ao = samples of the shading of corners (0 = off), shadow = size of the shadow maps, bloom = levels of the glow
+// ao = samples of the shading of corners (0 = off), shadow = size of the shadow maps, bloom = levels of the glow, air = steps in which beams of light are looked for (0 = off, see air.js)
 export const QUALITY = {
-  low: { name: 'Low', scale: 0.75, dpr: 1, samples: 2, ao: 0, shadow: 1024, bloom: 3 },
-  medium: { name: 'Medium', scale: 1, dpr: 1.25, samples: 4, ao: 8, shadow: 2048, bloom: 4 },
-  high: { name: 'High', scale: 1, dpr: 2, samples: 4, ao: 16, shadow: 4096, bloom: 5 }
+  low: { name: 'Low', scale: 0.75, dpr: 1, samples: 2, ao: 0, shadow: 1024, bloom: 3, air: 0 },
+  medium: { name: 'Medium', scale: 1, dpr: 1.25, samples: 4, ao: 8, shadow: 2048, bloom: 4, air: 6 },
+  high: { name: 'High', scale: 1, dpr: 2, samples: 4, ao: 16, shadow: 4096, bloom: 5, air: 8 }
 };
 const ORDER = ['high', 'medium', 'low'];
 // What a player may set apart from the rest, each to one of the levels above: which of their values belong together
-export const DETAILS = { resolution: ['scale', 'dpr'], edges: ['samples'], shadows: ['shadow'], corners: ['ao'], glow: ['bloom'] };
+export const DETAILS = { resolution: ['scale', 'dpr'], edges: ['samples'], shadows: ['shadow'], corners: ['ao'], glow: ['bloom', 'air'] };
 // Values of a mixture { resolution: 'high', shadows: 'low', ... }. What it does not name is of the middle level
 export function mix(details) {
   const q = { ...QUALITY.medium, name: 'Custom' };
