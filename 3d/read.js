@@ -8,8 +8,10 @@ export function bytes(base64) {
   for (let i = 0; i < out.length; i++) out[i] = text.charCodeAt(i);
   return out;
 }
-function pack(gltf) {
-  const pad = n => (n + 3) & ~3, bin = gltf.slim ? fromSlim(gltf, bytes(gltf.slim.data)) : bytes(gltf.buffers[0].uri.split(',')[1]);
+// Raw deflate, as tools/pack.mjs leaves it
+const inflate = async data => new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+async function pack(gltf) {
+  const pad = n => (n + 3) & ~3, { slim } = gltf, data = bytes(slim ? slim.data : gltf.buffers[0].uri.split(',')[1]), bin = slim ? fromSlim(gltf, slim.deflated ? await inflate(data) : data) : data;
   const text = new TextEncoder().encode(JSON.stringify({ ...gltf, slim: undefined, buffers: [{ ...gltf.buffers[0], uri: undefined }] })), start = 20 + pad(text.length);
   const glb = new Uint8Array(start + 8 + pad(bin.length)), view = new DataView(glb.buffer);
   glb.fill(32, 20, start);   // JSON is padded by spaces
@@ -64,7 +66,7 @@ export async function read(url) {
   const r = await fetch(url);
   if (!r.ok) throw new Error(`${url} HTTP ${r.status}`);
   const gltf = await r.json(), sources = strip(gltf, url);
-  return { glb: gltf.slim || gltf.buffers?.length === 1 && gltf.buffers[0].uri?.startsWith('data:') ? pack(gltf) : JSON.stringify(gltf), sources };
+  return { glb: gltf.slim || gltf.buffers?.length === 1 && gltf.buffers[0].uri?.startsWith('data:') ? await pack(gltf) : JSON.stringify(gltf), sources };
 }
 
 if (typeof WorkerGlobalScope !== 'undefined' && globalThis instanceof WorkerGlobalScope) onmessage = async ({ data: url }) => {
