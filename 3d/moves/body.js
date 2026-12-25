@@ -44,7 +44,7 @@ const v = new THREE.Vector3(), w = new THREE.Vector3(), q = new THREE.Quaternion
 const turnOf = (to, t) => to.setFromEuler(e.set(t.pitch, t.yaw, t.roll, 'YXZ'));
 
 export function createBody({ at, hip, upper, lower, ankle, eyes }) {
-  const pose = createPose(), next = createPose(), moves = MOVES.map(make => make()), dip = spring(260, 30);
+  const at0 = at, pose = createPose(), next = createPose(), moves = MOVES.map(make => make()), dip = spring(260, 30);
   const feet = Object.fromEntries(SIDES.map(([s]) => [s, { x: 0, z: 0, y: 0, yaw: 0, held: false, step: -1, fx: 0, fz: 0, fyaw: 0, ox: 0, oz: 0, oyaw: 0 }]));   // held at x, z; step = how long it steps from fx, fz; ox, oz = how far from its place it was when it began to swing
   const b = {
     dt: 0, time: 0, sides: SIDES, size: { at, hip, upper, lower, ankle, eyes, thigh: at.thigh_R.x, drop: at.thigh_R.y }, own: false, speed: 0, vx: 0, vz: 0, gx: 0, gz: -1, gust: { x: 0, z: 0 }, spin: 0, phase: 0, long: 0.74, moving: 0, haste: 0, skip: 0,
@@ -53,7 +53,7 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
   let fresh = true, before = 0, facing = 0, lx = 0, lz = 0, lastY = 0, from = 0, looks = 0, ax = 0, az = 0, going = 0;   // speed a moment ago in the world, where the figure was
 
   function clear() {
-    fresh = true; dip.x = dip.v = going = 0;
+    fresh = true; fell = false; fall = -1; dip.x = dip.v = going = 0;
     Object.assign(b, { dodge: null, vault: null, strike: null, tumble: null, stunt: null, lie: null, thrown: 0, kneel: 0, moving: 0, haste: 0, skip: 0, spin: 0, air: 0, flying: false, airTime: 0, vy: 0, high: 0, over: 0, landed: 9, fell: 0, time: 0 });
     for (const f of Object.values(feet)) { f.held = false; f.step = -1; f.ox = f.oz = f.oyaw = 0; }
     for (const move of moves) move.clear?.();
@@ -170,6 +170,54 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
     placed.makeRotationFromQuaternion(whirl).setPosition(v.copy(pivot).applyQuaternion(whirl).negate().add(wanted));
   }
 
+  // Whoever fell is on the ground in the middle of a movement and lies there in another one. The joints go over from what they were in the last frame, so nothing jumps, and the bones keep their length. fall = left of it, s since then
+  const last = { turns: {}, pelvis: new THREE.Vector3(), eyes: new THREE.Vector3(), hands: new THREE.Quaternion() }, late = { pelvis: new THREE.Vector3(), eyes: new THREE.Vector3(), hands: new THREE.Quaternion(), turns: {}, ends: {} }, FALLEN = ['pelvis', 'chest', 'head', 'thigh_R', 'shin_R', 'foot_R', 'thigh_L', 'shin_L', 'foot_L'], NONE = new THREE.Quaternion();
+  let fell = false, fall = -1;
+  function settle(P, Q, one, shift, dt) {
+    const falls = !!(b.tumble || b.stunt?.fails && b.stunt.off), begins = fell && !falls && b.lie?.k >= 1;
+    fell = falls;
+    if (!falls && !begins && fall < 0) return;
+    root.setFromAxisAngle(UP, one.yaw);   // from the figure to the world
+    const { eyes: at } = one.posture;
+    if (begins) {
+      fall = 0;
+      late.pelvis.copy(P.pelvis).applyQuaternion(root).multiplyScalar(one.scale).add(one.position).sub(last.pelvis).negate();
+      for (const n of FALLEN) (late.turns[n] ??= new THREE.Quaternion()).copy(q.copy(root).multiply(Q[n]).invert()).premultiply(last.turns[n]), (late.ends[n] ??= new THREE.Quaternion()).copy(last.turns[n]);
+      if (shift) { late.eyes.copy(last.eyes).sub(v.copy(at).applyMatrix4(shift)); late.hands.copy(last.hands).multiply(q.setFromRotationMatrix(shift).invert()); }
+    }
+    if (fall >= 0) {
+      fall += begins ? 0 : dt;
+      const k = (1 + 26 * fall) * exp(-26 * fall);   // soft at the beginning too
+      if (k < 0.004) { fall = -1; if (!falls) return; }
+      else if (!falls) {
+        whirl.copy(root).invert();
+        for (const n of FALLEN) {
+          const bone = /thigh|shin/.test(n);
+          Q[n].premultiply(root);
+          if (bone) v.set(0, -1, 0).applyQuaternion(Q[n]).lerp(w.set(0, -1, 0).applyQuaternion(late.ends[n]), k).normalize();
+          Q[n].premultiply(q.slerpQuaternions(NONE, late.turns[n], k));
+          if (bone) Q[n].premultiply(q.setFromUnitVectors(w.set(0, -1, 0).applyQuaternion(Q[n]), v));   // a leg goes the straight way, whatever its knee turns
+          Q[n].premultiply(whirl);
+        }
+        P.pelvis.add(v.copy(late.pelvis).applyQuaternion(whirl).multiplyScalar(k / one.scale));
+        const hung = (n, parent, x, y, z) => P[n].set(x, y, z).applyQuaternion(Q[parent]).add(P[parent]), put = (n, parent) => hung(n, parent, at0[n].x, at0[n].y, at0[n].z);
+        put('chest', 'pelvis'); put('head', 'chest');
+        for (const [side] of SIDES) { put('thigh_' + side, 'pelvis'); hung('shin_' + side, 'thigh_' + side, 0, -upper, 0); hung('foot_' + side, 'shin_' + side, 0, -lower, 0); put('arm_' + side, 'chest'); }
+        let deep = 0;
+        for (const [n, x, y, z, r] of ROUND) deep = min(deep, v.set(x, y, z).applyQuaternion(Q[n]).add(P[n]).y - r * 0.8);
+        for (const n in P) if (!/fore|hand/.test(n) || !one.posture.arms) P[n].y -= deep * k;
+        if (shift) {
+          v.copy(at).applyMatrix4(shift).addScaledVector(late.eyes, k);
+          q.setFromRotationMatrix(shift).premultiply(whirl.slerpQuaternions(NONE, late.hands, k));
+          shift.makeRotationFromQuaternion(q).setPosition(v.sub(w.copy(at).applyQuaternion(q)));
+        }
+      } else fall = -1;
+    }
+    if (!falls) return;
+    last.pelvis.copy(P.pelvis).applyQuaternion(root).multiplyScalar(one.scale).add(one.position);
+    for (const n of FALLEN) (last.turns[n] ??= new THREE.Quaternion()).copy(root).multiply(Q[n]);
+    if (shift) { last.eyes.copy(at).applyMatrix4(shift); last.hands.setFromRotationMatrix(shift); }
+  }
   // shift = matrix in the world that the hands of somebody seen from the outside go by
   function update(dt, one, P, Q, along, shift, turned = 0) {
     read(dt, one);
@@ -275,6 +323,7 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
       m.makeRotationAxis(UP, one.yaw).scale(foot.setScalar(one.scale)).setPosition(one.position);
       shift.premultiply(m).multiply(m.invert());
     } else if (loose > 0) around(P, Q, one);
+    settle(P, Q, one, shift, dt);
     fresh = false;
   }
   const body = { b, pose, update, clear, trace: null };
