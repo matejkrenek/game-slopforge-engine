@@ -199,6 +199,8 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
       return true;
     },
     leaveWall() { if (wallrun) endWall(); },
+    // A wall that could be run along by somebody who goes that way: a unit vector in the world, reach = m to it, long = m of it ahead. null, or { x, z: the way along it, nx, nz: the way out of it, d: m to it, side, ahead }
+    wallThere(dx, dz, reach = 1.1, long = 4) { const { x, y, z } = person.position; return wallruns ? findWallrun(walls, { x, y: y + 0.4, z, vx: dx * runSpeed, vz: dz * runSpeed, wx: dx, wz: dz, sure: true, reach, long }) : null; },
     onWallRun: null,                    // (state) it begins
     onWallStep: null,                   // (state, foot 0 or 1) a foot touches the wall
     onWallRunEnd: null,                 // (state) and it ends

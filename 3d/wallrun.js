@@ -25,17 +25,17 @@ export const WALL = { reach: 0.62, low: 0.05, tall: 1.25, least: 3, ends: 2, lon
 const { abs, hypot } = Math, FIRST = 0.4;   // FIRST = steps before the first foot is there
 
 // The wall to run along for somebody who goes (vx, vz) and wants to go (wx, wz). null = there is none. walled = ways out of walls that were used since the ground, sure = it is known that there is a run, only the wall is looked for
-export function findWallrun(walls, { x, y, z, vx, vz, wx, wz, radius = 0.28, walled = [], sure = false }) {
+export function findWallrun(walls, { x, y, z, vx, vz, wx, wz, radius = 0.28, walled = [], sure = false, reach = WALL.reach, long = WALL.long }) {
   const v = hypot(vx, vz), w = hypot(wx, wz);
   if (v < WALL.least || w < 0.3) return null;
   let best = null;
   for (const [nx, nz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
     const into = -(vx * nx + vz * nz) / v, wants = -(wx * nx + wz * nz) / w;
     if (into > WALL.into || into < (sure ? -0.7 : -0.2) || wants < (sure ? -0.7 : -0.15) || walled.some(o => o.nx === nx && o.nz === nz)) continue;
-    const wall = wallAt(walls, { x, y, z, dx: -nx, dz: -nz, reach: WALL.reach, low: WALL.low, tall: WALL.tall });
+    const wall = wallAt(walls, { x, y, z, dx: -nx, dz: -nz, reach, low: WALL.low, tall: WALL.tall });
     if (!wall || wall.nx !== nx || wall.nz !== nz || !sure && wall.d > radius + 0.22 && into < 0.06 || best && best.d <= wall.d) continue;
     const { tx, tz } = wall, along = Math.sign(vx * tx + vz * tz) || 1, ahead = along > 0 ? wall.to : -wall.from;
-    if (abs(vx * tx + vz * tz) < WALL.least || (wx * tx + wz * tz) * along / w < 0.35 || ahead < WALL.long) continue;
+    if (abs(vx * tx + vz * tz) < WALL.least || (wx * tx + wz * tz) * along / w < 0.35 || ahead < long) continue;
     best = { ...wall, x: tx * along, z: tz * along, side: Math.sign((tz * nx - tx * nz) * along), ahead };
   }
   return best;
@@ -67,8 +67,8 @@ export const paceOf = ({ from, t, time }) => from * (1 - WALL.tires * clamp(t / 
 // Where the left hand slides over the wall, in the world, and the way out of the wall there. null = not now
 export function handOnWall({ kind, d, nx, nz, x, z, t, time, steps, vary }, at, eye = 1.62, to = {}) {
   if (kind.hand !== 'wall' || t < 0.06 || t > time - 0.12) return null;
-  const far = 0.26 + 0.05 * vary[2] + 0.05 * Math.sin(steps * Math.PI);
-  to.x = at.x - nx * d + x * far; to.z = at.z - nz * d + z * far; to.y = at.y + eye - 0.27 + 0.05 * vary[0] + 0.03 * Math.cos(steps * Math.PI);
+  const far = 0.38 + 0.05 * vary[2] + 0.05 * Math.sin(steps * Math.PI);
+  to.x = at.x - nx * d + x * far; to.z = at.z - nz * d + z * far; to.y = at.y + eye - 0.22 + 0.05 * vary[0] + 0.03 * Math.cos(steps * Math.PI);
   to.nx = nx; to.nz = nz; to.dx = x; to.dz = z;
   return to;
 }
