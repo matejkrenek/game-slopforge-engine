@@ -55,8 +55,8 @@ export async function gradually(make, { spend = 7, calm = breath } = {}) {
 
 // metres = size of the picture in the world, geometry then has its uv in metres (see box). size = pixels.
 // paint(p, x, y) fills p for each pixel: color [r, g, b] 0 to 1 as seen on the screen, height in metres, rough 0 to 1, metal 0 to 1.
-// close = how much fine grain is seen from near (see close.js), things smaller than a metre have none unless asked, along = way of it, [0.12, 1] = fibres of wood along u. The rest goes to MeshPhysicalMaterial
-export function makeSurface({ metres = 1, size = 512, paint, sharp = 8, close = metres >= 1 ? 1 : 0, along, ...more }) {
+// close = how much fine grain is seen from near (see close.js), 0 to 1, none unless asked, along = way of it, [0.12, 1] = fibres of wood along u. The rest goes to MeshPhysicalMaterial
+export function makeSurface({ metres = 1, size = 512, paint, sharp = 8, close = 0, along, ...more }) {
   const n = size * size, color = new Uint8ClampedArray(n * 4), mix = new Uint8ClampedArray(n * 4), bump = new Uint8ClampedArray(n * 4);
   const texture = (data, srgb) => {
     const t = new THREE.DataTexture(new Uint8Array(data.buffer), size, size);

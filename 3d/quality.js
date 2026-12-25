@@ -3,7 +3,7 @@
 export const QUALITY = {
   low: { name: 'Low', scale: 0.75, dpr: 1, samples: 2, ao: 0, shadow: 1024, bloom: 3, air: 0 },
   medium: { name: 'Medium', scale: 1, dpr: 1.25, samples: 4, ao: 8, shadow: 2048, bloom: 4, air: 6 },
-  high: { name: 'High', scale: 1, dpr: 2, samples: 4, ao: 10, shadow: 4096, bloom: 5, air: 8 }
+  high: { name: 'High', scale: 1, dpr: 2, samples: 4, ao: 16, shadow: 4096, bloom: 5, air: 8 }
 };
 const ORDER = ['high', 'medium', 'low'];
 // What a player may set apart from the rest, each to one of the levels above: which of their values belong together

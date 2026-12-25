@@ -183,9 +183,9 @@ void main() {
 
 const NO_SHADOW = [0, 0];
 
-// look: exposure, bloom (0 to 1), ao (0 to 1), aoReach [metres in the world, in the hand], vignette, grain, tone (a tone mapping of three.js), sharpen (0 to 1), air (what is seen in the air, see air.js, null = nothing)
+// look: exposure, bloom (0 to 1), ao (0 to 1), aoReach [metres in the world, in the hand], vignette, grain, tone (a tone mapping of three.js), sharpen (0 to 1, 0 unless said), aoSamples (fewer samples of corners than the quality says, set when the picture is made), air (what is seen in the air, see air.js, null = nothing)
 export function createPicture(canvas, { quality = 'high', details, ...look } = {}) {
-  look = { exposure: 1, bloom: 0.06, ao: 1, aoReach: [0.35, 0.02], vignette: 0.25, grain: 0.025, sharpen: 0.5, air: null, tone: THREE.ACESFilmicToneMapping, ...look };
+  look = { exposure: 1, bloom: 0.06, ao: 1, aoReach: [0.35, 0.02], vignette: 0.25, grain: 0.025, sharpen: 0, air: null, tone: THREE.ACESFilmicToneMapping, ...look };
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, depth: false, stencil: false, alpha: false, powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;   // the one whose softness follows light.shadow.radius
@@ -234,7 +234,8 @@ export function createPicture(canvas, { quality = 'high', details, ...look } = {
       haze: q.air ? [0, 1].map(() => target(W / 4, H / 4)) : [],
       glow: Array.from({ length: q.bloom }, (_, i) => target(W / 2 ** (i + 1), H / 2 ** (i + 1)))
     };
-    if (q.ao && ao.defines.SAMPLES !== q.ao) { ao.defines.SAMPLES = q.ao; ao.needsUpdate = true; }
+    const samples = Math.min(q.ao, look.aoSamples ?? q.ao);
+    if (samples && ao.defines.SAMPLES !== samples) { ao.defines.SAMPLES = samples; ao.needsUpdate = true; }
   }
   const pass = (material, to, set) => {
     for (const k in set) material.uniforms[k].value = set[k];
