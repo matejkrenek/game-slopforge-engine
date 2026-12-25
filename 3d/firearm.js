@@ -20,7 +20,7 @@
 // stage.outside = true: somebody else holds it and it is seen in the world, see figure.js
 // Sends case-hit, case-rest and bullet-hit to weapon.bus, so sound hears everything in one place
 import * as THREE from 'three';
-import { applyPose, createPistol, faceOf, magazinePose, poseOf, valuesOf } from '../weapon/index.js';
+import { applyPose, createWeapon, faceOf, magazinePose, poseOf, valuesOf } from '../weapon/index.js';
 import { createArms } from './arms.js';
 import { createHands } from './grips.js';
 import { HELD } from './picture.js';
@@ -52,12 +52,12 @@ function hide(root) {
 }
 
 export async function createFirearm(stage, { model, round, mechanics, shooting, hands: worn = null, coat: painted = null }, { most = 200, fire = {}, held = true } = {}) {
-  const { scene, person, picture = null, outside = false } = stage, C = shooting.case, weapon = createPistol(mechanics);
+  const { scene, person, picture = null, outside = false } = stage, C = shooting.case, weapon = createWeapon(mechanics);
   const [gun, one, arms] = await Promise.all([loadModel(model), loadModel(round), worn && createArms(worn.model, { ...worn, outside, picture, seen: () => stage.loop?.running ?? true })]), nodes = Object.fromEntries(gun.parts), rounds = [];
   const coat = painted && createCoat(gun.root, painted);   // before there are rounds in it
   const put = (name, into) => { const g = into ?? new THREE.Group(); if (!into) { g.name = name; gun.root.add(g); nodes[name] = g; } const copy = one.root.clone(true); copy.traverse(o => { o.castShadow = false; }); g.add(copy); rounds.push([name, copy]); };
-  for (const name of gun.parts.keys()) if (/^mag_round_/.test(name)) put(name, nodes[name]);
-  put('round_chamber'); put('round_feed');
+  for (const name of gun.parts.keys()) if (/^(mag|load)_round_/.test(name)) put(name, nodes[name]);
+  if (!mechanics.cylinder) { put('round_chamber'); put('round_feed'); }
   if (mechanics.magazine.tube) { put('round_load'); gun.root.add(nodes.load_hand = new THREE.Object3D()); }   // the hand stays outside when the shell goes in
   const hands = arms && createHands(arms, worn.grips, name => firearm.instead[name] ?? nodes[name] ?? gun.root);
   const isHeld = () => gun.root.parent === person.hand;
@@ -147,6 +147,19 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
       const velocity = turned(C.away.map(x => x * k * rnd(C.vary))), spin = turned(C.spin.map(x => x * k * rnd(C.vary * 1.6)));
       bodies.add({ position, quaternion: q, velocity, spin, radius: C.radius, length: C.length, mass: e.live ? C.mass * 3 : C.mass, bounce: e.live ? 0.6 : 1, kind: e.live ? 'live' : 'case', late });
       if (hot) { gunfire.chamber(at(shooting.port), turned([0.8, 0.6, 0.1]).normalize(), (shooting.fire ?? 1) * (shot?.port ?? 1)); hot = null; }
+    },
+    // All at once out of the cylinder, each from its chamber
+    'rounds-out'(e, late) {
+      const k = 0.7 + 0.3 * e.force;
+      for (const { round, i } of e.out) {
+        const node = nodes[mechanics.magazine.round(i + 1)], live = round.kind === 'live', away = C.away.map((x, n) => x * k * rnd(C.vary) + (n === 2 ? 0 : (Math.random() - 0.5) * 0.4));
+        node.updateWorldMatrix(true, false);
+        bodies.add({
+          position: node.localToWorld(new THREE.Vector3(0, 0, -C.length / 2)), quaternion: node.getWorldQuaternion(new THREE.Quaternion()), velocity: turned(away), spin: turned(C.spin.map(x => x * k * (Math.random() * 2 - 1))),
+          radius: C.radius, length: C.length, mass: live ? C.mass * 3 : C.mass, bounce: live ? 0.6 : 1, kind: live ? 'live' : 'case', late
+        });
+      }
+      hot = null;
     }
   };
   for (const name of Object.keys(shooting.recoil.kicks)) HANDLED[name] ??= (e, late) => recoil.kick(name, e.force, late);

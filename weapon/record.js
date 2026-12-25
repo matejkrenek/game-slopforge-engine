@@ -1,6 +1,7 @@
 // Plays a list of actions on a weapon and keeps every moment of it, so that it can be shown forwards, backwards and as slowly as needed.
 // demo = { set, length (s), script: [[time, action, ...arguments], ...] }, action is a function of the weapon. 'insert' takes a number of rounds
-import { createPistol, STEP } from './pistol.js';
+import { createWeapon } from './make.js';
+import { STEP } from './pistol.js';
 import { poseOf } from './pose.js';
 
 // Copy of the state, the magazine too
@@ -11,7 +12,7 @@ export function snapshot(s) {
 }
 
 export function record(spec, demo) {
-  const weapon = createPistol(spec, { random: () => 0.5 }).set(demo.set), events = [], frames = [];
+  const weapon = createWeapon(spec, { random: () => 0.5 }).set(demo.set), events = [], frames = [];
   weapon.on(({ magazine, ...e }) => events.push(e));
   const script = [...demo.script].sort((a, b) => a[0] - b[0]);
   const count = Math.round(demo.length / STEP), every = 4;   // a picture each 0.5 ms

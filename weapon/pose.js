@@ -17,6 +17,10 @@ export const faceOf = (spec, x) => spec.feed.face ? along(spec.feed.face, x) : x
 
 // Numbers that parts can follow (`by` in spec.moves)
 export function valuesOf(spec, s) {
+  if (spec.cylinder) return {
+    trigger: s.trigger.x, touch: s.trigger.touch, hammer: s.hammer.x, cylinder: (s.cylinder.turn % 360 + 360) % 360, crane: s.crane.x, rod: s.rod.x, catch: s.latch.catch,
+    load: s.load?.at ?? spec.loader.way, held: s.load && !s.load.rounds.length ? 0 : 1   // held = the loader holds its rounds
+  };
   const m = s.magazine?.mag.state, hand = m?.hand, { cover, pitch } = spec.magazine;
   // The slide presses the rounds in the grip down a little until it is behind them
   const pressed = m && cover && !s.off.slide ? along(cover, s.slide.x) * Math.max(0, 1 - s.magazine.depth / 5) / pitch : 0;
@@ -34,6 +38,7 @@ export function valuesOf(spec, s) {
 
 // The column of a magazine that lies on the table is shown by magazinePose
 export function poseOf(spec, s) {
+  if (spec.cylinder) return poseRevolver(spec, s);
   const pose = {}, v = valuesOf(spec, s);
   const of = part => pose[part] ??= { pos: [0, 0, 0], rot: [0, 0, 0], scale: [1, 1, 1], visible: true };
   follow(spec.moves, v, of);
@@ -54,6 +59,15 @@ export function poseOf(spec, s) {
     feed.rot[0] = along(spec.feed.nose, pickup) * (1 - k) * RAD;
   }
   if (s.bolt?.fresh) { feed.pos[1] = along(spec.feed.height, s.slide.x) * MM; feed.rot[0] = along(spec.feed.nose, s.slide.x) * RAD; }
+  return pose;
+}
+
+function poseRevolver(spec, s) {
+  const pose = {}, of = part => pose[part] ??= { pos: [0, 0, 0], rot: [0, 0, 0], scale: [1, 1, 1], visible: true };
+  follow(spec.moves, valuesOf(spec, s), of);
+  s.chambers.forEach((r, i) => round(of(spec.magazine.round(i + 1)), r));
+  of(spec.loader.part).visible = !!s.load;
+  s.chambers.forEach((_, i) => round(of(spec.loader.round(i + 1)), s.load?.rounds[i]));
   return pose;
 }
 
