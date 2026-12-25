@@ -108,6 +108,16 @@ export function createStage3d(host, options = {}) {
     person.look(e.movementX, e.movementY);
   });
 
+  // Aiming and hurrying that are switched by a press (`toggles` in 2d/input.js): the later one ends the other, and a hurry ends when the player stops for a moment
+  const REST = 0.25, was = { aim: false, run: false };
+  let rested = REST;
+  function switched(dt) {
+    const { x, y } = input.move, aim = input.down('aim'), run = input.down('run');
+    if (aim && run) { if (!was.aim) input.off('run'); else if (!was.run) input.off('aim'); }
+    if (x || y) rested = 0; else if (rested < REST && (rested += dt) >= REST) input.off('run');
+    was.aim = input.down('aim'); was.run = input.down('run');
+  }
+
   // One press leans, the same key again straightens, the other one goes to the other side. Crouching is the same, out of a run it is a slide. Read every frame, fixed steps are rare in slow motion
   const keys = {}, pressed = action => { const now = input.down(action), was = keys[action]; keys[action] = now; return now && !was; };
   function posture() {
@@ -115,7 +125,7 @@ export function createStage3d(host, options = {}) {
       if (pressed(action)) person.leaning = person.leaning === side ? 0 : side;
     }
     if (pressed('crouch')) person.duck();
-    if (pressed('lie')) person.lie();
+    if (pressed('lie')) { person.lie(); input.off('run'); }   // it would only get up again
     if (pressed('jump')) person.flip(input.move) || person.jump();
     if (pressed('dodge')) person.roll(input.move) || person.dodge(input.move);
   }
@@ -130,7 +140,7 @@ export function createStage3d(host, options = {}) {
       if (!loop.paused) {
         const a = input.aim;
         if (a) person.look(a.x * Math.abs(a.x) * real * 1500, a.y * Math.abs(a.y) * real * 1000);
-        posture();
+        posture(); switched(real);
         person.update(real * loop.speed * stage.pace, input.move, input.down('aim'), input.down('run'));
         senses.update(real * loop.speed);
         options.frame?.(real * loop.speed, stage);
@@ -151,6 +161,11 @@ export function createStage3d(host, options = {}) {
 
   // --- Controls
   const point = e => { const r = paper.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * W, (e.clientY - r.top) / r.height * H]; };
+  // Somebody waits for a key, see hear(). Nothing else gets it
+  let asks = null;
+  function heard(code, e) { e?.preventDefault(); e?.stopImmediatePropagation(); const f = asks; asks = null; if (f(code) === false && code) asks ??= f; }
+  on(window, 'keydown', e => { if (asks && loop.running) { if (e.repeat) { e.preventDefault(); e.stopImmediatePropagation(); } else heard(e.key === 'Escape' ? null : e.code, e); } }, { capture: true });
+  on(paper, 'pointerdown', e => { if (asks && loop.running && e.pointerType === 'mouse') heard('Mouse' + e.button, e); });
   on(paper, 'pointerdown', e => {
     if (!loop.running) return;
     e.preventDefault();
@@ -239,7 +254,7 @@ export function createStage3d(host, options = {}) {
   }
   apply();
   const calm = graphics.on(() => { if (loop.running) apply(); });
-  const deaf = fullscreen.onEscape(() => { if (!loop.running) return; if (!isLive()) { if (performance.now() - released > 400) ui.key('Escape'); } else if (away) stage.show(away); });   // the browser has taken Esc and left the whole screen
+  const deaf = fullscreen.onEscape(() => { if (!loop.running) return; if (asks) heard(null); else if (!isLive()) { if (performance.now() - released > 400) ui.key('Escape'); } else if (away) stage.show(away); });   // the browser has taken Esc and left the whole screen
 
   function dress(object) { object?.traverse(o => { if (o.isMesh) { o.layers.set(HELD); o.receiveShadow = true; } }); }
 
@@ -328,8 +343,11 @@ export function createStage3d(host, options = {}) {
       p.applyMatrix4(person.camera.matrixWorldInverse);
       sfx.play(id, { ...o, x: p.x, y: Math.hypot(p.y, p.z) });
     },
+    // The next key or button of the mouse goes to f(code) instead of the game and its screens, for settings of controls. null = Esc, or another screen was opened. It returns false for one it does not take, then it gets the next one too
+    hear(f) { asks = f; },
     // Opens a UI screen. Outside `live` the game stands and the mouse is free. Into a live one the player gets by enter(), so that the mouse is locked too
     show(id, { fade = 0 } = {}) {
+      if (asks) heard(null);
       ui.show(id, { fade });
       if (isLive()) last = id;
       input.clear();
