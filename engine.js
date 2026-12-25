@@ -129,6 +129,7 @@ export { glide, spring } from './3d/spring.js';
 export { createIdle } from './3d/idle.js';
 export { createPlace } from './3d/places.js';
 export { lightFromScene } from './3d/surroundings.js';
+export { createReflections } from './3d/lighting.js';
 export { loadModel, loadPicture } from './3d/models.js';
 export { loadDrafts, openLook, prepareModel, preparePiece, warmModel, warmPiece } from './3d/pieces.js';
 export { breath, gradually, later, makeSurface, pace, photoSurface, rough, tiled } from './3d/surfaces.js';
