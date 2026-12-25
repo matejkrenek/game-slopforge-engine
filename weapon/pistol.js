@@ -5,6 +5,7 @@
 // `slide.stop` beyond `travel` when nothing holds it open
 // A pump-action shotgun too, its forend is the slide: `slide.manual` = no gas moves it, only a hand, `slide.release` = where a shell comes out of the tube onto the lifter,
 // `magazine.tube` = the magazine stays in the weapon and shells go into it one by one, by shell() and feed()
+// `slide.sear` = it shoots from an open bolt: the sear holds the slide back there, the trigger lets it go and the shot comes when it is closed. Nothing waits in the chamber then
 import { createBus } from './events.js';
 import { createMagazine, makeRound } from './magazine.js';
 import { along } from './pose.js';
@@ -18,7 +19,7 @@ export function newState(spec) {
   return {
     t: 0, shots: 0,
     auto: false,                                       // shoots as long as the trigger is held
-    slide: { x: 0, v: 0, hand: null, open: false, peak: 0, byHand: false, rest: true, coming: false, fed: false, kick: 0 },   // hand = { to, speed }; open = has left the closed position; peak = how far back it got, coming = being put on the rails, kick = how a shot speeds it up
+    slide: { x: 0, v: 0, hand: null, open: false, peak: 0, byHand: false, rest: true, coming: false, fed: false, kick: 0, held: false },   // hand = { to, speed }; open = has left the closed position; peak = how far back it got, coming = being put on the rails, kick = how a shot speeds it up, held = by `sear`
     stop: { held: false, up: 0, thumb: 0 },            // slide stop: thumb 1 = pushed up, -1 = pressed down
     trigger: { x: 0, v: 0, finger: null, touch: 0, connected: true },   // finger = { to, speed }
     striker: { set: true, x: spec.striker.stroke * spec.striker.preset, v: 0, fall: 0 },       // set = held by the trigger bar; x = how far it is pulled back against the slide; fall = time left until it hits, 0 = not falling
@@ -68,6 +69,7 @@ export function createPistol(spec, { bus = createBus(), random = Math.random, st
 
   function moveTrigger(dt) {
     const g = s.trigger, before = g.x;
+    if (S.sear) s.striker.set = s.slide.held;          // what is cocked here is the bolt
     // With the striker down nothing pushes the trigger forward, it stays back until the slide is cycled
     const rest = s.striker.set || !s.off.slide && s.slide.x > S.cock ? 0 : T.dead;
     const to = Math.max(rest, g.finger ? g.finger.to : 0);
@@ -75,22 +77,36 @@ export function createPistol(spec, { bus = createBus(), random = Math.random, st
     g.v = (g.x - before) / dt;
     g.touch = toward(g.touch, g.finger ? 1 : 0, dt / 0.01);
     if (before < T.wall && g.x >= T.wall && s.striker.set && g.connected) say('trigger-wall', hit(g.v, T.fast));
-    if (!g.connected && (g.x <= T.reset || s.auto) && closed() && s.striker.set) {
+    if (!g.connected && (S.sear ? g.x <= T.reset : (g.x <= T.reset || s.auto) && closed() && s.striker.set)) {
       g.connected = true;
       if (before > T.reset && g.x <= T.reset) say('trigger-reset', hit(g.v, T.back));
     }
     if (s.off.slide || s.striker.fall > 0) return;
+    if (S.sear) { moveSear(before); return; }
     if (g.connected && s.striker.set && closed() && g.x >= T.break) {
       s.striker.set = false;
       s.striker.fall = K.fall;
       g.connected = false;
       // A slow squeeze is a precise one
-      say('sear-break', { ...hit(g.v, T.fast), precision: 1 - 0.7 * clamp(g.v / T.fast, 0, 1) });
+      say('sear-break', breaks(g));
     } else if (before < T.break && g.x >= T.break) say('trigger-dead', { ...hit(g.v, T.fast), on: closed() ? 'uncocked' : 'open' });
+  }
+
+  const breaks = g => ({ ...hit(g.v, T.fast), precision: 1 - 0.7 * clamp(g.v / T.fast, 0, 1) });
+  // An open bolt: the trigger takes the sear out of its way, unless a hand still holds it
+  function moveSear(before) {
+    const g = s.trigger, d = s.slide;
+    if (g.connected && d.held && !d.hand && d.x <= S.sear && g.x >= T.break) {
+      d.held = g.connected = false;
+      d.x = S.sear - 0.01;
+      d.rest = false;
+      say('sear-break', breaks(g));
+    } else if (before < T.break && g.x >= T.break) say('trigger-dead', { ...hit(g.v, T.fast), on: 'uncocked' });
   }
 
   function moveStriker(dt) {
     const k = s.striker, before = k.x;
+    if (S.sear) return;                                // its firing pin is a part of the bolt
     if (k.fall > 0) {
       k.fall -= dt;
       k.x = K.stroke * clamp(k.fall / K.fall, 0, 1) ** 0.5;
@@ -132,9 +148,11 @@ export function createPistol(spec, { bus = createBus(), random = Math.random, st
     if (d.hand) {
       d.x = toward(d.x, clamp(d.hand.to, low, S.travel), d.hand.speed * dt);
       if (s.stop.held && d.x < S.stop) d.x = Math.min(before, S.stop);
+      if (d.held && d.x < S.sear) d.x = S.sear;
       d.v = d.x === before ? 0 : Math.sign(d.x - before) * d.hand.speed;   // not from the distance, the last step before a stop is shorter
       d.rest = false;
     } else if (s.stop.held && d.x <= S.stop) { d.x = S.stop; d.v = 0; return; }
+    else if (d.held && d.x <= S.sear) { d.x = S.sear; d.v = 0; return; }
     else {
       const push = spring(d.x) * -1;
       // A round on its way into the chamber slows the slide down, most of all at the end
@@ -157,9 +175,11 @@ export function createPistol(spec, { bus = createBus(), random = Math.random, st
     passed(before, d.x);
     if (d.x <= 0 && !low) {
       const v = d.v;
+      let slams = false;
       d.x = 0;
       if (d.open) {
         const { fed } = d;
+        slams = !!S.sear && !d.byHand && !d.hand;
         say('barrel-lock', hit(v, S.front));
         // A hand should pull the slide all the way back and let it go
         say('slide-front', { ...hit(v, S.front), fed, byHand: d.byHand, precision: d.byHand ? clamp(d.peak / S.travel, 0, 1) * (d.hand ? 0.6 : 1) : 1 });
@@ -167,6 +187,7 @@ export function createPistol(spec, { bus = createBus(), random = Math.random, st
         d.open = false; d.peak = 0; d.byHand = !!d.hand; d.fed = false;
       }
       d.v = d.hand || Math.abs(v) < 400 ? 0 : -v * 0.1;
+      if (slams) { d.v = 0; strike(); }                // an open bolt hits the primer as it closes
     }
   }
 
@@ -174,7 +195,7 @@ export function createPistol(spec, { bus = createBus(), random = Math.random, st
   function passed(a, b) {
     const d = s.slide, back = at => a < at && b >= at, front = at => a >= at && b < at, m = mag();
     if (b > S.battery) d.open = true;
-    if (b > S.disconnect) s.trigger.connected = false;
+    if (b > S.disconnect && !S.sear) s.trigger.connected = false;
     if (back(S.unlock)) {
       say('barrel-unlock', hit(d.v, S.kick));
       if (s.chamber) { s.bolt = { round: s.chamber, fresh: false }; s.chamber = null; say('round-extract', { round: s.bolt.round, ...hit(d.v, S.kick) }); }
@@ -203,7 +224,15 @@ export function createPistol(spec, { bus = createBus(), random = Math.random, st
       say('slide-catch', { ...hit(d.v, S.front), byHand: d.byHand });
       d.v = 0; d.rest = true;
     } else if (s.stop.held && b > S.stop + 0.3) s.stop.held = false;
-    if (front(S.cock) && !s.striker.set && s.striker.fall <= 0) { s.striker.set = true; say('striker-set', hit(d.v, S.front)); }
+    // The sear catches the bolt, unless the trigger is held for automatic fire. After a hand it always does, but a hand that still holds the bolt may ease it forward while the trigger is pulled
+    if (S.sear) {
+      if (front(S.sear) && (d.hand ? s.trigger.x < T.break : d.byHand || !s.auto || s.trigger.x <= T.reset)) {
+        d.held = true;
+        d.x = S.sear;
+        say('sear-catch', { ...hit(d.v, S.front), byHand: d.byHand });
+        d.v = 0; d.rest = true; d.byHand = !!d.hand;
+      } else if (d.held && b > S.sear + 0.3) d.held = false;
+    } else if (front(S.cock) && !s.striker.set && s.striker.fall <= 0) { s.striker.set = true; say('striker-set', hit(d.v, S.front)); }
     if (front(S.battery) && s.bolt) {
       const { round, fresh } = s.bolt;
       s.chamber = round; s.bolt = null; d.fed = fresh;
@@ -413,14 +442,17 @@ export function createPistol(spec, { bus = createBus(), random = Math.random, st
 
     // What hands feel and sound follows all the time, 0 to 1
     feel: () => feelOf(spec, s),
-    get ready() { return closed() && s.chamber?.kind === 'live' && s.striker.set; }
+    // The next pull does something, no hand has to work the slide first
+    get charged() { return S.sear ? s.slide.held : !s.stop.held && !!s.chamber; },
+    get ready() { return S.sear ? s.slide.held && !!mag()?.count : closed() && s.chamber?.kind === 'live' && s.striker.set; }
   };
-  // Straight into a situation, without events: { rounds, chamber, auto: true = automatic fire, magazine: false, striker: false, off: true = taken apart }
+  // Straight into a situation, without events: { rounds, chamber = a round in it, or an open bolt held back by its sear, auto: true = automatic fire, magazine: false, striker: false, off: true = taken apart }
   weapon.set = ({ rounds = M.rounds, chamber = false, auto = false, magazine = true, striker = true, off = false } = {}) => {
     s = newState(spec); debt = 0;
     s.auto = auto;
     if (magazine) s.magazine = { mag: weapon.magazine(rounds), depth: 0, v: 0, seated: true, falling: false, tries: 1, hand: null };
-    if (chamber) s.chamber = makeRound();
+    if (S.sear) { s.slide.held = s.striker.set = !!chamber; s.slide.x = chamber ? S.sear : 0; s.slide.open = !!chamber; }
+    else if (chamber) s.chamber = makeRound();
     if (!striker) { s.striker.set = false; s.striker.x = 0; s.trigger.x = T.dead; s.trigger.connected = false; }
     if (off) { for (const unit of strip) s.off[unit] = true; if (lever) { s.takedown.open = true; s.takedown.down = 1; } }
     return weapon;

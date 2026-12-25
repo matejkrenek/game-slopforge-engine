@@ -340,7 +340,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
       person.place();
       gun.root.updateWorldMatrix(true, true);
       hands?.update(dt, values());
-      gunfire.smoke(dt, person.seen(exit()), weapon.state.stop.held ? at(shooting.port) : null);
+      gunfire.smoke(dt, person.seen(exit()), weapon.state.stop.held || weapon.state.slide?.held ? at(shooting.port) : null);
       gunfire.draw();
       pile();
     }
