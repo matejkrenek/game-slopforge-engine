@@ -305,7 +305,7 @@ function createBlock({ mesh, from = 0, count = Infinity, size, frame = new THREE
   const block = {
     bounds, core, target, shape, frame, size, chunks, field,
     get broken() { return chunks.size > 0; },
-    get mesh() { return seen; },
+    get mesh() { return hidden ? seen : null; },   // what is drawn instead of it
     // Cuts a lump out. lost(x, y, z, size) gets some of the places in the world that were full before, and how much a cell holds
     bite({ planes, x, y, z, far }, lost) {
       v.set(x, y, z).applyMatrix4(back);
