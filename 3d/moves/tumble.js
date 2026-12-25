@@ -94,7 +94,7 @@ export function tumble(roll) {
     const close = o.close * calm, raise = o.raise * calm, hang = armsOf(chest, head), under = ([x, y, z]) => 0.08 - ey - hang[1] - turned([x, y + raise, z + close], h)[1], softly = deep => deep > SOFT ? deep : deep > -SOFT ? (deep + SOFT) ** 2 / 4 / SOFT : 0;
     // Neither the hands nor the weapon go into the ground. A long one looks away from it first, so that the arms do not have to lift all of it
     const long = b.rifle && ahead;   // back they would go through the chest for it
-    if (long) { const flat = cos(h.pitch); h.pitch += Math.sign(flat) * soft(abs(flat) / 0.5) * min(0.7, softly(under(LONG))) * held; }
+    if (long) h.pitch += cos(h.pitch) * min(0.7, softly(under(LONG))) * held;
     const lift = softly(max(under(HOLDS), under(long ? LONG : MUZZLE))), off = turned([hang[0] - still[0], hang[1] - still[1] + raise, hang[2] - still[2] + close], h);
     h.x = off[0] * held; h.y = (off[1] + lift) * held; h.z = off[2] * held;
     if (s.legs?.n !== s.n) s.legs = { n: s.n, ...roll.lift };   // stays with this figure
