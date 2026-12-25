@@ -47,7 +47,7 @@ export function inviteLink(code, page = location.href) {
 export function invitation(text = location.href) {
   let code = String(text).trim();
   try { code = new URL(code).searchParams.get('join') ?? ''; } catch {}
-  code = code.toLowerCase();
+  code = code.toLowerCase().replace(/[\s-]/g, '');
   return /^[a-z0-9]{4,32}$/.test(code) ? code : '';
 }
 
@@ -120,10 +120,12 @@ function createWire(conn, hear, gone) {
 //   game, version   only players with the same of both meet
 //   name            of this player, at most 24 characters
 //   server          another PeerServer or other TURN servers, as options of PeerJS: { host, port, path, secure, config: { iceServers } }
-// createRoom also: max   players together with the host (2), data   anything about the game that who comes should know, such as the map
+// createRoom also: max   players together with the host (2), data   anything about the game that who comes should know, such as the map, letters   how long the code is (10). 6 are enough for one that players tell each other
 export async function createRoom(options) {
-  const code = word(), peer = await meet(idOf(options.game, code), options.server);
-  return createSession(options, peer, code, null);
+  for (let tries = 4; ; tries--) {
+    const code = word(options.letters);
+    try { return createSession(options, await meet(idOf(options.game, code), options.server), code, null); } catch (e) { if (!tries || e.cause?.type !== 'unavailable-id') throw e; }   // somebody has this code
+  }
 }
 // code = also a whole link
 export async function joinRoom(code, options) {
