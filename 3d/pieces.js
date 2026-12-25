@@ -45,7 +45,8 @@ export function openPiece(piece) {
   return one;
 }
 // A whole model that is only looked at and soon changed for another one, such as a weapon in a menu. show(ready) puts the pictures on: the small copies at once, then the sharp ones one by one, each after ready(texture).
-// It resolves when the model may be seen, which without small copies is when all of it is sharp. close() gives the pictures back, then only the small copies are on it
+// It resolves when the model may be seen, which without small copies is when all of it is sharp. close() gives the pictures back, then only the small copies are on it.
+// follow(material, copy): the copy of one of its materials gets the same pictures from now on
 export async function openLook(url) {
   const { scene, sources } = await loadShape(url), materials = [];
   const root = await copyShape(scene, (m, name) => { if (sources[name]) materials.push([m, sources[name]]); });
@@ -68,6 +69,7 @@ export async function openLook(url) {
   }
   const look = {
     root, ...partsOf(root),
+    follow(material, copy) { for (const s of slots.filter(s => s.m === material)) { slots.push({ ...s, m: copy }); copy[s.slot] = material[s.slot]; } },
     show(ready) {
       if (seen) return seen;
       rough();

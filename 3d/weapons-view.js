@@ -78,7 +78,7 @@ export function createWeaponsView(root, setSub) {
   const inside = new THREE.MeshBasicMaterial({ color: '#8c4a43', side: THREE.BackSide, clippingPlanes: [plane] });   // the inner side of a cut wall seen through the cut looks like the cut itself
   let weapon = null, nodes = {}, rests = new Map(), away = new Map(), skins = [], rounds = [], panel = null, pose = null, hands = null, shots = null, moment = null, sfx = null;
   let hitboxes = false, body = null;   // parts that bullets meet, shown over something alive that has `targets`
-  let coat = null;   // paint of a weapon that has `finishes`
+  let coat = null, area = null;   // paint of a weapon that has `finishes`, and which area of it is painted, null = all of it
   let fitted = {}, hidden = [];   // chosen attachments: { slot: { option, object } }, names of parts they hide
   let spread = 0, filled = 0, cut = null, names = false, writing = true, picked = null, alone = false, move = null, fallen = [], live = null, ground = null, speed = 1, went = 0, shown = false, dirty = true, frame = 0, turn = 0, fly = null;
   const draw = () => { dirty = true; };
@@ -237,7 +237,7 @@ export function createWeaponsView(root, setSub) {
   }
   async function paint(finish) {
     const mine = coat;
-    await mine.put(finish, texture => picture.ready(texture));
+    await mine.put(finish, texture => picture.ready(texture), area);
     if (mine === coat) { drawSide(); draw(); }
   }
   // A thing on the muzzle changes the shots of every demo and what they sound like
@@ -282,7 +282,7 @@ export function createWeaponsView(root, setSub) {
     foot.replaceChildren(); say();
     for (const o of skins) o.material.dispose();
     if (weapon) scene.children.filter(o => o !== sun && o !== sun.target).forEach(o => scene.remove(o));
-    coat?.dispose(); coat = null;
+    coat?.dispose(); coat = area = null;
     nodes = {}; fitted = {}; muffled = null; hidden = []; rests = new Map(); away = new Map(); skins = []; rounds = [];
   }
 
@@ -446,7 +446,8 @@ export function createWeaponsView(root, setSub) {
       ...weapon.fill && !panel ? [range(weapon.fill.name, 0, weapon.fill.max, 1, filled, v => { filled = v; pose = weapon.fill.pose(v); place(); })] : [],
       ...(weapon.attachments ?? []).flatMap(({ id, name, options }) => [el('h2', { textContent: name }), el('div', { className: 'w-buttons' },
         ...[{ name: 'Own' }, ...options].map(o => button(o.name, (fitted[id]?.option.id ?? undefined) === o.id, () => attach(id, o.id ? o : null).catch(console.error))))]),
-      ...weapon.finishes && coat ? [el('h2', { textContent: 'Skin' }), el('div', { className: 'w-buttons' }, ...[null, ...weapon.finishes].map(f => button(f?.name ?? 'Own', coat.now === f, () => paint(f).catch(console.error))))] : [],
+      ...weapon.finishes && coat ? [el('h2', { textContent: 'Skin' }), el('div', { className: 'w-buttons' }, ...[null, ...coat.areas].map(a => button(a ? a[0].toUpperCase() + a.slice(1) : 'All of it', area === a, () => { area = a; drawSide(); }))),
+        el('div', { className: 'w-buttons' }, ...[null, ...weapon.finishes].map(f => button(f?.name ?? 'Own', (area ? [coat.now[area]] : Object.values(coat.now)).every(now => now === f), () => paint(f).catch(console.error))))] : [],
       ...eyeOf() ? [el('div', { className: 'w-buttons' }, button('Look through the sight', null, lookThrough))] : [],
       ...all.length ? [range('Spread apart', 0, 1, 0.005, spread, v => { spread = v; place(); }),
       check('Cut open', cut !== null, on => { cut = on ? 0 : null; place(); drawSide(); if (on) look('Right'); }), cutRange,
