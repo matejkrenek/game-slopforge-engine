@@ -5,7 +5,7 @@
 //   every frame, after all moved: replay.record(dt, real);        replay.clear() = from here on something else goes on
 //   replay.play(from); replay.view('me' | 'foe' | null); replay.move(dt);        in frames in which the game itself stands. null = from the outside, then somebody has to give the stage a camera, see cameraman.js
 //     replay.look(camera, held) puts a camera where the eyes of the one from view() were, returns { scoped, glass } for stage.eyes
-//   replay.end();        everything is as it was before play()
+//   replay.end();        everything is as it was before play(). What the game itself took off or put on meanwhile, such as another weapon that was still loading, stays as the game wanted it
 //   const clip = replay.cut(from, to, { every: 1 });        puts these moments aside, each or every second one, in as little memory as they need, and the recording begins again. replay.use(clip) = everything above works with it, null = with what is being recorded. replay.free(clip) = nobody wants it any more
 // Memory is taken once, so recording costs about as much as going through the objects 60 times a second.
 import * as THREE from 'three';
@@ -26,7 +26,7 @@ export function createReplay({ fighters, roots, loose = () => [], rate = 60, sec
   const most = Math.ceil(rate * seconds), own = { ring: [], first: 0, count: 0, size: most, acts: [] }, names = Object.keys(fighters), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(), other = new THREE.Quaternion(), taps = [];
   let tape = own, large = 256, time = 0, clock = 0, waiting = [], playing = false, at = 0, next = 0, viewed = null, live = null, shown = null, dressed = '';
   let scattered = [];
-  const lain = new WeakMap(), strewn = new Set(), layers = new Map(), seen = new Map(), parents = new Map();   // how things were before the replay
+  const lain = new WeakMap(), strewn = new Set(), layers = new Map(), seen = new Map(), parents = new Map(), placed = new Map();   // how things were before the replay, placed = in what the replay left them
   const nth = i => tape.ring[(tape.first + i) % tape.size];
   const fresh = () => ({ t: 0, real: 0, nodes: [], flags: new Uint8Array(large), ups: new Int16Array(large), data: new Float32Array(large * SIZE), n: 0, eyes: new Float32Array(names.length * EYE), glass: names.map(() => null), scoped: names.map(() => 0), points: new Float32Array(names.length * POINTS.length * 3), loose: null });
 
@@ -78,14 +78,18 @@ export function createReplay({ fighters, roots, loose = () => [], rate = 60, sec
     return [a, b, (t - a.t) / (b.t - a.t || 1)];
   }
   const alike = (a, b) => { if (a === b) return true; if (a.n !== b.n) return false; for (let i = 0; i < a.n; i++) if (a.nodes[i] !== b.nodes[i] || a.flags[i] !== b.flags[i]) return false; return true; };
-  const remember = o => { if (!seen.has(o)) { seen.set(o, o.visible); parents.set(o, o.parent); layers.set(o, o.layers.mask); } };
+  const remember = o => { if (!seen.has(o)) { seen.set(o, o.visible); parents.set(o, o.parent); placed.set(o, o.parent); layers.set(o, o.layers.mask); } };
+  // Somebody else moved it since: that is how it will be after the replay
+  const notice = o => { if (o.parent !== placed.get(o)) { parents.set(o, o.parent); placed.set(o, o.parent); } };
+  const putInto = (o, up) => { up.add(o); placed.set(o, up); };
+  const whole = m => m.nodes.every((o, i) => m.ups[i] < 0 || o.parent === m.nodes[m.ups[i]]);
   // Which things there are: another weapon may be in the hand by now. Children of what moves that were not there are hidden
   function dress(m) {
     const there = new Set(m.nodes), face = viewed && !fighters[viewed].figure.own ? fighters[viewed].face ?? [] : [], body = viewed && fighters[viewed].figure.body.root, own = !!viewed && !!fighters[viewed].figure.own;
     m.nodes.forEach((o, i) => {
-      remember(o);
+      remember(o); notice(o);
       const up = m.nodes[m.ups[i]];
-      if (up && o.parent !== up) up.add(o);
+      if (up && o.parent !== up) putInto(o, up);
       o.visible = !(m.flags[i] & HIDDEN) && (own || !o.userData.inside) && !(face.includes(o.name) && within(o, body));
       if (o.isMesh || o.isPoints || o.isSprite || o.isLine) o.layers.mask = own ? layers.get(o) : 1;
     });
@@ -95,7 +99,7 @@ export function createReplay({ fighters, roots, loose = () => [], rate = 60, sec
 
   function apply(a, b, k, plain = false) {
     const same = a === b || alike(a, b);
-    if (!plain && !(shown && alike(shown, a) && dressed === String(viewed))) { dress(a); shown = a; dressed = String(viewed); }
+    if (!plain && !(shown && alike(shown, a) && dressed === String(viewed) && whole(a))) { dress(a); shown = a; dressed = String(viewed); }
     for (let i = 0; i < a.n; i++) {
       const o = a.nodes[i], n = i * SIZE, free = a.flags[i] & FREE, A = a.data, B = same ? b.data : A;
       const P = free ? p : o.position, Q = free ? q : o.quaternion, S = free ? s : o.scale;
@@ -108,7 +112,7 @@ export function createReplay({ fighters, roots, loose = () => [], rate = 60, sec
     for (const o of roots()) o.updateMatrixWorld(true);
   }
   function scatter(m) {
-    for (const { o, up } of m.loose ?? []) if (!o.parent && up) { remember(o); up.add(o); }   // it was tidied away since then
+    for (const { o, up } of m.loose ?? []) if (!o.parent && up) { remember(o); notice(o); putInto(o, up); }   // it was tidied away since then
     for (const o of new Set([...loose(), ...m.loose?.map(l => l.o) ?? [], ...strewn])) {
       strewn.add(o);
       remember(o);
@@ -206,12 +210,13 @@ export function createReplay({ fighters, roots, loose = () => [], rate = 60, sec
     end() {
       if (!playing) return;
       playing = false; viewed = null;
+      for (const o of parents.keys()) notice(o);
       for (const [o, up] of parents) if (up && o.parent !== up) up.add(o); else if (!up && o.parent) o.removeFromParent();
       apply(live, live, 0, true);
       for (const { o, p, q } of live.loose ?? []) { o.position.copy(p); o.quaternion.copy(q); }
       for (const [o, was] of seen) o.visible = was;
       for (const [o, mask] of layers) o.layers.mask = mask;
-      for (const map of [seen, parents, layers, strewn]) map.clear();
+      for (const map of [seen, parents, placed, layers, strewn]) map.clear();
       live = shown = null;
     },
     dispose() { replay.end(); for (const off of taps) off(); }
