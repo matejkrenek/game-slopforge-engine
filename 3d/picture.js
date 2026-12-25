@@ -399,10 +399,29 @@ export function createPicture(canvas, { quality = 'high', details, lighting = fa
     // A picture that will be needed goes to the graphics card
     ready: texture => ready.textures([texture]),
     // Pictures of all materials go to the graphics card
-    async upload(scene) {
+    async upload(scene, gentle = false) {
       const found = new Set(), roots = scene.isScene ? [scene, ...picture.waiting] : [scene].flat();
       for (const root of roots) root.traverse(o => { for (const m of [o.material ?? []].flat()) for (const t of Object.values(m)) if (t?.isTexture && !t.isRenderTargetTexture && t.version) found.add(t); });
-      await ready.textures(found);
+      await ready.textures(found, gentle);
+    },
+    // Shapes of all things in it as well
+    async shapes(scene) { const meshes = []; scene.traverse(o => { if (o.isMesh) meshes.push(o); }); await ready.shapes(meshes); },
+    // Takes a scene that will not be drawn for some time off the graphics card: pictures, shapes and maps of its lamps. Programs stay, they are small and slow to make. kept = scenes that go on, nothing they have goes away
+    release(scene, kept = []) {
+      const has = roots => {
+        const textures = new Set(), geometries = new Set();
+        for (const root of roots) root.traverse(o => {
+          if (o.geometry) geometries.add(o.geometry);
+          for (const m of [o.material ?? []].flat()) for (const t of [...Object.values(m), ...Object.values(m.uniforms ?? {}).map(u => u?.value)]) if (t?.isTexture && !t.isRenderTargetTexture) textures.add(t);
+        });
+        return { textures, geometries };
+      };
+      const its = has([scene]), others = has([...kept, ...picture.waiting]);
+      ready.release({ textures: [...its.textures].filter(t => !others.textures.has(t)), geometries: [...its.geometries].filter(g => !others.geometries.has(g)) });
+      scene.traverse(o => {
+        if (o.isInstancedMesh) o.dispose();
+        if (o.isLight && o.shadow) { shadows.drop(o); o.shadow.map?.dispose(); o.shadow.map = null; }
+      });
     },
     // What a mesh will need once there are holes in it, see holes.js
     async holed(mesh, holes, scene) { if (eye) await ready.programs([[mesh, holes.copyOf(mesh.material)], [mesh, holes.depthOf(mesh.material.side)]], eye, scene, targets?.world ?? resting); },
