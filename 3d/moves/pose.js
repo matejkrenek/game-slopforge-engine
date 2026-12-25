@@ -22,3 +22,6 @@ export function mixPose(to, from, k) {
   for (const [name, keys] of PLACES) { const a = to[name], b = from[name]; for (const n of keys) a[n] += (b[n] - a[n]) * k; }
   return to;
 }
+// How far two of them are from each other: metres and radians of the parts that are seen to move, added up
+const SEEN = PLACES.map(([name, keys]) => [name, keys.filter(n => ['x', 'y', 'z', 'pitch', 'yaw', 'roll'].includes(n))]);
+export function farPose(a, b) { let sum = 0; for (const [name, keys] of SEEN) for (const n of keys) sum += Math.abs(a[name][n] - b[name][n]); return sum; }
