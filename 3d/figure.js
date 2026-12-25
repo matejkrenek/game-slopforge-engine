@@ -256,8 +256,17 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
   // --- Walls: first the trunk gives way with everything on it, then each leg, then the weapon. Only somebody seen from the outside, the player's own body stays under the eyes
   const vec = () => new THREE.Vector3(), round = r => ({ at: vec(), r }), room = { on: false, from: vec(), trunk: [0.13, 0.13, 0.13, 0.09, 0.09, 0.1, 0.1].map(round), body: vec(), gun: vec(), R: vec(), L: vec(), foot: [0.05, 0.045, 0.045].map(round), to: vec(), hip: vec(), knee: vec(), sole: vec(), front: vec(), turned: { R: new THREE.Quaternion(), L: new THREE.Quaternion() }, across: glide(0.22), port: new THREE.Quaternion(), turn: new THREE.Quaternion(), tried: [] }, bent = new THREE.Quaternion(), IN = { head: [0, 0.1, -0.01], chest: [0, 0.18, 0], pelvis: [0, 0.04, 0] };
   const BONES = Object.fromEntries(['shin_R', 'foot_R'].map(n => [n, inside.part(n).position.length()]));
+  // What somebody goes over right now is no wall for the trunk and the legs: moves/vault.js leads them over it
+  let passed = null, others = [], left = 0;   // left = s it is still none after it, until the last leg is away
+  function solids() {
+    const plan = posture.vault?.plan;
+    if (plan) left = 0.25; else if (!passed || (left -= step) <= 0) { passed = null; return person.walls; }
+    if (!plan || passed === plan) return others;
+    const { x, z, dx, dz, near, far, top } = passed = plan, end = far ?? near + 0.5, ax = x + dx * near, az = z + dz * near, bx = x + dx * end, bz = z + dz * end, ASIDE = 0.1;
+    return others = person.walls.filter(({ min: a, max: b }) => b.y > top + 0.02 || max(ax, bx) + ASIDE < a.x || min(ax, bx) - ASIDE > b.x || max(az, bz) + ASIDE < a.z || min(az, bz) - ASIDE > b.z);
+  }
   function wallsOf() {
-    const { parts: P, turns: Q, position: at, scale: k } = one, some = !own && contact.near(person.walls, at, at.y, step) > 0;
+    const { parts: P, turns: Q, position: at, scale: k } = one, some = !own && contact.near(solids(), at, at.y, step) > 0;
     if (!some && !room.on) return false;
     const { from, trunk, body, to } = room;
     from.set(at.x, max(P.chest.y, at.y + 0.2), at.z);
@@ -352,6 +361,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
     }
     if (tight) { legsOf(); rig.solid(one, contact); }
     if (own) return;
+    if (tight && passed) contact.near(person.walls, one.position, one.position.y, step);   // the arms and the weapon do not go through it either
     person.hand.updateWorldMatrix(true, false);
     moved.multiplyMatrices(one.shift, person.hand.matrixWorld);
     const back = max(0, v.set(0, 0, -1).applyQuaternion(one.turns.chest).y);   // on the back the wrists are a little over the belly, so that there is room for elbows to lie down beside them
@@ -368,6 +378,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
   };
   // An elbow in the space of the arms, see arms.js
   const clearOf = s => (shoulder, elbow, wrist, dt) => {
+    if (passed && s === 'L') contact.near(others, one.position, one.position.y, dt);   // this one leans on the thing
     S.copy(shoulder).applyMatrix4(shown); E.copy(elbow).applyMatrix4(shown); W.copy(wrist).applyMatrix4(shown);
     contact.arm(s, S, E, W, dt, one.scale);
     elbow.copy(E).applyMatrix4(unshown);
