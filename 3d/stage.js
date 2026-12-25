@@ -207,7 +207,7 @@ export function createStage3d(host, options = {}) {
   on(paper, 'pointerleave', () => ui.move(null));
   on(paper, 'contextmenu', e => e.preventDefault());
   for (const type of ['mousedown', 'mouseup', 'auxclick']) on(paper, type, e => { if (e.button > 2) e.preventDefault(); });   // the buttons at the side would leave the page
-  on(paper, 'wheel', e => { e.preventDefault(); if (isLive()) input.wheel += Math.sign(e.deltaY); }, { passive: false });
+  on(paper, 'wheel', e => { e.preventDefault(); if (loop.running && !locked && ui.wheel(point(e), e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? HEIGHT : 1))) return; if (isLive()) input.wheel += Math.sign(e.deltaY); }, { passive: false });
   on(window, 'keydown', e => {
     if (!loop.running || e.target.matches?.('input,textarea,select') || e.altKey && e.key === 'F4') return;
     // Shortcuts of the browser must not end a game: while playing and on the whole screen they do nothing, and with Ctrl or Alt held the keys still belong to the game
