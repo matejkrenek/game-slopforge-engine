@@ -13,7 +13,10 @@ import { openStore } from '../lib/store.js';
 import { onSound, sharedAudio, soundAllowed } from './allowed.js';
 
 const files = new Map();   // address: a promise with the bytes, shared by all samplers
-const bytes = url => files.get(url) ?? files.set(url, fetch(url).then(r => { if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.arrayBuffer(); }).catch(e => { files.delete(url); throw e; })).get(url);
+const load = url => files.get(url) ?? files.set(url, fetch(url).then(r => { if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.arrayBuffer(); }).catch(e => { files.delete(url); throw e; })).get(url);
+// Where many small files lie in one, see --parts in tools/pack.mjs, which also joins the engine into engine/engine.js: { address: [address of the one, from, to] }
+const home = import.meta.url.replace(/engine\/[^/]*$/, ''), parts = new Map(Object.entries(JSON.parse(globalThis.document?.getElementById?.('parts')?.textContent || '{}')).map(([as, [file, from, to]]) => [new URL(as, home).href, [new URL(file, home).href, from, to]]));
+const bytes = url => { const part = parts.get(url); return part ? load(part[0]).then(b => b.slice(part[1], part[2])) : load(url); };
 // One recording out of the address of a take. '#t=0.52,1.04' at its end is a piece of the file in seconds, so many takes can be in one file
 function piece(ctx, whole, span) {
   if (!span) return whole;

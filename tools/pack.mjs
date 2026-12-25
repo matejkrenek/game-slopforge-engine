@@ -1,5 +1,6 @@
 // Lists the files to publish like files.mjs, with the whole engine joined into one script and one stylesheet and pictures of models inside of them: node tools/pack.mjs <folder of the game>
 // --code joins the modules of the game too, into the folder code: with fewer files fewer pictures have to go into models, where they are a third bigger
+// --parts sound/takes puts all files of that folder one after another into a few large ones, sampler.js cuts them out again. Only for sounds that the sampler loads
 // For games with more files than an artifact can hold (512). The code is only joined, names and comments of modules stay. What modules load by themselves is laid next to the script.
 // A picture goes into its model when no other model and no code asks for it and there are too many files, and geometry of models gets smaller (3d/slim.js). Files in the project stay as they are
 import { execFileSync } from 'node:child_process';
@@ -9,7 +10,7 @@ import { pageFiles } from './list.mjs';
 import { slim } from './slim-model.mjs';
 
 const MOST = 504, { max } = Math;   // files of one artifact, some of the 512 stay free for a change that comes in more uploads
-const args = process.argv.slice(2), root = resolve(args.find(a => !a.startsWith('--')) ?? '.'), engine = join(root, 'engine'), out = join(root, 'node_modules', '.engine');   // inside the project, publishing takes no files from the folder for temporary ones
+const args = process.argv.slice(2), root = resolve(args.find((a, i) => !a.startsWith('--') && args[i - 1] !== '--parts') ?? '.'), engine = join(root, 'engine'), out = join(root, 'node_modules', '.engine');   // inside the project, publishing takes no files from the folder for temporary ones
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, '.gitignore'), '*\n');
@@ -54,6 +55,26 @@ function joinGame() {
   return [...files.filter(f => f !== page && (!inGame.includes(f) || left.includes(f))), { as: 'index.html', path: join(out, 'index.html') }, ...Object.keys(outputs).map(o => ({ as: 'code/' + basename(o), path: resolve(o) }))];
 }
 if (args.includes('--code')) files = joinGame();
+
+// --- Small files in large ones
+const PART = 2 ** 21;   // bytes, about: after a change only one of them is sent again
+function joinParts(folder) {
+  const page = files.find(f => f.as === 'index.html'), small = files.filter(f => f.as.startsWith(folder + '/')), type = extname(small[0].as), where = {}, large = [];
+  if (small.some(f => extname(f.as) !== type)) throw new Error(`${folder} has files of more kinds`);
+  for (const f of small) {
+    const data = readFileSync(f.path);
+    if (!large.length || large.at(-1).size > PART) large.push({ as: `${folder}/all-${large.length + 1}${type}`, size: 0, list: [] });
+    const to = large.at(-1);
+    where[f.as] = [to.as, to.size, to.size + data.length]; to.list.push(data); to.size += data.length;
+  }
+  mkdirSync(join(out, folder), { recursive: true });
+  for (const { as, list } of large) writeFileSync(join(out, as), Buffer.concat(list));
+  const html = readFileSync(page.path, 'utf8'), path = join(out, 'index.html');
+  if (!html.includes('</head>')) throw new Error('index.html has no head for the list of parts');
+  writeFileSync(path, html.replace('</head>', () => `<script type="application/json" id="parts">${JSON.stringify(where)}</script>\n</head>`));
+  return [...files.filter(f => !small.includes(f) && f !== page), { as: 'index.html', path }, ...large.map(({ as }) => ({ as, path: join(out, as) }))];
+}
+if (args.includes('--parts')) files = joinParts(args[args.indexOf('--parts') + 1]);
 
 // --- Models
 const TYPES = { '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg' }, models = files.filter(f => !f.as.startsWith('engine/') && f.as.endsWith('.gltf.json')).map(f => ({ ...f, gltf: JSON.parse(readFileSync(f.path, 'utf8')) }));
