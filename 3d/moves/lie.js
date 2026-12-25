@@ -1,6 +1,6 @@
 // Lying on the belly, a side or the back, rolling from one to another and crawling, see 3d/lie.js.
 // The long axis of the trunk lies on the ground and the body goes around it: the chest first, after the eyes and the weapon, the hips after it and the legs last. The chest is only as high as the eyes need it.
-// Belly: legs apart with the insteps down, one knee drawn to the side, the legs push in turns. Side: the lower leg bent on the ground, the foot of the upper one stands in front of it and pushes. Back: the soles on the ground, knees up and apart, so that the weapon shoots between them.
+// Belly: both legs long behind the body, a little apart, insteps down. Only in a crawl they push in turns: one knee is drawn to the side while the other leg is long, both at once would look like a frog. Side: the lower leg bent on the ground, the foot of the upper one stands in front of it and pushes. Back: the soles on the ground, knees up and apart, so that the weapon shoots between them.
 // Down: from a crouch the weight goes over the hands and the feet are thrown back one after the other, up the same way
 import * as THREE from 'three';
 import { glide } from '../spring.js';
@@ -15,12 +15,12 @@ const laid = (to, a, lift, roll) => to.setFromEuler(e.set(-PI / 2 + lift, a, 0, 
 const put = (part, turn, k) => { was.setFromEuler(e.set(part.pitch, part.yaw, part.roll, 'YXZ')).slerp(turn, k); e.setFromQuaternion(was, 'YXZ'); part.pitch = e.x; part.yaw = e.y; part.roll = e.z; };
 
 // Where an ankle is from its hip in lengths of a leg: down = towards the feet, wide = to its own side, front = to where the chest looks, high = m over the ground, knee = [towards the feet, own side, front, up], flat = 1 the sole stands on the ground
-// t = 0 to 1 of the push of this leg, 0 = the knee is drawn up, much = how much it crawls
+// t = 0 to 1 of the push of this leg, 0 = the knee is drawn up, much = how much it crawls, off = 1 it is already on its way to a side: a long leg has its knee on the ground on the belly and to its own side then
 const spot = () => ({ down: 0, wide: 0, front: 0, high: 0, kd: 0, kw: 0, kf: 0, ku: 0, flat: 0 });
 const at = (to, down, wide, front, high, kd, kw, kf, ku, flat) => Object.assign(to, { down, wide, front, high, kd, kw, kf, ku, flat });
 const A = spot(), B = spot();
 const POSES = {
-  belly: (to, right, drawn, much) => { const d = mix(right ? 0.42 : 0.06, drawn, much); return at(to, mix(0.95, 0.5, d), mix(0.13, 0.3, d), 0, 0.085, -0.25 * d, 0.35 + d, 0, 0.12, 0); },
+  belly: (to, right, drawn, much, off) => { const d = mix(right ? 0.12 : 0, soft((drawn - 0.35) / 0.65), much); return at(to, mix(0.99, 0.7, d), mix(0.1, 0.17, d), 0, 0.085, -0.25 * d, d + 0.35 * off, 0, mix(0.12 * d - 0.25 * (1 - d), 0.12, off), 0); },
   lower: (to, right, drawn, much) => { const d = mix(0.5, 0.35 + 0.3 * drawn, much); return at(to, mix(0.92, 0.5, d), 0, mix(0.1, 0.16, d), 0.08, -0.1, 0, 1, 0.02, 0); },
   upper: (to, right, drawn, much) => { const d = mix(0.5, drawn, much); return at(to, mix(0.74, 0.3, d), 0, mix(0.2, 0.34, d), 0.085, -0.2, 0, 0.75, 0.8, 1); },
   back: (to, right, drawn, much) => { const d = mix(right ? 0.62 : 0.5, drawn, much); return at(to, mix(0.84, 0.5, d), 0.25, 0, 0.085, 0, 0.45, 0, 1, 1); }
@@ -58,10 +58,10 @@ export const lie = () => {
       const r = wrap(under), much = abs(r) / (PI / 2), side = sign(r) || 1, fx = sin(al), fz = cos(al), rx = cos(al), rz = -sin(al), fold = mix(0.42, 1, clamp((s.room - 0.55) / 0.75, 0, 1)), lean = soft(much < 1 ? much : much - 1);
       pelvis.setFromEuler(e.set(p.pelvis.pitch, p.pelvis.yaw, p.pelvis.roll, 'YXZ'));
       for (const [n, o] of b.sides) {
-        const f = p[n], first = o > 0, t = soft((k - (first ? 0.02 : 0.12)) / 0.55), u = (((s.phase / (2 * PI) + (first ? 0 : 0.5)) * s.way) % 1 + 1) % 1, drawn = u < 0.4 ? soft(u / 0.4) : 1 - soft((u - 0.4) / 0.6);
+        const f = p[n], first = o > 0, t = soft((k - (first ? 0.02 : 0.1)) / (first ? 0.55 : 0.64)), u = (((s.phase / (2 * PI) + (first ? 0 : 0.5)) * s.way) % 1 + 1) % 1, drawn = u < 0.4 ? soft(u / 0.4) : 1 - soft((u - 0.4) / 0.6);
         if (t <= 0) continue;
         const aside = POSES[o === side ? 'lower' : 'upper'];
-        if (much < 1) blend(POSES.belly(A, first, drawn, s.pace), aside(B, first, drawn, s.pace), lean); else blend(aside(A, first, drawn, s.pace), POSES.back(B, first, drawn, s.pace), lean);
+        if (much < 1) blend(POSES.belly(A, first, drawn, s.pace, soft(lean * 4)), aside(B, first, drawn, s.pace), lean); else blend(aside(A, first, drawn, s.pace), POSES.back(B, first, drawn, s.pace), lean);
         // Its own side is right of the axis on the belly and left of it on the back. In the air of a roll the legs are straight and together
         const spun = min(1, abs(s.spin) / 0.8, max(0, (2 * PI - abs(s.spin)) / 0.8)) * +!!s.spin, own = o * cos(r) * (1 - 0.7 * spun), front = -sin(r);
         const down = mix(A.down, 0.93, spun) * long * fold, x = (A.wide * own + A.front * (1 - spun) * front) * long;
