@@ -1,10 +1,11 @@
 // The program around a game: one window with the page from the folder site/, which build.mjs prepares. Nothing here belongs to a particular game, what does is in package.json next to this file (the field "desktop")
 import { app, BrowserWindow, ipcMain, Menu, protocol, session } from 'electron';
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { extname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { openFiles } from './files.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url)), SITE = join(HERE, 'site'), ORIGIN = 'app://game';
 const { desktop: game } = JSON.parse(readFileSync(join(HERE, 'package.json'), 'utf8'));
@@ -21,21 +22,12 @@ app.commandLine.appendSwitch('disable-component-update');   // Steam updates the
 // The overlay of Steam draws into the program it has started, so the picture has to be made there and not in a process of its own
 if (process.platform === 'win32' && process.env.SteamAppId) app.commandLine.appendSwitch('in-process-gpu');
 
-// --- Files with saved data. Names are given by the engine (lib/store.js) ---
+// --- Files with saved data ---
 // Windows: %APPDATA%\<name>\saves, Linux: ~/.local/share/<name>/saves. The same folders are set in Steam Cloud
-const SAVES = join(process.platform === 'linux' ? process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share') : app.getPath('appData'), game.name, 'saves');
-const fileOf = name => { if (!/^[\w-]+$/.test(name)) throw new Error('Not a name of saved data: ' + name); return join(SAVES, name + '.json'); };
-const json = path => { try { const text = readFileSync(path, 'utf8'); JSON.parse(text); return text; } catch { return null; } };
-function write(path, text) {
-  // The old file stays whole until the new one is, and then once more as a backup
-  writeFileSync(path + '.new', text, { flush: true });
-  if (json(path) !== null) renameSync(path, path + '.bak');
-  renameSync(path + '.new', path);
-}
+const saves = openFiles(join(process.platform === 'linux' ? process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share') : app.getPath('appData'), game.name, 'saves'));
 // The page waits for the answer, so a game saved while the window closes is on the disk before the program ends
 const answer = fn => (e, ...args) => { try { e.returnValue = { value: fn(...args) }; } catch (error) { console.error(error); e.returnValue = { error: String(error) }; } };
-ipcMain.on('read', answer(name => json(fileOf(name)) ?? json(fileOf(name) + '.bak')));
-ipcMain.on('write', answer((name, text) => { mkdirSync(SAVES, { recursive: true }); write(fileOf(name), String(text)); }));
+for (const what of ['read', 'write', 'remove']) ipcMain.on(what, answer(saves[what]));
 
 // --- The page ---
 const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', ogg: 'audio/ogg', mp3: 'audio/mpeg', wav: 'audio/wav', mp4: 'audio/mp4', glb: 'model/gltf-binary', json: 'application/json', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', woff2: 'font/woff2' };
