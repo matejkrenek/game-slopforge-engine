@@ -1,5 +1,6 @@
 // Marks that stay on surfaces: holes in paper, pits in rubber, concrete, wood and metal, drawn in code. They can be counted.
 //   const marks = createMarks('paper'); target.add(marks.mesh); marks.add(point, normal);   in the coordinates of what they are on
+//   marksOf(scene, 'concrete').add(point, normal, { size: radius / RADIUS });               in the world, the same ones for all that stands still in a scene and for everybody who shoots there, so they cost one drawing however many things were hit
 import * as THREE from 'three';
 import { later, rough } from './surfaces.js';
 
@@ -75,8 +76,18 @@ function textureOf(kind) {
   return both;
 }
 
+export const RADIUS = 0.0045;
+const shared = new WeakMap();
+export function marksOf(scene, surface) {
+  if (!shared.has(scene)) shared.set(scene, new Map());
+  const all = shared.get(scene);
+  if (!all.has(surface)) { const m = createMarks(surface, { radius: RADIUS, most: 1500 }); scene.add(m.mesh); all.set(surface, m); }
+  return all.get(surface);
+}
+export function wipeMarks(scene) { for (const m of shared.get(scene)?.values() ?? []) m.clear(); }
+
 // radius = of the bullet in metres, most = the oldest one is replaced when there are more
-export function createMarks(kind = 'concrete', { radius = 0.0045, most = 300 } = {}) {
+export function createMarks(kind = 'concrete', { radius = RADIUS, most = 300 } = {}) {
   const look = MARKS3D[kind] ?? MARKS3D.concrete, geo = new THREE.PlaneGeometry(1, 1), cell = new THREE.InstancedBufferAttribute(new Float32Array(most), 1);
   geo.setAttribute('cell', cell);
   const material = new THREE.MeshStandardMaterial({ ...textureOf(MARKS3D[kind] ? kind : 'concrete'), transparent: true, depthWrite: false, roughness: look.rough, metalness: look.metal ?? 0, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
@@ -85,6 +96,8 @@ export function createMarks(kind = 'concrete', { radius = 0.0045, most = 300 } =
   const mesh = new THREE.InstancedMesh(geo, material, most), list = [], o = new THREE.Object3D(), to = new THREE.Vector3(), none = new THREE.Matrix4().makeScale(0, 0, 0).setPosition(0, -1e3, 0);
   mesh.count = 0; mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.raycast = () => {}; mesh.renderOrder = 1;
   let next = 0;
+  // Only what changed goes to the graphics card
+  const sent = i => { mesh.instanceMatrix.addUpdateRange(i * 16, 16); mesh.instanceMatrix.needsUpdate = true; };
   return {
     mesh, list,
     get count() { return list.length; },
@@ -100,14 +113,14 @@ export function createMarks(kind = 'concrete', { radius = 0.0045, most = 300 } =
       o.updateMatrix();
       mesh.setMatrixAt(i, o.matrix);
       cell.setX(i, Math.floor(Math.random() * KINDS));
-      cell.needsUpdate = mesh.instanceMatrix.needsUpdate = true;
+      cell.addUpdateRange(i, 1); cell.needsUpdate = true; sent(i);
       mesh.count = Math.min(next, most);
       list.push({ x: point.x, y: point.y, z: point.z, ...data });
       if (list.length > most) list.shift();
     },
     // Those nearer than `far` m are not seen any more, what they were on is gone
     wipe(point, far) {
-      for (let i = 0; i < mesh.count; i++) { mesh.getMatrixAt(i, o.matrix); const e = o.matrix.elements; if (Math.hypot(e[12] - point.x, e[13] - point.y, e[14] - point.z) < far) { mesh.setMatrixAt(i, none); mesh.instanceMatrix.needsUpdate = true; } }
+      for (let i = 0; i < mesh.count; i++) { mesh.getMatrixAt(i, o.matrix); const e = o.matrix.elements; if (Math.hypot(e[12] - point.x, e[13] - point.y, e[14] - point.z) < far) { mesh.setMatrixAt(i, none); sent(i); } }
     },
     clear() { list.length = 0; next = 0; mesh.count = 0; }
   };
