@@ -190,7 +190,9 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     // Along a wall, see wallrun.js: it begins by itself in the air. The key of the jump jumps off the wall, the key of crouching lets go of it
     get wallrun() { return wallrun; },  // null, or its state
     wallRun(id, { seed = Math.random() } = {}) {
-      const kind = WALLRUNS[id], { x, y, z } = person.position, still = person.speed < 0.5, s = sin(person.yaw), c = cos(person.yaw), dx = still ? -s * 5 : vx, dz = still ? -c * 5 : vz;
+      const kind = WALLRUNS[id];
+      if (kind && wallrun && person.led && wallrun.t < 0.3) { const { t, steps, gone } = wallrun; wallrun = Object.assign(startWallrun(kind, wallrun, { speed: wallrun.from, n: wallrun.n, seed }), { t, steps, gone }); return true; }   // it was seen sooner than said
+      const { x, y, z } = person.position, still = person.speed < 0.5, s = sin(person.yaw), c = cos(person.yaw), dx = still ? -s * 5 : vx, dz = still ? -c * 5 : vz;
       const wall = kind && !wallrun && findWallrun(walls, { x, y, z, vx: dx, vz: dz, wx: dx, wz: dz, radius: 1 });
       if (!wall || !person.led && !wallFree()) return false;
       beginWall(kind, wall, seed);

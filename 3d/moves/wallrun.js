@@ -7,7 +7,7 @@ import { shoulders } from './shoulders.js';
 
 const { sin, cos, asin, atan2, exp, floor, hypot, PI } = Math;
 const IN = 0.13, OUT = 0.2, HIPS = 1.25;         // s it takes to begin and to go over into what comes after, rad the hips turn at most from where the eyes look
-const SOLE = 0.1, EDGE = 0.5, TOES = 0.45;       // m the ankle is from the wall, rad the sole is on its lower edge instead of flat, rad the toes look up
+const SOLE = 0.1, EDGE = 0.5, TOES = 0.45, FOLD = 0.4;       // m the ankle is from the wall, rad the sole is on its lower edge instead of flat, rad the toes look up, m an ankle stays from its hip
 const chance = (n, k) => { const v = sin((n + 1) * 12.9898 + k * 78.233) * 43758.5453; return (v - floor(v)) * 2 - 1; };   // -1 to 1, always the same for one step
 const hermite = (k, a, va, b, vb) => { const q = k * k, c = q * k; return (2 * c - 3 * q + 1) * a + (c - 2 * q + k) * va + (3 * q - 2 * c) * b + (c - q) * vb; };
 // What a landing does to the body, t = s since then
@@ -44,7 +44,11 @@ export const wallrun = () => {
     f.x = along * s.x - aside * s.nx; f.z = along * s.z - aside * s.nz; f.y = up - ankle;
     sole(f, s, chance(step, 6));
     f.pivot = 0; f.limb = 1 - flat; f.flex = -0.55; f.down = 0; f.kneel = 0; f.turns = 0; f.up = 0; f.out = 0;
-    f.bent = 1; f.bx = s.x + s.nx * 0.25; f.bz = s.z + s.nz * 0.25; f.by = 0.5 + 0.3 * (1 - flat);
+    // The leg folds only so far, and the knee looks ahead of the line from the hip to the ankle, so it never turns over
+    const hx = b.hips.x - s.z * thigh * o, hy = b.hips.y + b.size.drop, hz = b.hips.z + s.x * thigh * o, long = hypot(f.x - hx, f.y - hy, f.z - hz), out = Math.max(1, FOLD / Math.max(0.05, long));
+    if (out > 1) { f.x = hx + (f.x - hx) * out; f.y = hy + (f.y - hy) * out; f.z = hz + (f.z - hz) * out; }
+    const fore = (f.x - hx) * s.x + (f.z - hz) * s.z, down = Math.max(0.12, hy - f.y);
+    f.bent = 1; f.bx = s.x * down + s.nx * 0.12; f.bz = s.z * down + s.nz * 0.12; f.by = fore;
   }
   return {
     clear() { now = null; w = n = 0; on = false; pins.R.n = pins.L.n = NaN; },
