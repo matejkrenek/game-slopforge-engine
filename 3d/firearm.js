@@ -37,7 +37,7 @@ import { openSkin } from './skins.js';
 import { createMuzzleDevice } from './muzzle-device.js';
 
 const AT_ONCE = 1e4;   // mm/s, a finger that needs no time
-const SELF = 3, NEAR = 0.05, OVER = 0.25;   // m from the eyes where a part of the own body can be, m in front of the muzzle from which a bullet begins there, m the muzzle may be over it: what is nearer lies beside the weapon, not in front of it
+const SELF = 3, NEAR = 0.05, EYES = 0.2;   // m from the eyes where a part of the own body can be, m in front of the muzzle from which a bullet begins there, m from the eyes where clothes only brush the picture and nobody aims at them
 
 const ROUND = /^(case|primer|bullet|case_fired)$/, MM = 0.001, HELD_TIME = 0.06, BLEND = 0.35;
 const rnd = k => 1 + (Math.random() * 2 - 1) * k;
@@ -132,10 +132,8 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   // whatever the legs do under the weapon, and not in a fall, a flip, a vault or on the way to the ground, when legs fly through the picture. null = there is nothing of it
   function itself(sight, muzzle) {
     if (person.tumble || person.stunting || person.vault || person.thrown || person.lying && person.lying.k < 1) return null;
-    const eye = v.copy(sight.from).addScaledVector(sight.way, -w.copy(sight.from).sub(person.camera.position).dot(sight.way)).clone(), hit = bullets.itself(eye, sight.way, SELF);
-    if (!hit) return null;
-    const ahead = w.copy(hit.point).sub(muzzle).dot(sight.way);
-    return ahead < -OVER ? null : { eye, point: hit.point, past: ahead < NEAR };
+    const eye = v.copy(sight.from).addScaledVector(sight.way, -w.copy(sight.from).sub(person.camera.position).dot(sight.way) + EYES).clone(), hit = bullets.itself(eye, sight.way, SELF);
+    return hit && { eye, point: hit.point, past: w.copy(hit.point).sub(muzzle).dot(sight.way) < NEAR };
   }
   const HANDLED = {
     fire(e, late) { sight = person.sightLine(); recoil.kick('fire', 1, late, can); },
