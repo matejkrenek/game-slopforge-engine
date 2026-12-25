@@ -39,6 +39,7 @@ import { openSkin } from './skins.js';
 import { createMuzzleDevice } from './muzzle-device.js';
 
 const AT_ONCE = 1e4;   // mm/s, a finger that needs no time
+const SELF = 3, NEAR = 0.05, EYES = 0.2;   // m from the eyes where a part of the own body can be, m in front of the muzzle from which a bullet begins there, m from the eyes where clothes only brush the picture and nobody aims at them
 
 const ROUND = /^(case|primer|bullet|case_fired)$/, MM = 0.001, HELD_TIME = 0.06, BLEND = 0.35;
 const rnd = k => 1 + (Math.random() * 2 - 1) * k;
@@ -135,6 +136,15 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     send('bullet-hit', point, hit.late, { surface, speed: hit.speed * 1000, force: Math.min(1, hit.speed / 332) });
   }
 
+  // Who has a part of the own body under the sights shoots it: the bullet goes just there, from the eyes when the muzzle is already past it. Nobody hits themselves in any other way,
+  // whatever the legs do under the weapon, and not in a fall, a flip, a vault, on the way to the ground or over onto the back, when legs fly through the picture. null = there is nothing of it
+  const rolls = lying => !!lying && (lying.k < 1 || lying.spin !== 0 || lying.side === 'back' && Math.abs(Math.sin(lying.roll)) > 0.3);
+  function underSights(sight, muzzle) {
+    if (!firearm.itself || person.tumble || person.stunting || person.vault || person.thrown || rolls(person.lying)) return null;
+    const eye = v.copy(sight.from).addScaledVector(sight.way, EYES - w.copy(sight.from).sub(person.camera.position).dot(sight.way)).clone(), hit = firearm.itself.find(eye, sight.way, SELF);
+    return hit && { eye, point: hit.point, past: w.copy(hit.point).sub(muzzle).dot(sight.way) < NEAR };
+  }
+
   // Right through: a real hole instead of a mark, and crumbs out of the other side
   function pierce(hit) {
     const { object, surface, point, way, out } = hit, single = own.get(object), radius = firearm.radius * 0.92, at = object.worldToLocal(point.clone());
@@ -150,13 +160,14 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     'bullet-exit'(e, late) {
       const muzzle = person.seen(exit()), speed = e.speed * MM * (can?.speed ?? 1);
       sight ??= person.sightLine();
-      const way = aimed(muzzle, sight, { speed, zero: shooting.zero, drag: shooting.drag });
-      if (can?.sag) way.applyAxisAngle(v.set(1, 0, 0).applyQuaternion(person.camera.quaternion), -can.sag);
+      const own = underSights(sight, muzzle), itself = own && { far: SELF, ...firearm.itself };
+      const way = !own ? aimed(muzzle, sight, { speed, zero: shooting.zero, drag: shooting.drag }) : own.past ? sight.way.clone() : own.point.clone().sub(muzzle).normalize();
+      if (can?.sag && !own) way.applyAxisAngle(v.set(1, 0, 0).applyQuaternion(person.camera.quaternion), -can.sag);
       // Something so close that the muzzle is already in it is hit too: the bullet starts at the eye
       const eye = muzzle.clone().addScaledVector(way, -way.dot(v.copy(muzzle).sub(person.camera.position)));
-      const from = bullets.between(eye, muzzle) ? eye : muzzle, pellets = shooting.pellets, narrow = can?.spread ?? 1;
-      if (pellets) for (const off of scatter(pellets.count, pellets.spread * narrow)) gunfire.streak(muzzle, bullets.fire(from, way, speed * rnd(0.03), { off, late }).way);
-      else bullets.fire(from, way, speed, { spread: (shooting.spread + (shooting.loose ?? 0) * (1 - person.aim)) * narrow, late });
+      const from = own?.past ? own.eye : bullets.between(eye, muzzle) ? eye : muzzle, pellets = shooting.pellets, narrow = can?.spread ?? 1;
+      if (pellets) for (const off of scatter(pellets.count, pellets.spread * narrow)) gunfire.streak(muzzle, bullets.fire(from, way, speed * rnd(0.03), { off, late, itself }).way);
+      else bullets.fire(from, way, speed, { spread: (shooting.spread + (shooting.loose ?? 0) * (1 - person.aim)) * narrow, late, itself });
       gunfire.shot(muzzle, sight.way, shooting.fire ?? 1, shot ?? undefined);
       hot = 1;
     },
@@ -220,6 +231,8 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     // A magazine on its way to the weapon: { magazine: from weapon.magazine(), at: [x, y, z] metres from the place where it goes in, turn: [x, y, z] radians }, null = none.
     // The hand that holds it goes with it. Once it is in the weapon `at` still moves it, so end at zero
     carried: null,
+    // The body of the one who shoots, null = nobody can hit themselves: { find: figure.meet of the own body, through = share of the speed left behind it, onHit({ part, point, normal, way, speed }) }. Only what is right under the sights is hit
+    itself: null,
     instead: {},   // { part: node }: hands hold this node by the grips of that part, for example another magazine that lies on the table
     extra: {},     // more numbers that fingers can follow, see `by` in grips.js
     // One of them goes to a value in `time` s, from wherever it is and at whatever speed

@@ -29,11 +29,18 @@ export function createBallistics({ drag = 0.0029, bullet = { mass: 0.008, radius
     // The first thing on the way from one place to another, null = nothing
     between(from, to) { step.subVectors(to, from); const long = step.length(); return long > 1e-6 ? first(from, step, long) : null; },
     // way = unit vector, spread = radians of chance, off = [right, up] radians aside for certain, see scatter, late = how long ago it left the barrel, s
-    fire(from, way, speed, { spread = 0, off = null, late = 0 } = {}) {
+    // itself = the body of the one who shoots is in the way: { find(from, way, far) => { point, normal, distance, ... } or null, far, through, onHit(hit) }, asked once, before it flies on
+    fire(from, way, speed, { spread = 0, off = null, late = 0, itself = null } = {}) {
       const v = way.clone();
       if (off) { const right = v.clone().cross(UP).normalize(), up = right.clone().cross(v); v.addScaledVector(right, off[0]).addScaledVector(up, off[1]).normalize(); }
       if (spread) { const r = spread * Math.sqrt(-2 * Math.log(1 - random())), a = random() * Math.PI * 2, side = new THREE.Vector3(0, 1, 0).cross(v).normalize(), up = v.clone().cross(side); v.addScaledVector(side, Math.cos(a) * r).addScaledVector(up, Math.sin(a) * r).normalize(); }
       const b = { position: from.clone(), velocity: v.multiplyScalar(speed), gone: 0, age: 0, object: null, way: v.clone().divideScalar(speed) };
+      const own = itself?.find(from, b.way, itself.far);
+      if (own && !first(from, b.way, own.distance)) {
+        itself.onHit({ ...own, way: b.way.clone(), speed, late });
+        if (!itself.through) return b;
+        b.velocity.multiplyScalar(itself.through); b.position.copy(own.point).addScaledVector(b.way, 0.001);
+      }
       live.push(b);
       move(b, late, 0);
       if (b.dead) live.splice(live.indexOf(b), 1);
