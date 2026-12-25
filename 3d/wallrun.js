@@ -33,7 +33,7 @@ export function findWallrun(walls, { x, y, z, vx, vz, wx, wz, radius = 0.28, wal
     const into = -(vx * nx + vz * nz) / v, wants = -(wx * nx + wz * nz) / w;
     if (into > WALL.into || into < -0.2 || wants < -0.15 || walled.some(o => o.nx === nx && o.nz === nz)) continue;
     const wall = wallAt(walls, { x, y, z, dx: -nx, dz: -nz, reach: WALL.reach, low: WALL.low, tall: WALL.tall });
-    if (!wall || wall.nx !== nx || wall.nz !== nz || wall.d > radius + 0.1 && into < 0.08 || best && best.d <= wall.d) continue;
+    if (!wall || wall.nx !== nx || wall.nz !== nz || wall.d > radius + 0.22 && into < 0.06 || best && best.d <= wall.d) continue;
     const { tx, tz } = wall, along = Math.sign(vx * tx + vz * tz) || 1, ahead = along > 0 ? wall.to : -wall.from;
     if (abs(vx * tx + vz * tz) < WALL.least || (wx * tx + wz * tz) * along / w < 0.35 || ahead < WALL.long) continue;
     best = { ...wall, x: tx * along, z: tz * along, side: Math.sign((tz * nx - tx * nz) * along), ahead };
