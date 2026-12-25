@@ -5,6 +5,7 @@
 // Whatever else draws the scene (surroundings.js) gets whole maps in the ordinary way
 // What moves is drawn from a rougher shape where the map could not show the real one, see coarse.js
 // object.userData.inner = true: it is inside of something else that casts, so it is left out in the world
+// object.userData.shade = a rougher shape for the maps that the thing brings itself, with the attributes its own depth material needs
 // object.userData.steady = pictures after which it counts as standing still, for a thing that changes now and then, always the same number of them
 import * as THREE from 'three';
 import { coarse, roughen } from './coarse.js';
@@ -167,6 +168,7 @@ export function createShadows(renderer) {
     const lamp = lamps.get(light);
     if (!shadows.full) for (const i of picks) {
       const object = list.objects[i];
+      if (object.userData.shade && object.customDepthMaterial && pixel(lamp, i) > 0.004) { swapped.push(object, object.geometry); object.geometry = object.userData.shade; continue; }
       if (!list.moves[i] || !ours.has(object.customDepthMaterial) || object.customDepthMaterial.alphaTest > 0) continue;
       const shape = coarse(object, pixel(lamp, i));
       if (shape) { swapped.push(object, object.geometry); object.geometry = shape; }

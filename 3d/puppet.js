@@ -3,6 +3,7 @@
 //   const one = puppets.add({ x, z, yaw });  one.move(vx, vz, dt) ... one.hit('head', way, power); one.fall({ part, way, power }); puppets.update(dt);
 // The model has the nodes of PARTS, nested as they hang: zero of each is the joint, the bone goes down -Y and the front looks to -Z, so the figure stands straight with its arms down.
 // one.posture = { ... } makes it stand as somebody else says instead of walking on its own, see `posture` below: a person with a weapon, figure.js
+// one.manner = { ... } makes it walk like somebody else than a person, see moves/undead.js
 // one.targets = meshes for gun.target(), one for each part, `userData.part` is its name. They are not drawn, but marks on them are
 import * as THREE from 'three';
 import { spring } from './spring.js';
@@ -10,6 +11,7 @@ import { fallAt, fallOf, FALLS } from './falls.js';
 import { createBody } from './moves/body.js';
 import { createFlinch } from './flinch.js';
 import { leg, limit } from './joints.js';
+import { createUndead } from './moves/undead.js';
 import { createRagdoll } from './ragdoll.js';
 
 const { sin, cos, min, max, abs, sqrt, PI, exp, hypot } = Math, soft = k => { k = max(0, min(1, k)); return k * k * (3 - 2 * k); }, mix = (a, b, k) => a + (b - a) * k;
@@ -28,15 +30,15 @@ function along(to, a, b, front) {
 }
 const basis = (to, right, up) => { X.copy(right).normalize(); Y.copy(up).addScaledVector(X, -up.dot(X)).normalize(); return to.setFromRotationMatrix(m.makeBasis(X, Y, Z.crossVectors(X, Y))); };
 
-// most = the largest number of figures, onStep(one, foot, speed), onLand(one) = its strike is where it reaches, onThud(one, part, speed, [x, y, z]) = a part of a falling one hits something
-export function createPuppets(scene, model, { most = 24, solids = [], onStep = () => {}, onLand = () => {}, onThud = () => {} } = {}) {
+// most = the largest number of figures, onStep(one, foot, speed), onLand(one) = its strike is where it reaches, onThud(one, part, speed, [x, y, z]) = a part of a falling one hits something, draw = false: only its joints and what bullets meet, somebody else draws the bodies, see crowd.js
+export function createPuppets(scene, model, { most = 24, solids = [], draw = true, onStep = () => {}, onLand = () => {}, onThud = () => {} } = {}) {
   const at = Object.fromEntries(PARTS.map(n => [n, model.part(n).position.clone()])), meshOf = n => { const o = model.part(n); return o.isMesh ? o : o.children.find(c => c.isMesh && !PARTS.includes(c.name)); };
   const HIP = at.pelvis.y, UPPER = -at.shin_R.y, LOWER = -at.foot_R.y, SOLE = meshOf('foot_R').geometry;
   if (!SOLE.boundingBox) SOLE.computeBoundingBox();
   const ANKLE = -SOLE.boundingBox.min.y;
   const EYES = new THREE.Vector3(0, 0.125, -0.095);   // from the joint of the neck
   const TOE = new THREE.Vector3(0, -ANKLE * 0.55, -0.16), PALM = new THREE.Vector3(0, -0.15, 0), CROWN = new THREE.Vector3(0, 0.2, -0.01), NECK = at.head;
-  const sheets = PARTS.map(n => {
+  const sheets = !draw ? [] : PARTS.map(n => {
     const from = meshOf(n), o = new THREE.InstancedMesh(from.geometry, from.material, most);
     o.name = n; o.count = 0; o.frustumCulled = false; o.castShadow = o.receiveShadow = true; o.raycast = () => {};
     for (let i = 0; i < most; i++) o.setColorAt(i, new THREE.Color(1, 1, 1));
@@ -48,8 +50,9 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
     const P = Object.fromEntries(PARTS.map(n => [n, new THREE.Vector3()])), Q = Object.fromEntries(PARTS.map(n => [n, new THREE.Quaternion()])), was = Object.fromEntries(PARTS.map(n => [n, { p: new THREE.Vector3(), q: new THREE.Quaternion() }]));
     const S = Object.fromEntries(['turn'].map(n => [n, spring(90, 11)])), root = new THREE.Quaternion(), foot = new THREE.Vector3(), knee = new THREE.Vector3(), bend = new THREE.Vector3();
     const lies = {}, old = { p: Object.fromEntries(PARTS.map(n => [n, new THREE.Vector3()])), q: Object.fromEntries(PARTS.map(n => [n, new THREE.Quaternion()])) };   // where the eyes are in a fall, the pose when it began or ended
-    let fallen = null, falls = 0, fade = 1, doll = null, phase = 0, step = 0, blow = -1, landed = false, moving = 0, haste = 0, near = 0, last = 1 / 60, habit = {}, steady = false, down = 0, tries = 0;   // s it lies, how many times it was helped down
+    let fading = 0.16, fallen = null, falls = 0, fade = 1, doll = null, phase = 0, step = 0, blow = -1, landed = false, blowing = null, moving = 0, haste = 0, near = 0, last = 1 / 60, habit = {}, steady = false, down = 0, tries = 0;   // s it lies, how many times it was helped down
     const body = createBody({ at, hip: HIP, upper: UPPER, lower: LOWER, ankle: ANKLE, eyes: EYES }), reached = Object.fromEntries(['R', 'L'].map(s => [s, { elbow: new THREE.Vector3(), wrist: new THREE.Vector3(), palm: new THREE.Vector3() }]));
+    const undead = createUndead({ at, P, Q, along, hip: HIP, upper: UPPER, lower: LOWER, ankle: ANKLE, parentOf });
     const flinch = createFlinch(LIVELY), T = JOINTS.map(() => new THREE.Vector3()), N = JOINTS.map(() => new THREE.Vector3());   // where the points are by the animation, and with what blows did
     const one = {
       parts: P, turns: Q, position: new THREE.Vector3(), yaw: 0, scale: 1, color: new THREE.Color(), vx: 0, vz: 0,
@@ -65,6 +68,10 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
       brushed: null,                // { yaw, pitch } rad the arms of somebody with a posture are swept aside by who strikes, yaw to its left, given again in every frame it lasts, see moves/stagger.js
       onStand: null,                // () the trunk and the legs are where they are in this frame, the arms not yet: `shift` can still be changed
       data: {},         // of the game
+      frames: Object.fromEntries(PARTS.map(n => [n, new THREE.Matrix4()])),   // where every part is
+      climb: 1,         // less than 1 while it digs itself out of the ground, see moves/undead.js
+      gone: new Set(),  // parts that came off: nothing hits them any more
+      manner: null, jaw: 0,   // how it moves without a person, see moves/undead.js, and how far that opens its mouth, rad
       get limp() { return !!doll; }, get asleep() { return !!doll?.asleep; }, get striking() { return blow >= 0; },
       get speed() { return hypot(one.vx, one.vz); },
       get middle() { return P.chest; },
@@ -79,7 +86,12 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
         one.posture = { eyes: new THREE.Vector3(), pitch: 0, gait: { phase: 0, moving: 0, vx: 0, vz: 0 }, tumble: fallen, arms: null };
       },
       get down() { return !!fallen; },
-      strike() { if (blow < 0 && !doll && !fallen) { blow = 0; landed = false; habit.hand = -habit.hand; } },
+      // how = { name, time: s it takes, lands: s when it reaches }, only for one with a manner
+      strike(how = null) { if (blow < 0 && !doll && !fallen) { blow = 0; landed = false; blowing = how; habit.hand = -habit.hand; } },
+      // What it is just doing with its arms and how far it is: { name, time, lands, t } or null
+      get swing() { return blow < 0 || !blowing ? null : { ...blowing, t: blow }; },
+      // The next pose comes out of the one it has now, over so many seconds
+      blend(time = 0.4) { if (!doll) { keep(); fading = time; } },
       // How the blows moved what is in both hands: { from, to: middle between the wrists, turn }, null = not at all
       given: null,
       get steady() { return steady; }, set steady(on) { steady = on; },   // true = it never steps aside after a blow
@@ -125,14 +137,14 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
     };
     // Meshes that bullets hit
     one.targets = PARTS.map(n => {
-      const o = new THREE.Mesh(sheets[PARTS.indexOf(n)].geometry, unseen);
+      const o = new THREE.Mesh(meshOf(n).geometry, unseen);
       o.matrixAutoUpdate = false; o.userData = { part: n, puppet: one };
       scene.add(o);
       return o;
     });
     one.reset = ({ x = 0, z = 0, yaw = 0, scale = 1, color = '#fff' } = {}) => {
-      doll = fallen = null; fade = 1; blow = -1; near = moving = haste = 0; phase = Math.random() * 6; step = Math.floor(phase / PI);
-      one.position.set(x, 0, z); one.yaw = yaw; one.scale = scale; one.color.set(color); one.vx = one.vz = one.look = one.reach = one.sunk = 0; one.data = {}; one.posture = one.brushed = null; one.raised.R.set(0, 0, 0); one.raised.L.set(0, 0, 0); body.clear();
+      doll = fallen = blowing = null; fade = 1; blow = -1; undead.reset(); near = moving = haste = 0; phase = Math.random() * 6; step = Math.floor(phase / PI);
+      one.position.set(x, 0, z); one.yaw = yaw; one.scale = scale; one.color.set(color); one.vx = one.vz = one.look = one.reach = one.sunk = 0; one.data = {}; one.manner = null; one.jaw = 0; one.climb = 1; one.gone.clear(); one.posture = one.brushed = null; one.raised.R.set(0, 0, 0); one.raised.L.set(0, 0, 0); body.clear();
       for (const s of Object.values(S)) s.x = s.v = 0;
       flinch.clear(); one.given = null;
       const rnd = k => (Math.random() * 2 - 1) * k;
@@ -147,6 +159,12 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
       for (const x of Object.values(S)) x.step(dt);
       if (fallen) tumble(dt);
       if (one.posture) { stand(dt); settle(dt); return; }
+      if (one.manner) {
+        const time = blowing?.time ?? BLOW;
+        if (blow >= 0) { blow += dt; if (!landed && blow >= (blowing?.lands ?? LANDS)) { landed = true; onLand(one); } if (blow > time) { blow = -1; blowing = null; } }
+        undead.pose(one, dt, { habit, speed, gx, gz, blow: blow < 0 ? null : { name: blowing?.name ?? 'swipe', t: blow, time, lands: blowing?.lands ?? LANDS }, look: S.turn.x, step: foot => onStep(one, foot, speed) });
+        toWorld(); settle(dt); return;
+      }
       moving += (min(1, speed / 1.2) - moving) * (1 - exp(-dt * 8));
       haste += (max(0, min(1, (speed - 1.6) / 2.6)) - haste) * (1 - exp(-dt * 6));
       near += (one.reach - near) * (1 - exp(-dt * 7));
@@ -191,10 +209,10 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
       toWorld(); settle(dt);
     }
     // --- Down and up again without a person. The way in and out of it goes over in a moment from the last pose
-    function keep() { for (const n of PARTS) { old.p[n].copy(P[n]).sub(one.position); old.q[n].copy(Q[n]); } fade = 0; }
+    function keep() { for (const n of PARTS) { old.p[n].copy(P[n]).sub(one.position); old.q[n].copy(Q[n]); } fade = 0; fading = 0.16; }
     function settle(dt) {
       if (fade >= 1) return;
-      fade = min(1, fade + dt / 0.16);
+      fade = min(1, fade + dt / fading);
       const k = 1 - soft(fade);
       for (const n of PARTS) { P[n].lerp(v.copy(old.p[n]).add(one.position), k); Q[n].slerp(old.q[n], k); }
     }
@@ -336,7 +354,8 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
       size.setScalar(one.scale);
       one.targets.forEach(o => {
         const n = o.userData.part;
-        o.matrix.compose(v.copy(P[n]).setY(P[n].y - one.sunk), Q[n], size);
+        one.frames[n].compose(v.copy(P[n]).setY(P[n].y - one.sunk), Q[n], size);
+        if (one.gone.has(n)) o.matrix.makeTranslation(0, -1000, 0); else o.matrix.copy(one.frames[n]);
         o.updateMatrixWorld(true);
       });
     }
@@ -388,8 +407,12 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
 
   const AROUND = { pelvis: [I.hipL, I.hipR, I.waist], chest: [I.waist, I.armL, I.armR, I.neck, I.hipL, I.hipR], head: [I.base, I.crown, I.neck] };
 
+  // Where the joints are when a figure stands without a turn, by its parts
+  const placed = {};
+  for (const n of PARTS) { const p = parentOf(n); placed[n] = at[n].clone(); if (p) placed[n].add(placed[p]); }
+
   return {
-    list, sheets,
+    list, sheets, rest: placed,
     // options: x, z, yaw, scale, color (multiplies the colours of the model). null = there are too many
     add(options) {
       if (list.length >= most) return null;
@@ -408,8 +431,7 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
     prepare(n, each = () => {}) { while (spare.length + list.length < min(n, most)) { const one = create(); one.reset(); each(one); list.push(one); this.remove(one); } },
     update(dt) {
       for (const one of list) one.update(dt);
-      PARTS.forEach((n, k) => {
-        const o = sheets[k];
+      sheets.forEach((o, k) => {
         list.forEach((one, i) => { o.setMatrixAt(i, one.targets[k].matrix); o.setColorAt(i, one.color); });
         o.count = list.length;
         o.instanceMatrix.needsUpdate = o.instanceColor.needsUpdate = true;
