@@ -18,6 +18,7 @@
 //   case: { radius, length, mass, away: [right, up, back] m/s, spin: [x, y, z] rad/s, vary: share of chance }
 // }
 // gun.attach('sight', option, object) puts a sight or another thing on the weapon, option is described at `attachments` in weapons.js, null takes it off. With option.device the shot changes too: gun.device
+// gun.beam = the laser or the light that is on it, see beams.js: gun.beam.on = false switches it off, it stays so for the next one
 // More weapons: createFirearm(stage, {...}, { held: false }) for those that wait, then gun.take() swaps the one in the hand. update() is called for all of them, what a waiting one has shot goes on
 // stage.outside = true: somebody else holds it and it is seen in the world, see figure.js
 // Sends case-hit, case-rest and bullet-hit to weapon.bus, so sound hears everything in one place
@@ -30,6 +31,7 @@ import { HELD } from './picture.js';
 import { loadModel } from './models.js';
 import { createCoat } from './coat.js';
 import { aimed, createBallistics } from './ballistics.js';
+import { createBeams } from './beams.js';
 import { scatter } from './scatter.js';
 import { createBodies } from './bodies.js';
 import { createGunfire, flashOf } from './gunfire.js';
@@ -110,6 +112,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
 
   hide(gun.root);
   if (inside) { const moved = watchOpen(mechanics, nodes); keepWithin(scene, gun.root, inside, { nodes, open: () => firearm.carried ? 2 : Math.max(openness(mechanics, weapon.state), moved()), far: outside }); }
+  const beam = createBeams(scene, (from, way, far) => bullets.along(from, way, far));
   const attached = new Map();   // slot: { option, object }
   let can = null, fitted = null, shot = null, front = null;   // the suppressor, compensator or brake, what is attached because of it, what it did to the last shot, the node where it ends
   // First of all listeners: what it makes of a shot belongs to the event, so everybody who hears or records it knows
@@ -251,13 +254,23 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     }
     for (const kind in piles) { lying[kind].length = n[kind][2]; piles[kind].forEach((set, i) => { for (const m of set) m.count = n[kind][i]; }); }
   }
+  // Where the laser or the light goes now: as bullets do, so that the dot lies where the shot goes. In a replay the eyes are elsewhere, and who is seen from the outside needs no other place for it
+  const within = (o, root) => { for (; o; o = o.parent) if (o === root) return true; return false; };
+  function shine() {
+    if (!beam.spec || !beam.on || !isHeld() || !gun.root.visible) { beam.update(null); return; }
+    const { eyes = null } = stage, away = !!eyes && !eyes.held, { from, way } = person.sightLine(), out = beam.node.getWorldPosition(v);
+    if (!away && !outside) person.seen(out);
+    if (!outside && person.scoped >= 0.5) out.copy(from).addScaledVector(way, 0.4);   // through a scope nothing of the weapon is seen
+    from.addScaledVector(way, beam.spec.zero ?? 25).sub(out).normalize();
+    beam.update({ at: out, way: from, own: !outside && !away });
+  }
   const lying = { case: [], live: [] };   // bodies that lie, in the order they are drawn
   const SHIFT = new THREE.Matrix4().makeTranslation(0, 0, C.length / 2);
 
   const eased = {}, values = () => ({ ...valuesOf(mechanics, weapon.state), ...firearm.extra });
   const deviceOf = spec => createMuzzleDevice(spec, { body: shooting.body, speed: mechanics.bullet.speed * MM, air: stage.air });
   const firearm = {
-    weapon, nodes, hands, skin, coat,
+    weapon, nodes, hands, skin, coat, beam,
     get device() { return can; }, get radius() { return shooting.pellets?.mark ?? shooting.pellets?.radius ?? C.radius; }, bullet, outside, root: gun.root,   // radius = of a hole it makes, m, bullet = { mass, radius }, outside = somebody else holds it
     recoil, gunfire, bullets, bodies, marks, holes,
     // A magazine on its way to the weapon: { magazine: from weapon.magazine(), at: [x, y, z] metres from the place where it goes in, turn: [x, y, z] radians }, null = none.
@@ -320,6 +333,8 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
       const s = fitted = [...attached.values()].find(a => a.option.device && a.option.on !== false) ?? null;
       if (s?.option.device !== can?.spec) can = s ? deviceOf(s.option.device) : null;   // the same one stays warm
       recoil.pace = can?.pace ?? 1;
+      const lit = [...attached.values()].find(a => a.option.beam && a.option.on !== false) ?? null;
+      if ((lit?.option.beam ?? null) !== beam.spec || lit && !within(beam.node, lit.object)) beam.fit(lit?.option.beam, lit?.object);
       front = s ? s.object.getObjectByName(s.option.muzzle) ?? null : null; shot = null;
       if (isHeld()) firearm.take();
     },
@@ -335,14 +350,14 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     // Before the first picture and after a jump to another state
     place() { pose(); person.place(); hands?.update(0, values()); },
     // Only what already left the weapon goes on: fire, smoke and cases, while a replay moves the weapon itself, see replay.js. pace = how fast its time runs
-    drift(dt, pace = 1) { gunfire.pace = pace; gunfire.update(dt); bullets.update(dt); bodies.update(dt); gunfire.draw(); pile(); },
+    drift(dt, pace = 1) { gunfire.pace = pace; gunfire.update(dt); bullets.update(dt); bodies.update(dt); gunfire.draw(); pile(); shine(); },
     // dt = time of the world in s. Call it after the player moved
     update(dt) {
       end = weapon.state.t + dt;
       for (const name in eased) firearm.extra[name] = eased[name].step(eased[name].to, dt);
       gunfire.pace = (stage.loop?.speed ?? 1) * (stage.pace ?? 1);
       can?.update(dt); gunfire.update(dt); recoil.update(dt); bullets.update(dt); holes.update(); bodies.update(dt);
-      if (!isHeld()) { tell(); queue.length = 0; gunfire.draw(); pile(); return; }
+      if (!isHeld()) { tell(); queue.length = 0; gunfire.draw(); pile(); beam.update(null); return; }
       // In steps, so that the finger slows down at the wall whatever the frame rate
       for (let left = dt; left > 1e-9; left -= 0.002) { if (pulling) firearm.trigger(true, quick); weapon.update(Math.min(left, 0.002)); }
       pose();
@@ -362,11 +377,12 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
       gunfire.smoke(dt, person.seen(exit()), weapon.state.stop.held || weapon.state.slide?.held ? at(shooting.port) : null);
       gunfire.draw();
       pile();
+      shine();
     }
   };
   // Everything of it goes to the graphics card now, not when it is drawn for the first time. In a scene that is not lit yet all is prepared at once later
   const roots = [gun.root, arms?.root].filter(Boolean);
-  if (picture) { if (scene.environment) await bring([...roots, holes.flaps, ...gunfire.particles.meshes, ...Object.values(piles).flat(2)]); picture.waiting.add(gun.root); if (arms) picture.waiting.add(arms.root); }
+  if (picture) { if (scene.environment) await bring([...roots, ...beam.root.children, holes.flaps, ...gunfire.particles.meshes, ...Object.values(piles).flat(2)]); picture.waiting.add(gun.root); if (arms) picture.waiting.add(arms.root); }
   if (held) firearm.take(); else pose();
   return firearm;
 }
