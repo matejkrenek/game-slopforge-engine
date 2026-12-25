@@ -16,12 +16,12 @@ uniform vec3 from, to;
 uniform float high;
 varying float vAlong, vAside, vFar;
 void main() {
-  float k = position.y * 0.5 + 0.5, long = length(to - from);
+  float k = position.y * 0.5 + 0.5, reach = length(to - from);
   k *= k;   // more of it near the weapon does not matter, both ends are straight
-  vec3 p = mix(from, to, k), way = (to - from) / max(long, 1e-4), look = p - cameraPosition;
+  vec3 p = mix(from, to, k), way = (to - from) / max(reach, 1e-4), look = p - cameraPosition;
   vec3 aside = normalize(cross(way, look) + vec3(1e-6));
   float pixel = 2.0 * max(-(viewMatrix * vec4(p, 1.0)).z, 0.02) / (projectionMatrix[1][1] * high), wide = max(0.0022, 1.6 * pixel);
-  vAlong = k * long; vAside = position.x; vFar = 0.0022 / wide;
+  vAlong = k * reach; vAside = position.x; vFar = 0.0022 / wide;
   gl_Position = projectionMatrix * viewMatrix * vec4(p + aside * position.x * wide, 1.0);
 }`;
 const GLOW = `
