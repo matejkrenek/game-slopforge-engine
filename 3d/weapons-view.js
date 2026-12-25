@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { icon, row } from '../lib/library.js';
+import { hideButton, pale } from '../lib/shown.js';
+import { onTable } from '../lib/tables.js';
 import { applyPose } from '../weapon/pose.js';
 import { createWeaponPanel } from '../weapon/panel.js';
 import { soundName } from '../weapon/sound.js';
@@ -388,10 +390,11 @@ export function createWeaponsView(root, setSub) {
   function pick(id) { picked = id; if (!id) alone = false; place(); drawList(); drawSide(); }
 
   // --- Panels
+  onTable(() => drawList());   // the eyes
   function drawList() {
     if (!weapon) return;
     const box = el('div', { className: 'w-list' });
-    const things = f => WEAPONS.filter(w => w.folder === f).map(w => row(w.name, w === weapon, () => open(w.id)));
+    const things = f => WEAPONS.filter(w => w.folder === f).map(w => pale(row(w.name, w === weapon, () => open(w.id), ...hideButton('weapons', w)), 'weapons', w.id));
     if (WEAPONS.length > 1) {
       box.append(...FOLDERS.map(folder), ...things(undefined), el('hr'));
       if (weapon.groups) box.append(el('h2', { className: 'w-of', textContent: 'Parts: ' + weapon.name }));
