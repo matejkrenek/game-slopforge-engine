@@ -18,6 +18,7 @@ import { FINGERS } from './arms.js';
 import { glide } from './spring.js';
 
 const RAD = Math.PI / 180, ZERO = [0, 0, 0, 0, 0], soft = k => k * k * (3 - 2 * k);
+const HALF = 60 * RAD;   // from this half of a turn on, a hand thinks which way round it goes
 const PALM = new THREE.Vector3(0, -0.015, -0.075);   // its middle, from the wrist of an unturned hand
 const blend = (a, b, k) => ZERO.map((_, i) => (a[i] ?? 0) + ((b[i] ?? 0) - (a[i] ?? 0)) * k);
 
@@ -40,7 +41,7 @@ export function fingerOf(f, values = {}, on = 1) {
 export const turnOf = (turn, q = new THREE.Quaternion()) => q.setFromEuler(new THREE.Euler(turn[0] * RAD, turn[1] * RAD, turn[2] * RAD, 'YXZ'));
 
 export function createHands(arms, grips, nodeOf) {
-  const all = new Map(grips.map(g => [g.id, g])), inverse = new THREE.Matrix4(), m = new THREE.Matrix4(), one = new THREE.Vector3(1, 1, 1), scale = new THREE.Vector3(), axis = new THREE.Vector3(), turnBy = new THREE.Quaternion(), axisTurn = new THREE.Quaternion();
+  const all = new Map(grips.map(g => [g.id, g])), inverse = new THREE.Matrix4(), m = new THREE.Matrix4(), one = new THREE.Vector3(1, 1, 1), scale = new THREE.Vector3(), axis = new THREE.Vector3(), turnBy = new THREE.Quaternion(), axisTurn = new THREE.Quaternion(), middle = new THREE.Quaternion(), rootTurn = new THREE.Quaternion();
   const sides = Object.fromEntries(['right', 'left'].map(side => [side, { arm: arms[side], grip: null, from: null, k: 1, time: 0.25 }]));
   let on = 0, values = {}, clock = 0;
   // Where a grip puts the hand now, in the space of the arms
@@ -54,6 +55,15 @@ export function createHands(arms, grips, nodeOf) {
     }
     for (const f of FINGERS) out.fingers[f] = fingerOf(grip.fingers[f], values, soft(on));
     return out;
+  }
+  // Half a turn can go either way and the shorter one may be the one no arm can do. A forearm turns over with the thumb up, never with it down
+  function wrongWay(side, from, by) {
+    if (by.w < 0) by.set(-by.x, -by.y, -by.z, -by.w);
+    const half = Math.acos(Math.min(1, by.w));
+    if (half < HALF) return false;
+    const thumb = angle => far.set(side === 'left' ? 1 : -1, 0, 0).applyQuaternion(middle.copy(from).multiply(axisTurn.setFromAxisAngle(axis, angle))).applyQuaternion(rootTurn).y;
+    axis.set(by.x, by.y, by.z).normalize(); arms.root.getWorldQuaternion(rootTurn);
+    return thumb(half - Math.PI) > thumb(half) + 0.3;
   }
   // Moves of a hand on top of its grip: where they go and where they are now
   const shifts = Object.fromEntries(['right', 'left'].map(side => [side, { to: { at: ZERO, turn: ZERO, fingers: {} }, at: [0, 0, 0].map(() => glide(0.3)), turn: [0, 0, 0].map(() => glide(0.3)), fingers: Object.fromEntries(FINGERS.map(f => [f, ZERO.map(() => glide(0.3))])) }]));
@@ -129,7 +139,7 @@ export function createHands(arms, grips, nodeOf) {
           pose.at.lerpVectors(a.at, pose.at, k);
           // The turn keeps the way round it has begun, also when both ends move and the other way becomes shorter
           turnBy.copy(a.turn).invert().multiply(pose.turn);
-          if (s.round ? turnBy.dot(s.round) < 0 : turnBy.w < 0) turnBy.set(-turnBy.x, -turnBy.y, -turnBy.z, -turnBy.w);
+          if (s.round ? turnBy.dot(s.round) < 0 : wrongWay(side, a.turn, turnBy)) turnBy.set(-turnBy.x, -turnBy.y, -turnBy.z, -turnBy.w);
           s.round = (s.round ?? new THREE.Quaternion()).copy(turnBy);
           const half = Math.acos(Math.max(-1, Math.min(1, turnBy.w)));
           if (half > 1e-4) pose.turn.copy(a.turn).multiply(axisTurn.setFromAxisAngle(axis.set(turnBy.x, turnBy.y, turnBy.z).normalize(), 2 * half * k));
