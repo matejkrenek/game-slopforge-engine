@@ -230,12 +230,20 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     jump() { if (flat.k > 0) { if (flat.on) getUp(); return; } if (tumble || thrown > 0 || blow && !air) return; if (act) { if (!stuntFree(act) || act.kind.of === 'flip' && stood < SETTLE.flip) { todo = { what: 'jump', left: 0.3 }; return; } endStunt(); hurried ||= wish; } if (hop) { endHop(); hurried = true; } if (vault) leaping = 0.12; else if (vaults && !air && !person.focus && canVault()) return; else if (sliding) { person.crouching = false; leaping = 0.12; stood = 9; } else if (person.crouching) person.crouching = false; else if (!person.focus) leaping = 0.12; },
     get aim() { return aimSeen; },      // 0 at the hip, 1 looking over the sights
     // How far the eye is in the scope: up to 0.5 it gets dark while the scope comes to it, then the picture in it opens, 1 = all of it. From 0.5 the view goes exactly where the thing points and what is in the hand is not drawn
-    get scoped() { return scopes && item && pose.scope ? max(0, min(1, (aim - SCOPE) / (1 - SCOPE))) : 0; },
+    get scoped() { return scopes ? opened() : 0; },
     get power() { return pose?.scope ? pose.scope.zooms[min(power, pose.scope.zooms.length - 1)] : person.zoom; },   // how many times closer the view is while aiming with this thing
     // More of it or less in a scope: by = 1 or -1. true = it changed
     magnify(by) { const most = (pose?.scope?.zooms.length ?? 1) - 1, was = min(power, most); power = max(0, min(most, was + by)); return power !== was; },
+    get magnified() { return power; }, set magnified(n) { power = max(0, Math.round(n)); },   // which of `zooms` it is, for somebody who does as somebody else
     // For picture.scope, null = the eye is not in it. angle = tangent of half of the angle of view, shadow = [right, up] where the dark edge comes from when the eye is not right behind it
     get glass() { const open = person.scoped; return open ? { open, angle: Math.tan(camera.fov * PI / 360), shadow, reticle: pose.scope.reticle } : null; },
+    // Puts another camera where these eyes are and gives what they have in front of them: { scoped, glass } as above. Also for somebody seen from the outside, whose own camera never goes into a scope. In it (scoped from 0.5) they must not be drawn themselves
+    see(eyes) {
+      const scoped = opened();
+      eyes.position.copy(camera.position); eyes.quaternion.copy(camera.quaternion); eyes.fov = camera.fov;
+      if (!scopes && scoped >= 0.5) { eyes.quaternion.multiply(item.quaternion); eyes.fov = magnifiedFov(); shade(); }
+      return { scoped, glass: scoped ? { open: scoped, angle: Math.tan(eyes.fov * PI / 360), shadow: [...shadow], reticle: pose.scope.reticle } : null };
+    },
     get speed() { return Math.hypot(vx, vz); },
     leaning: 0,                         // where the player wants to lean: -1 left, 0 straight, 1 right. Hurrying straightens the body
     get lean() { return lean; },        // how far it is now, a wall at the side stops it
@@ -899,13 +907,15 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     camera.updateMatrixWorld();
     heldCamera.position.copy(camera.position); heldCamera.quaternion.copy(camera.quaternion); heldCamera.updateMatrixWorld();
   }
+  function opened() { return item && pose.scope ? max(0, min(1, (aim - SCOPE) / (1 - SCOPE))) : 0; }
+  function magnifiedFov() { return Math.atan(Math.tan(person.fov * PI / 360) / person.power) * 360 / PI; }
+  function shade() { const { x, y } = item.quaternion, far = v => max(-0.3, min(0.3, v * 6)); shadow[0] = far(-y); shadow[1] = far(x); }
   // The view turns with the thing in the hand, so what is in the middle of the scope is where it points. The dark edge comes from the side when it runs away from the eye
   function lookThrough() {
-    const { x, y } = item.quaternion, far = v => max(-0.3, min(0.3, v * 6));
-    shadow[0] = far(-y); shadow[1] = far(x);
+    shade();
     if (inside) camera.quaternion.copy(hand.quaternion);
     camera.quaternion.multiply(item.quaternion);
-    camera.fov = Math.atan(Math.tan(person.fov * PI / 360) / person.power) * 360 / PI;
+    camera.fov = magnifiedFov();
     heldCamera.fov = camera.fov; heldCamera.quaternion.copy(camera.quaternion);
     for (const c of [camera, heldCamera]) { c.updateProjectionMatrix(); c.updateMatrixWorld(); }
   }

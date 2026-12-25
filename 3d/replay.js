@@ -4,7 +4,7 @@
 //   replay.tap(gun.gunfire, 'shot'); replay.tap(sfx, 'play', { may: id => id !== 'hurt' });      calls that are remembered and made again at the same moment. While a replay goes on nobody else gets through to them
 //   every frame, after all moved: replay.record(dt, real);        replay.clear() = from here on something else goes on
 //   replay.play(from); replay.view('me' | 'foe' | null); replay.move(dt);        in frames in which the game itself stands. null = from the outside, then somebody has to give the stage a camera, see cameraman.js
-//     replay.look(camera, held) puts a camera where the eyes of the one from view() were, returns { scoped, glass } for stage.eyes
+//     replay.look(camera, held) puts a camera where the eyes of the one from view() were, returns { scoped, glass } for stage.eyes. From scoped 0.5 they look through a scope, then nothing of themselves is drawn
 //   replay.end();        everything is as it was before play()
 //   const clip = replay.cut(from, to, { every: 1 });        puts these moments aside, each or every second one, in as little memory as they need, and the recording begins again. replay.use(clip) = everything above works with it, null = with what is being recorded. replay.free(clip) = nobody wants it any more
 // Memory is taken once, so recording costs about as much as going through the objects 60 times a second.
@@ -23,7 +23,7 @@ function copied(a) {
 
 // rate = moments kept in a second, seconds = how many of them
 export function createReplay({ fighters, roots, loose = () => [], rate = 60, seconds = 10 }) {
-  const most = Math.ceil(rate * seconds), own = { ring: [], first: 0, count: 0, size: most, acts: [] }, names = Object.keys(fighters), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(), other = new THREE.Quaternion(), taps = [];
+  const most = Math.ceil(rate * seconds), own = { ring: [], first: 0, count: 0, size: most, acts: [] }, names = Object.keys(fighters), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(), other = new THREE.Quaternion(), eye = new THREE.PerspectiveCamera(), taps = [];
   let tape = own, large = 256, time = 0, clock = 0, waiting = [], playing = false, at = 0, next = 0, viewed = null, live = null, shown = null, dressed = '';
   let scattered = [];
   const lain = new WeakMap(), strewn = new Set(), layers = new Map(), seen = new Map(), parents = new Map();   // how things were before the replay
@@ -46,12 +46,12 @@ export function createReplay({ fighters, roots, loose = () => [], rate = 60, sec
     for (const o of roots()) put(m, o);
     m.nodes.length = m.n;
     names.forEach((name, i) => {
-      const { person, figure, moved } = fighters[name], { camera, heldCamera } = person, e = m.eyes, k = i * EYE;
-      p.copy(camera.position); q.copy(camera.quaternion);
+      const { person, figure, moved } = fighters[name], e = m.eyes, k = i * EYE, { scoped, glass } = person.see(eye);
+      p.copy(eye.position); q.copy(eye.quaternion);
       const by = moved?.();
       if (by) { p.applyMatrix4(by); q.premultiply(other.setFromRotationMatrix(by)); }
-      p.toArray(e, k); q.toArray(e, k + 3); e[k + 7] = camera.fov; e[k + 8] = heldCamera.fov;
-      m.scoped[i] = person.scoped ?? 0; m.glass[i] = person.glass ?? null;
+      p.toArray(e, k); q.toArray(e, k + 3); e[k + 7] = eye.fov; e[k + 8] = person.heldCamera.fov;
+      m.scoped[i] = scoped; m.glass[i] = glass;
       POINTS.forEach((part, j) => figure.one.parts[part].toArray(m.points, (i * POINTS.length + j) * 3));
     });
     const list = loose();
@@ -79,14 +79,15 @@ export function createReplay({ fighters, roots, loose = () => [], rate = 60, sec
   }
   const alike = (a, b) => { if (a === b) return true; if (a.n !== b.n) return false; for (let i = 0; i < a.n; i++) if (a.nodes[i] !== b.nodes[i] || a.flags[i] !== b.flags[i]) return false; return true; };
   const remember = o => { if (!seen.has(o)) { seen.set(o, o.visible); parents.set(o, o.parent); layers.set(o, o.layers.mask); } };
+  const peeps = m => !!viewed && !fighters[viewed].figure.own && m.scoped[names.indexOf(viewed)] >= 0.5;   // through the scope of somebody whose whole body is there
   // Which things there are: another weapon may be in the hand by now. Children of what moves that were not there are hidden
   function dress(m) {
-    const there = new Set(m.nodes), face = viewed && !fighters[viewed].figure.own ? fighters[viewed].face ?? [] : [], body = viewed && fighters[viewed].figure.body.root, own = !!viewed && !!fighters[viewed].figure.own;
+    const there = new Set(m.nodes), face = viewed && !fighters[viewed].figure.own ? fighters[viewed].face ?? [] : [], body = viewed && fighters[viewed].figure.body.root, own = !!viewed && !!fighters[viewed].figure.own, away = peeps(m) ? [body, fighters[viewed].person.hand] : [];
     m.nodes.forEach((o, i) => {
       remember(o);
       const up = m.nodes[m.ups[i]];
       if (up && o.parent !== up) up.add(o);
-      o.visible = !(m.flags[i] & HIDDEN) && (own || !o.userData.inside) && !(face.includes(o.name) && within(o, body));
+      o.visible = !(m.flags[i] & HIDDEN) && (own || !o.userData.inside) && !(face.includes(o.name) && within(o, body)) && !away.includes(o);
       if (o.isMesh || o.isPoints || o.isSprite || o.isLine) o.layers.mask = own ? layers.get(o) : 1;
     });
     for (const o of m.nodes) if (o.visible) for (const c of o.children) if (!there.has(c)) { remember(c); c.visible = false; }
@@ -95,7 +96,8 @@ export function createReplay({ fighters, roots, loose = () => [], rate = 60, sec
 
   function apply(a, b, k, plain = false) {
     const same = a === b || alike(a, b);
-    if (!plain && !(shown && alike(shown, a) && dressed === String(viewed))) { dress(a); shown = a; dressed = String(viewed); }
+    const how = `${viewed} ${peeps(a)}`;
+    if (!plain && !(shown && alike(shown, a) && dressed === how)) { dress(a); shown = a; dressed = how; }
     for (let i = 0; i < a.n; i++) {
       const o = a.nodes[i], n = i * SIZE, free = a.flags[i] & FREE, A = a.data, B = same ? b.data : A;
       const P = free ? p : o.position, Q = free ? q : o.quaternion, S = free ? s : o.scale;
@@ -201,7 +203,8 @@ export function createReplay({ fighters, roots, loose = () => [], rate = 60, sec
       camera.quaternion.fromArray(A, n + 3).slerp(other.fromArray(B, n + 3), k);
       camera.fov = mix(7); camera.updateProjectionMatrix(); camera.updateMatrixWorld();
       if (held) { held.position.copy(camera.position); held.quaternion.copy(camera.quaternion); held.fov = mix(8); held.aspect = camera.aspect; held.updateProjectionMatrix(); held.updateMatrixWorld(); }
-      return { scoped: a.scoped[i], glass: a.glass[i] };
+      const from = a.glass[i], to = b.glass[i];   // the lines keep to the angle the camera has now
+      return { scoped: a.scoped[i], glass: from && { ...from, open: to ? from.open + (to.open - from.open) * k : from.open, angle: Math.tan(camera.fov * Math.PI / 360) } };
     },
     end() {
       if (!playing) return;
