@@ -18,6 +18,11 @@
 .fields .slot{grid-template-columns:104px minmax(0,1fr);padding:3px 0}
 .fields .slider label{display:contents}
 .fields .slider label input{grid-column:1}
+.fields .slider{position:relative}
+.fields .slider .back{position:absolute;top:0;right:88px;min-height:0;height:18px;padding:0 6px;color:var(--time);background:none;font-size:11px}
+.fields .slider .back[hidden]{display:none}
+.fields .about{color:var(--ink)}
+.database .edited::after{content:'';width:6px;height:6px;margin-left:auto;border-radius:50%;background:var(--time)}
 .fields input[type=color]{width:46px;height:30px;padding:2px;border:0;border-radius:4px;background:var(--field);cursor:pointer}
 .fields input[type=checkbox]{justify-self:start;width:18px;height:18px}
 .fields .with{display:flex;align-items:center;gap:8px;margin:2px 0 8px 104px}

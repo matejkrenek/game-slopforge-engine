@@ -44,7 +44,7 @@ export function extend(game) {
   Object.assign(BUILDING, game.building);                   // buildings on a grid: { cell, kinds: { id: name }, link: id of a sprite }, see 2d/building.js
   Object.assign(PART_KINDS, game.building?.kinds);
   WEAPONS.push(...(game.weapons ?? []));                    // realistic weapons and other things for the Objects view, format in 3d/weapons.js
-  TABLES.push(...(game.tables ?? []));                      // data of the game for the Database view, format in lib/tables.js
+  TABLES.push(...(game.tables ?? []));                      // data of the game for the Database view, format in lib/tables.js. Out of numbers the code already has: tuned() of lib/tuning.js
   addDialogues(game.dialogues ?? []);                       // what characters say, a tree edited in the Story view, format in story/dialogues.js
   if (game.characters) { if (!TABLES.includes(CHARACTERS)) TABLES.push(CHARACTERS); CHARACTERS.rows.push(...game.characters); }   // who speaks with what voice, edited in the Story view, format in speech/characters.js
   Object.assign(SPEECH, game.speech);                       // spoken voices: { pack, made, lang, volume }, see speech/speech.js

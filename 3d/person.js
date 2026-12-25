@@ -62,6 +62,8 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
   const person = {
     camera, heldCamera, hand, walls,
     position: new THREE.Vector3(x, 0, z),   // of the feet
+    // Other numbers than those it was made with, at any time: { speed, runSpeed, aimSpeed, lowSpeed, leap, slip, dodge }, only what changes
+    tune({ slip: slides = {}, dodge: dodges = {}, ...to }) { ({ speed = speed, runSpeed = runSpeed, aimSpeed = aimSpeed, lowSpeed = lowSpeed, leap = leap } = to); Object.assign(slip, slides); Object.assign(dodge, dodges); },
     // Somebody whose place comes from elsewhere, such as a friend in multiplayer: { x, y, z, vx, vy, vz, crouching, leaning, sliding, dodging, air, vaulting, thrown, falls, lying, axis, spin }, read in every update, null = walks by itself. yaw and pitch are set directly.
     // Steps, the crouch, slides and the sway of the hands go on by themselves, walls do not stop such a person
     led: null,

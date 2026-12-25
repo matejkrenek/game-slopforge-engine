@@ -12,8 +12,11 @@
 import { spring } from './spring.js';
 
 const JOINTS = ['wrist', 'arms', 'head'];
-export function createRecoil({ kicks = {}, vary = 0.15, ...spec }, { random = Math.random } = {}) {
-  const joints = Object.fromEntries(JOINTS.map(j => [j, [0, 1, 2].map(() => spring(spec[j].hard, spec[j].damp))]));
+export function createRecoil(spec, { random = Math.random } = {}) {
+  const { kicks = {} } = spec, made = {}, joints = {};
+  // `spec` may change while it is used, such as by tuning: springs made for other numbers are replaced
+  const fit = () => { for (const j of JOINTS) { const { hard, damp } = spec[j]; if (made[j]?.[0] === hard && made[j][1] === damp) continue; made[j] = [hard, damp]; joints[j] = [0, 1, 2].map(i => Object.assign(spring(hard, damp), joints[j] && { x: joints[j][i].x, v: joints[j][i].v })); } };
+  fit();
   const read = j => joints[j].map(s => s.x), chance = () => random() * 2 - 1;
   return {
     kicks,
@@ -22,8 +25,9 @@ export function createRecoil({ kicks = {}, vary = 0.15, ...spec }, { random = Ma
     // late = how long ago it happened, s
     // less = { rise, shove } shares of the kick that are left for turning the weapon and for moving it and the head, see muzzle-device.js
     kick(name, force = 1, late = 0, less = null) {
-      const k = kicks[name];
+      const k = kicks[name], { vary = 0.15 } = spec;
       if (!k) return;
+      fit();
       const power = force * (1 + vary * chance());
       for (const j of JOINTS) joints[j].forEach((s, i) => {
         const v = ((k[j]?.[i] ?? 0) * power + (k.loose?.[j]?.[i] ?? 0) * force * chance()) * (less ? j === 'wrist' ? less.rise : less.shove : 1);

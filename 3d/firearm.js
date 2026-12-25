@@ -324,7 +324,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     get posed() { return posed; },   // where its parts are now, as from poseOf()
     // Into the hand, instead of what is there
     take() {
-      stage.hold(gun.root, Object.assign({}, shooting.pose, ...[...attached.values()].map(a => a.option.pose), can && { heavy: can.heavy, steady: can.steady }));
+      stage.hold(gun.root, Object.assign({}, shooting.pose, ...[...attached.values()].map(a => a.option.pose), can && { heavy: can.heavy * (shooting.pose.heavy ?? 1), steady: can.steady }));
       stage.wear(arms?.root ?? null);
       person.kick = recoil;
       firearm.place();
