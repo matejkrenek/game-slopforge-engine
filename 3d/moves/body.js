@@ -88,6 +88,7 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
     b.dodge = dodge && Object.assign(b.dodge ?? {}, { t: dodge.t, time: dodge.time, n: dodge.n, x: dodge.x * c - dodge.z * s, z: dodge.x * s + dodge.z * c });
     b.tumble = tumble && Object.assign(b.tumble ?? {}, tumble, { yaw: wrap(tumble.yaw - one.yaw) });
     b.stunt = stunt && Object.assign(b.stunt ?? {}, stunt, { x: stunt.x * c - stunt.z * s, z: stunt.x * s + stunt.z * c, yaw: wrap(stunt.yaw - one.yaw) });
+    if (stunt?.wall) { const { nx, nz, tx, tz } = stunt; Object.assign(b.stunt, { nx: nx * c - nz * s, nz: nx * s + nz * c, tx: tx * c - tz * s, tz: tx * s + tz * c, gap: stunt.gap / k, along: stunt.along / k, rise: stunt.rise / k, slide: stunt.slide / k }); }
     b.lie = lie && Object.assign(b.lie ?? {}, { k: lie.k, on: lie.on, roll: lie.roll, spin: lie.spin, phase: lie.phase, pace: lie.pace, way: lie.way, room: lie.room / k, left: lie.left / k, right: lie.right / k, axis: wrap(lie.axis - one.yaw) });
     b.eyeY = (one.posture.eyes.y - y) / k; b.looks = pitch;
     const ex = (one.posture.eyes.x - x) / k, ez = (one.posture.eyes.z - z) / k;
