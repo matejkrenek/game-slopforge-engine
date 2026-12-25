@@ -31,7 +31,7 @@ const LOCK_REST = 1300;   // a browser refuses to take the mouse again right aft
 //   look           values of the picture, see picture.js
 //   person         values of the player, see person.js
 //   quality        'auto' (from the highest down until it is smooth), 'high', 'medium' or 'low'. What the player chose in `graphics` of quality.js wins
-//   actions        controls, see 2d/input.js. `aim` is the right button of the mouse, `run` Shift, `leanLeft` and `leanRight` Q and E, `crouch` C (a slide out of a run), `jump` Space
+//   actions        controls, see 2d/input.js. `aim` is the right button of the mouse, `run` Shift, `leanLeft` and `leanRight` Q and E, `crouch` C (a slide out of a run), `jump` Space, `dodge` Caps Lock and the buttons at the side of the mouse, those are Mouse3 and Mouse4
 //   live           ids of screens during which the game runs and the mouse belongs to it (['hud'])
 //   away           id of the screen shown when the player lets the mouse go by Esc. A click on it outside its buttons goes back
 //   data, models, render, hearing, rate   as in createStage2d. Places of sounds are metres
@@ -53,7 +53,7 @@ export function createStage3d(host, options = {}) {
   scene.add(person.hand);
   const first = { ...picture.look }, places = new Set();
   let W = 640, H = HEIGHT, saved = [], moods = {}, screens = [], mood = null, song = false, quiet = () => {}, used = null, clicked = false, drag = null, watch = null, last = live[0], locked = false, free = false, released = -1e9, asking = 0, built = null, turn = 0, done = false, here = null, busy = 0;
-  const input = createInput(paper, { get w() { return W; }, get h() { return H; }, toWorld: (x, y) => ({ x, y }) }, { ...options, actions: { aim: ['Mouse2', 'Pad6'], run: ['ShiftLeft', 'ShiftRight', 'Pad10'], leanLeft: ['KeyQ'], leanRight: ['KeyE'], crouch: ['KeyC'], jump: ['Space'], ...options.actions } });
+  const input = createInput(paper, { get w() { return W; }, get h() { return H; }, toWorld: (x, y) => ({ x, y }) }, { ...options, actions: { aim: ['Mouse2', 'Pad6'], run: ['ShiftLeft', 'ShiftRight', 'Pad10'], leanLeft: ['KeyQ'], leanRight: ['KeyE'], crouch: ['KeyC'], jump: ['Space'], dodge: ['CapsLock', 'Mouse3', 'Mouse4', 'Pad5'], ...options.actions } });
   const senses = createSenses();
   const sfx = createEffects({ reach: 60, side: 5, ...options.hearing }), uiSounds = createUiSounds(), music = createMusic();
   const uiHost = {
@@ -116,6 +116,7 @@ export function createStage3d(host, options = {}) {
     }
     if (pressed('crouch')) person.duck();
     if (pressed('jump')) person.jump();
+    if (pressed('dodge')) person.dodge(input.move);
   }
 
   const loop = createLoop({
@@ -160,7 +161,7 @@ export function createStage3d(host, options = {}) {
   });
   on(paper, 'pointermove', e => {
     // While one button of the mouse is held, others come as moves
-    if (e.pointerType === 'mouse' && e.button >= 0 && used !== e.pointerId) { if (!(e.buttons & [1, 4, 2][e.button])) input.release('Mouse' + e.button); else if (isLive()) input.press('Mouse' + e.button); }
+    if (e.pointerType === 'mouse' && e.button >= 0 && used !== e.pointerId) { if (!(e.buttons & [1, 4, 2, 8, 16][e.button])) input.release('Mouse' + e.button); else if (isLive()) input.press('Mouse' + e.button); }
     if (locked) return;
     const p = point(e);
     if (input.drag(e.pointerId, ...p)) return;
@@ -174,6 +175,7 @@ export function createStage3d(host, options = {}) {
   });
   on(paper, 'pointerleave', () => ui.move(null));
   on(paper, 'contextmenu', e => e.preventDefault());
+  for (const type of ['mousedown', 'mouseup', 'auxclick']) on(paper, type, e => { if (e.button > 2) e.preventDefault(); });   // the buttons at the side would leave the page
   on(paper, 'wheel', e => { e.preventDefault(); if (isLive()) input.wheel += Math.sign(e.deltaY); }, { passive: false });
   on(window, 'keydown', e => {
     if (!loop.running || e.ctrlKey || e.metaKey || e.altKey || e.key === 'Tab' || e.target.matches?.('input,textarea,select')) return;
