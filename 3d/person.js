@@ -5,12 +5,13 @@ import { stepLength } from './moves/gait.js';
 import { FALLS, fallAt, fallOf } from './falls.js';
 import { glide, spring } from './spring.js';
 import { swell } from './strikes.js';
+import { STUNTS, eyesOf, flightOf, pickStunt, startStunt, stepStunt, stuntFree, wayOf } from './stunts.js';
 import { findVault, placeAt, timeAt } from './vault.js';
 
 const G = 9.81, STEP = 0.12, SCOPE = 0.6, WAIT = 0.45, EARLY = 0.25;   // EARLY = s for which a dodge waits for its moment, WAIT = s the key of a slide is remembered on the ground, STEP = how high an edge is only stepped over, SCOPE = how far aiming is when the eye comes to the scope
 const { sin, cos, abs, min, max, exp, PI } = Math, ORIGIN = [0, 0, 0], STILL = { x: 0, y: 0 };
 const mix = (a, b, k) => a + (b - a) * k, soft = k => k * k * (3 - 2 * k);
-const matrix = new THREE.Matrix4(), box = new THREE.Box3(), ray = new THREE.Ray(), hit = new THREE.Vector3(), way = new THREE.Vector3(), pivot = new THREE.Vector3(), kicked = new THREE.Quaternion(), angles = new THREE.Euler();
+const matrix = new THREE.Matrix4(), box = new THREE.Box3(), ray = new THREE.Ray(), hit = new THREE.Vector3(), way = new THREE.Vector3(), pivot = new THREE.Vector3(), kicked = new THREE.Quaternion(), spun = new THREE.Quaternion(), angles = new THREE.Euler();
 
 // eye = height of the eyes, low = the same in a crouch, radius of the body, speed of walking, in a hurry, while aiming and in a crouch (m/s), leap = speed of the feet off the ground in a jump (m/s, 2.9 is 43 cm high), fov of the view and of the thing in the hand (degrees, vertical),
 // slip = a slide out of a run: { push: how many times quicker than the run it starts, hold: s in which it hardly slows down (drag, m/s2) before it brakes (brake, m/s2), least: it ends at this speed, up: at this one for whoever still hurries, again: s on the feet before the next one is pushed as much, steer: how much the controls turn it (rad/s), down: how much lower than a crouch the eyes are (m), roll: how the head rolls to the left (rad), wide: degrees added to fov, rest: s before the next one }
@@ -38,6 +39,9 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
   slid.set(0);
   const over = { t: 0, much: 1, w: glide(0.2), side: glide(0.22), to: {} };   // the vault: s since its beginning, how far the hands and the head are in it, much = 1, less when it goes backwards: then the weapon and the eyes stay on what is in front
   over.w.set(0); over.side.set(0);
+  // The roll or flip that goes on, s before the next one, the last one, what waits for its moment, and where the eyes are in it: { x, y, z in the world from the feet, turns }. rest = what is left of that after a sudden end or beginning, it fades
+  let act = null, acts = 0, actRest = 0, lastAct = '', todo = null, tucked = 0, since = 0;   // since = s since the feet left the ground in a jump
+  const gaze = { x: 0, y: 0, z: 0, pitch: 0, yaw: 0, roll: 0 }, rest = { x: 0, y: 0, z: 0, pitch: 0, yaw: 0, roll: 0 };
   let hop = null, hops = 0, hopRest = 0, hopWish = 0;   // the dodge that goes on, s before the next one, s for which a key pressed too early still counts
   const hopMove = { x: 0, y: 0 }, tossed = [0, 1, 2].map(() => spring(210, 23)), toss = [0, 0, 0];   // how far the head is in it: to the right, ahead, down
   camera.rotation.order = 'YXZ';
@@ -74,7 +78,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     onLand: null,                       // (speed of the fall in m/s) feet are on the ground again
     crouching: false,                   // what the player wants. Hurrying, a jump and work at a table stand up, a low ceiling does not let them
     get crouch() { return squat.x; },   // how far it is, 0 standing, 1 crouched
-    get height() { const h = mix(person.eye, low, squat.x) - slid.x * slip.down - max(0, tossed[2].x) * dodge.down * (1 - squat.x) * (1 - slid.x); return tumble ? min(h, lies.eye * person.eye / 1.62) : h; },   // of the eyes over the feet now
+    get height() { if (act || rest.y) return max(0.14, (act ? gaze.y : upright()) + rest.y); const h = mix(person.eye, low, squat.x) - slid.x * slip.down - max(0, tossed[2].x) * dodge.down * (1 - squat.x) * (1 - slid.x); return tumble ? min(h, lies.eye * person.eye / 1.62) : h; },   // of the eyes over the feet now
     get airborne() { return air > 0; },
     get on() { return under(); },       // the solid box under the feet, null = the ground
     get vy() { return vy; },            // m/s up
@@ -82,6 +86,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     // The key of crouching: down, up again, and in a hurry a slide, forward or aside. When that cannot be yet, it is remembered: in the air for the ground, on the ground for a moment. So it never ends in a crouch that nobody wanted
     duck() {
       if (blow || thrown > 0 || tumble) return;
+      if (act) { if (!stuntFree(act)) { todo = { what: 'duck', left: 0.5 }; return; } endStunt(); hurried ||= wish; }
       if (vault) { slideWish = true; return; }
       hopWish = 0;
       if (hop) { endHop(); hurried = true; }   // straight into a slide
@@ -99,7 +104,8 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     // A quick step to where the controls go, move = { x, y } as in update(), without it those of now, back when they rest. The thing in the hand stays up, so one can shoot, aim and load in it.
     // Out of a run, a slide or a crouch and right into a slide, a jump or a strike. A little too early, in the air or before it has rested, it waits for its moment. false = it cannot be now
     dodge(move = { x: wx, y: wz }) {
-      if (person.led || person.focus || vault || tumble || thrown > 0 || blow && blow.t < (blow.kind.free ?? blow.kind.time)) return false;
+      if (person.led || person.focus || vault || tumble || thrown > 0 || act && !stuntFree(act) || blow && blow.t < (blow.kind.free ?? blow.kind.time)) return false;
+      if (act) endStunt();
       slideWish = false; hopMove.x = move.x; hopMove.y = move.y;
       if (air || hop || hopRest > 0) { hopWish = EARLY; return true; }
       return startHop();
@@ -107,6 +113,26 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     get dodging() { return hop; },      // null, or { x, z: its direction in the world, t: s since the beginning, time: s it takes, n: which one it is }
     onDodge: null,                      // (speed) it begins
     onDodgeEnd: null,                   // (whole) and ends, false = something else broke it off
+    // Rolls and flips, see stunts.js. A roll is the key of the dodge pressed again in it, or twice in the air for the landing, a flip the key of the jump pressed again right after the feet left the ground, move = the controls as in update().
+    // Which one of several comes is chance. false = none now, so the key does what it does otherwise
+    roll(move = { x: wx, y: wz }) {
+      if (person.led || !hop && !(air && hopWish > 0)) return false;
+      if (hop) return trick('roll', move);
+      hopWish = 0; todo = { what: 'roll', move: { ...move }, left: 1.2 };
+      return true;
+    },
+    flip(move = { x: wx, y: wz }) {
+      if (person.led || !air || vy < -1.2 || since < 0.03 || act || vault) return false;
+      return vaults && canVault() || trick('flip', move);
+    },
+    // Exactly this one, by its id, whenever the person is on the feet or has just jumped. side = 1 or -1, vary = three numbers from -1 to 1, the same ones look the same
+    stunt(id, { move = STILL, side = 0, vary } = {}) { const kind = STUNTS[id]; return !!kind && begin(kind, wayTo(kind, move, side), vary); },
+    get stunting() { return act; },     // null, or its state, see stunts.js
+    get tucked() { return tucked; },    // 0 to 1, how much the weapon is at the chest: from 0.3 it cannot shoot
+    around: true,                       // the view of the player goes around with the body, false = it stays level
+    onStunt: null,                      // (state) it begins
+    onStuntDown: null,                  // (kind) the back is on the ground in a roll
+    onStuntEnd: null,                   // (kind, whole) and it ends, false = something else broke it off
     // Over a thing in the way with a hand on it, or up onto it, see vault.js: a jump towards it does it, out of a walk, a run, a crouch and a slide, and in the air it is enough to come to it. The key of crouching meanwhile = a slide or a crouch right after it
     // Whoever walks backwards goes over it backwards, onto it with the hips first, and may go on aiming and shooting
     // null, or { plan, t: s since its beginning, u: metres gone, left: s to the end }
@@ -117,7 +143,8 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     // Strikes from near, see strikes.js: kind = one of its entries, or anything like them. false = not now. Whom it hits is up to the game, in onStrikeLand
     strike(kind) {
       const { led } = person;
-      if (!led && (vault || sliding || person.focus || tumble || thrown > 0 || blow && blow.t < (blow.kind.free ?? blow.kind.time))) return false;
+      if (!led && (vault || sliding || act && !stuntFree(act) || person.focus || tumble || thrown > 0 || blow && blow.t < (blow.kind.free ?? blow.kind.time))) return false;
+      if (act && !led) endStunt();
       if (!led && !air) person.crouching = slideWish = false;
       blow = { kind, t: 0, n: ++blows, landed: false };
       if (kind.falls && (!tumble || led)) {
@@ -133,8 +160,9 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     // Thrown by somebody else at this speed (m/s), for `stun` s the controls do nothing. Over a thing it only loses the strike
     shove(x, z, stun = 0.4) {
       if (person.led) return;
-      blow = null;
+      blow = null; todo = null;
       if (vault) return;
+      if (act) { const { pitch, roll } = gaze, falls = cos(pitch) * cos(roll) < 0.6; endStunt(); if (falls) { person.knock(x, z); return; } }
       if (tumble) { vx += x * 0.4; vz += z * 0.4; dip.v -= 0.4; return; }
       if (sliding) endSlide();
       if (hop) endHop();
@@ -147,7 +175,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
       person.shove(x, z, 0.1);
       if (!vault && !person.focus) startFall(fallOf(person.yaw, x, z), vary);
     },
-    stand() { blow = tumble = hop = null; thrown = hopRest = hopWish = 0; },   // on the feet at once, such as before a new round
+    stand() { blow = tumble = hop = act = todo = null; actRest = tucked = 0; for (const k in rest) rest[k] = 0; thrown = hopRest = hopWish = 0; },   // on the feet at once, such as before a new round
     get tumble() { return tumble; },    // null, or { name, fall, t: s since the beginning, n, vary, yaw: where the body lies, in the world }
     get fallen() { return !!tumble && tumble.t > tumble.fall.ground * 0.6 && tumble.t < tumble.fall.up; },   // it lies there
     onFall: null,                       // (name) the body hits the ground
@@ -157,7 +185,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     // Whether there is something to go over that way: a unit vector in the world, `after` = from so many metres further that way, reached in a run, back = backwards. The same plan the jump would take, null = nothing
     overThere(dx, dz, after = 0, back = false) { const { x, y, z } = person.position; return vaults && !vault && !person.focus ? findVault(walls, { x: x + dx * after, y, z: z + dz * after, dx, dz, speed: after ? runSpeed : max(0, vx * dx + vz * dz), eye: person.eye, low, radius, onward: true, back }) : null; },
     // Jumps as soon as the feet are on the ground, also out of a slide. From a crouch it stands up instead
-    jump() { if (tumble || thrown > 0 || blow && !air) return; if (hop) { endHop(); hurried = true; } if (vault) leaping = 0.12; else if (vaults && !air && !person.focus && canVault()) return; else if (sliding) { person.crouching = false; leaping = 0.12; } else if (person.crouching) person.crouching = false; else if (!person.focus) leaping = 0.12; },
+    jump() { if (tumble || thrown > 0 || blow && !air) return; if (act) { if (!stuntFree(act)) { todo = { what: 'jump', left: 0.3 }; return; } endStunt(); hurried ||= wish; } if (hop) { endHop(); hurried = true; } if (vault) leaping = 0.12; else if (vaults && !air && !person.focus && canVault()) return; else if (sliding) { person.crouching = false; leaping = 0.12; } else if (person.crouching) person.crouching = false; else if (!person.focus) leaping = 0.12; },
     get aim() { return aimSeen; },      // 0 at the hip, 1 looking over the sights
     // How far the eye is in the scope: up to 0.5 it gets dark while the scope comes to it, then the picture in it opens, 1 = all of it. From 0.5 the view goes exactly where the thing points and what is in the hand is not drawn
     get scoped() { return scopes && item && pose.scope ? max(0, min(1, (aim - SCOPE) / (1 - SCOPE))) : 0; },
@@ -248,10 +276,11 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     if (tumble) roll(dt);
     if (thrown > 0 || tumble) { aiming = run = false; person.leaning = 0; }
     if (blow) swing(dt);
+    trickOn(dt, led); if (act) { run = false; if (!act.kind.aims) aiming = false; if (!led) person.leaning = 0; }
     if (blow) { aiming = run = false; if (!led) person.leaning = 0; }
-    guard += ((blow ? blow.kind.guard ?? 1 : 0) - guard) * (1 - exp(-dt * (blow ? 18 : 9)));
+    guard += ((blow ? blow.kind.guard ?? 1 : tucked) - guard) * (1 - exp(-dt * (blow || act ? 18 : 9)));
     if (person.crouching || squat.x > 0.4) run = false;
-    const down = person.crouching || squat.x > 0.02 && roof() < person.position.y + person.eye + 0.1 ? 1 : 0;
+    const down = person.crouching || act && act.loose > 0.5 && act.kind.of === 'roll' || squat.x > 0.02 && roof() < person.position.y + person.eye + 0.1 ? 1 : 0;
     squat.x -= down; squat.step(dt); squat.x += down;
     // Walking: quick to start, quicker to stop, in the air the body only flies on
     const s = sin(person.yaw), c = cos(person.yaw), squatted = max(0, min(1, squat.x)), usual = mix(run ? runSpeed : speed, aimSpeed, aimSeen) * mix(1, lowSpeed / speed, squatted), top = (air || leaping > 0) && hurried || flow && wish && !down ? max(usual, person.speed) : usual, tx = (move.x * c + move.y * s) * top, tz = (-move.x * s + move.y * c) * top;
@@ -263,6 +292,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
       if (up) { vx = -sin(tumble.yaw) * up; vz = -cos(tumble.yaw) * up; } else { vx *= slow; vz *= slow; }
     }
     else if (thrown > 0) { const slow = exp(-dt * (air ? 0.6 : 2.6)); vx *= slow; vz *= slow; }
+    else if (act) { const v = act.speed * (act.kind.pace?.(act) ?? 1), q = 1 - exp(-dt * (air ? 4 : 14)); vx += (act.x * v - vx) * q; vz += (act.z * v - vz) * q; }
     else if (hop) { const v = mix(dodge.speed, dodge.out, soft(hop.t / hop.time)), q = 1 - exp(-dt * 45); vx += (hop.x * v - vx) * q; vz += (hop.z * v - vz) * q; }
     else if (blow && !air) {   // the body goes into the strike, only after it the controls count again
       const { go = 1 } = blow.kind, ahead = blow.landed ? 0 : go, share = blow.landed ? 0.45 : 0, q = 1 - exp(-dt * 11);
@@ -294,10 +324,11 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     if (stopped && hop && v < dodge.out * 0.4) endHop();   // against a wall
     if (stopped && thrown > 0 && !slammed && meant - v > 1.5) { slammed = true; person.onSlam?.(meant); }
     if (led) flyLed(dt, led); else if (!vault) fly(dt);
+    since = air ? since + dt : 0;
     if (flow && !sliding && !air && !vault && squat.x <= 0.4) flow = false;
-    moving += ((air || sliding || hop ? 0 : min(1, v / speed)) - moving) * (1 - exp(-dt * 8));
+    moving += ((air || sliding || hop ? 0 : min(1, v / speed)) * (act && act.loose > 0.3 ? 0 : 1) - moving) * (1 - exp(-dt * 8));
     haste += (max(0, min(1, (v - speed) / (runSpeed - speed))) * !sliding - haste) * (1 - exp(-dt * 8));
-    if (!air && !sliding && !hop && !vault) phase += min(v, meant) * dt / (outside ? stepLength(v, squatted) : stride * mix(1, 0.8, squatted) * max(1, v / speed) ** 0.7) * PI;   // quicker steps are longer too
+    if (!air && !sliding && !hop && !vault && !(act && (act.loose > 0.1 || act.landed >= 0 || act.t < 0.1))) phase += min(v, meant) * dt / (outside ? stepLength(v, squatted) : stride * mix(1, 0.8, squatted) * max(1, v / speed) ** 0.7) * PI;   // quicker steps are longer too
     if (Math.floor(phase / PI) !== foot) { foot = Math.floor(phase / PI); if (v > 0.25) { dip.v -= 0.16 + 0.12 * min(v, 4); person.onStep?.(foot & 1, v); } }
     const swell = hop ? sin(PI * min(1, hop.t / hop.time * 0.8 + 0.2)) : 0;
     toss[0] = hop ? (hop.x * c - hop.z * s) * swell : 0; toss[1] = hop ? (-hop.x * s - hop.z * c) * swell : 0; toss[2] = hop ? 1 : 0;
@@ -305,7 +336,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     dip.step(dt); knees.step(dt); slid.time = sliding ? 0.3 : 0.42; slid.step(+sliding, dt);
     rise += (vy + squat.v * (low - person.eye) - rise) * (1 - exp(-dt * 14));
     // Hurrying lowers the thing in the hand, it comes up quicker than it goes down
-    const lowered = run && !person.ready && !vault && !flow && !hop ? haste : 0;
+    const lowered = run && !person.ready && !vault && !flow && !hop && !act ? haste : 0;
     carry += (lowered - carry) * (1 - exp(-dt * (lowered > carry ? 7 : 13)));
     // The hands are late behind the body when it starts, stops or goes aside
     const q = 1 - exp(-dt * 6);
@@ -318,7 +349,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     // Aiming, and a wall in front that pushes the hand back
     if (vault) over.much += ((vault.plan.back ? 0.35 : 1) - over.much) * (1 - exp(-dt * 25));
     over.w.time = vault ? 0.2 : 0.26; over.w.step(vault && vault.left > 0.1 ? 1 : 0, dt); over.side.step(vault && vault.plan.kind !== 'climb' && vault.t > vault.plan.at.near * 0.4 && vault.left > 0.16 ? 1 : 0, dt);
-    const near = vault ? 0 : reach();
+    const near = vault || act ? 0 : reach();
     tuck += (near - tuck) * (1 - exp(-dt * 10));
     aim = max(0, min(1, aim + (aiming && item && near < 0.3 && !person.working ? dt : -dt) / (0.24 * (pose?.heavy ?? 1))));
     aimSeen = soft(aim);
@@ -328,6 +359,86 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     if (person.focus) focus = person.focus;
     bent = max(0, min(1, bent + (person.focus ? dt : -dt) / 0.55));
     lagX.step(dt); lagY.step(dt);
+  }
+  // --- Rolls and flips
+  const upright = () => mix(person.eye, low, squat.x) - slid.x * slip.down;
+  // Where the controls want it: a unit vector in the world and where the front of the body looks. Without a direction it goes where the person looks, back, or to its side
+  function wayTo({ way, of }, { x = 0, y = 0 }, side = 0) {
+    const s = sin(person.yaw), c = cos(person.yaw), long = Math.hypot(x, y), turn = (a, b) => ({ x: a * c + b * s, z: -a * s + b * c });
+    if (way === 'aside') { const o = side || Math.sign(x) || 1, d = turn(o, 0); return { ...d, side: o, yaw: person.yaw }; }
+    const d = long > 0.3 && (way === 'back') === (y > 0.3) ? turn(x / long, y / long) : turn(0, way === 'back' ? 1 : -1), o = way === 'back' ? 1 : -1;
+    return { ...d, side: side || (abs(x) > 0.3 ? Math.sign(x) : 0), yaw: Math.atan2(o * d.x, o * d.z) };
+  }
+  function trick(of, move) {
+    const { way, side } = wayOf(of, move), fast = to => max(0, vx * to.x + vz * to.z), to = wayTo({ way, of }, move, side), kind = pickStunt(of, way, { speed: fast(to), high: fell, low: squat.x > 0.5 || sliding }, lastAct);
+    return !!kind && begin(kind, to);
+  }
+  // Room for the whole body that way, and over the head for whoever flies
+  function roomy(kind, to, v) {
+    const p = person.position, flip = kind.of === 'flip', up = flip ? kind.leap ** 2 / 2 / G : 0;
+    if (flip && roof() < p.y + person.eye + 0.15 + up) return false;
+    const far = flip ? min(1.6, v * flightOf(kind.leap, 0) * 0.7) + 0.2 : 0.9;
+    for (let d = 0.3; d <= far; d += 0.2) for (const b of walls) if (b.max.y > p.y + (flip ? 0.45 : STEP) && b.min.y < p.y + (flip ? 1.7 + up : 0.9) && Math.hypot(p.x + to.x * d - max(b.min.x, min(p.x + to.x * d, b.max.x)), p.z + to.z * d - max(b.min.z, min(p.z + to.z * d, b.max.z))) < radius * 0.8) return false;
+    return true;
+  }
+  function begin(kind, to, vary = [0, 0, 0].map(() => Math.random() * 2 - 1)) {
+    const { led } = person, flip = kind.of === 'flip';
+    if (!led && (person.focus || vault || tumble || thrown > 0 || act || actRest > 0 || air && !flip || blow && blow.t < (blow.kind.free ?? blow.kind.time))) return false;
+    const v = min(max(vx * to.x + vz * to.z, kind.go), kind.most ?? runSpeed);
+    if (!led && !roomy(kind, to, v)) return false;
+    if (hop) endHop();
+    if (sliding) endSlide();
+    blow = todo = null; slideWish = false; if (!led) { person.crouching = false; person.leaning = 0; leaping = 0; }
+    const y = person.height;
+    act = startStunt(kind, { ...to, n: ++acts, vary, side: to.side || (vary[0] < 0 ? -1 : 1), speed: v, high: fell });
+    lastAct = kind.id;
+    eyesNow(); rest.y = y - gaze.y;
+    if (air && !led) { act.off = true; vy = Math.sqrt(max(vy * vy, kind.leap ** 2 - 2 * G * person.above)); }   // out of a jump: as high as from the ground
+    person.onStunt?.(act);
+    return true;
+  }
+  // Whoever is broken off keeps the eyes where they are for a moment, the turn goes on the shorter way
+  function endStunt(whole = false) {
+    const { kind } = act, y = person.height, wrap = a => a - Math.round(a / (2 * PI)) * 2 * PI;
+    act = null; actRest = 0.25;
+    rest.x += gaze.x; rest.z += gaze.z; for (const k of ['pitch', 'yaw', 'roll']) rest[k] = wrap(rest[k] + gaze[k]);
+    for (const k in gaze) gaze[k] = 0;
+    rest.y = y - upright();
+    person.onStuntEnd?.(kind, whole);
+  }
+  function eyesNow() {
+    eyesOf(act, gaze, person.eye);
+    const { x, z } = gaze, s = sin(act.yaw), c = cos(act.yaw), far = Math.hypot(x, z);
+    gaze.x = x * c + z * s; gaze.z = z * c - x * s;
+    if (!person.around && !outside && act.kind.of === 'flip') { gaze.y = mix(person.eye, gaze.y, 0.15); gaze.x *= 0.15; gaze.z *= 0.15; }   // a level view does not go around the body
+    if (far > 0.05 && walls.length) {   // as far from the feet as there is room for the head
+      ray.origin.set(person.position.x, person.position.y + max(0.2, gaze.y), person.position.z); ray.direction.set(gaze.x / far, 0, gaze.z / far);
+      let d = far;
+      for (const b of walls) if (ray.intersectBox(box.copy(b).expandByScalar(0.14), hit)) d = min(d, hit.distanceTo(ray.origin));
+      gaze.x *= d / far; gaze.z *= d / far;
+    }
+  }
+  function trickOn(dt, led) {
+    actRest -= dt;
+    const fade = exp(-dt * 13);
+    for (const k in rest) { rest[k] *= fade; if (abs(rest[k]) < 1e-4) rest[k] = 0; }
+    if (todo) {
+      todo.left -= dt;
+      const { what, move } = todo;
+      if (todo.left < 0 || led) todo = null;
+      else if (!(act && !stuntFree(act)) && !(air && !act)) { todo = null; if (what === 'roll') trick('roll', move); else person[what](); }
+    }
+    if (act && (person.focus || tumble || vault || sliding)) endStunt();
+    if (act) {
+      const { kind } = act, t = act.t;
+      if (kind.of === 'flip' && !act.off && (led ? air || t > kind.off + 0.25 : t >= kind.off)) { act.off = true; if (!led) { vy = kind.leap; air = dt; person.onJump?.(); } }
+      const on = stepStunt(act, dt, led ? !!led.air || act.air < 0.25 : air > 0, vy, person.above);
+      act.seen = person.around && !outside;
+      if (kind.down && t < kind.down && act.t >= kind.down) person.onStuntDown?.(kind);
+      if (stuntFree(act)) { let off = person.yaw - act.yaw; off -= Math.round(off / (2 * PI)) * 2 * PI; act.yaw += off * (1 - exp(-dt * 9)); }   // whoever gets up turns to where they look
+      if (on) eyesNow(); else { if (!led) hurried = hurried || wish; endStunt(true); }
+    }
+    tucked += ((act ? act.kind.tuck?.(act) ?? 0 : 0) - tucked) * (1 - exp(-dt * 20));
   }
   // --- A dodge
   function startHop() {
@@ -368,6 +479,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
   function startFall(name, vary = [0, 0, 0]) {
     if (hop) endHop();
     if (sliding) endSlide();
+    if (act) endStunt();
     person.crouching = slideWish = hurried = false;
     tumble = { name, fall: FALLS[name], t: 0, n: ++blows, vary, yaw: person.yaw, landed: false, met: false };
     fallAt(name, 0, lies);
@@ -408,6 +520,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
   function startVault(plan) {
     if (hop) endHop();
     if (sliding) endSlide();
+    if (act) endStunt();
     person.crouching = slideWish = false; leaping = air = 0;
     vault = { plan, t: 0, u: 0, left: plan.time }; Object.assign(over.to, { x: person.position.x, z: person.position.z });
     dip.v -= 0.35;
@@ -492,7 +605,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
   // The middle of the head without steps and breath, `far` = how much it leans
   function headAt(to, far = lean) {
     const p = person.position, side = far * tilt[0], back = tumble ? lies.back : 0;
-    return to.set(p.x + side * cos(person.yaw) + (back && back * sin(tumble.yaw)), p.y + person.height - far * far * tilt[1], p.z - side * sin(person.yaw) + (back && back * cos(tumble.yaw)));
+    return to.set(p.x + gaze.x + rest.x + side * cos(person.yaw) + (back && back * sin(tumble.yaw)), p.y + person.height - far * far * tilt[1], p.z + gaze.z + rest.z - side * sin(person.yaw) + (back && back * cos(tumble.yaw)));
   }
   // How much of the whole lean to a side fits between the walls, 0 to 1
   function sideRoom(side) {
@@ -523,6 +636,11 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     const kick = person.kick, head = kick?.head ?? ORIGIN, view = !outside && blow?.kind.view || ORIGIN, much = view === ORIGIN ? 0 : swell(blow.kind, blow.t);
     camera.rotation.set(person.pitch + breath * 0.0008 + head[0] + view[0] * much - over.w.x * over.much * 0.1 * mix(1, 0.25, aimSeen), person.yaw + head[1] + view[1] * much, side * 0.0022 * walk - lean * tilt[2] + slid.x * slip.roll * mix(1, 0.4, aimSeen) - tossed[0].x * dodge.roll * mix(1, 0.4, aimSeen) + over.side.x * over.much * 0.1 * mix(1, 0.4, aimSeen) + rough * 0.0025 + head[2] + view[2] * much);
     if (tumble && !outside) { const { vary } = tumble; camera.rotation.x += lies.pitch * (1 + 0.3 * vary[2]); camera.rotation.z += lies.roll * (vary[0] < 0 ? -1 : 1) * (1 + 0.5 * vary[1]); }
+    if (!outside && (act || rest.pitch || rest.roll || rest.yaw)) {   // the whole view goes around with the body, or only nods
+      const much = a => person.around ? a : sin(a) * 0.08, yaw = act ? act.yaw : person.yaw;
+      kicked.setFromEuler(angles.set(0, yaw, 0, 'YXZ')); spun.setFromEuler(angles.set(much(gaze.pitch + rest.pitch), much(gaze.yaw + rest.yaw), much(gaze.roll + rest.roll), 'YXZ')); kicked.multiply(spun).multiply(spun.setFromEuler(angles.set(0, -yaw, 0, 'YXZ')));
+      camera.quaternion.premultiply(kicked);
+    }
     const b = focus ? soft(bent) : 0;
     if (b) {
       camera.position.lerp(way.set(...focus.eye).add(hit.set(0, breath * 0.0012, 0)), b);

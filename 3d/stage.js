@@ -115,8 +115,8 @@ export function createStage3d(host, options = {}) {
       if (pressed(action)) person.leaning = person.leaning === side ? 0 : side;
     }
     if (pressed('crouch')) person.duck();
-    if (pressed('jump')) person.jump();
-    if (pressed('dodge')) person.dodge(input.move);
+    if (pressed('jump')) person.flip(input.move) || person.jump();
+    if (pressed('dodge')) person.roll(input.move) || person.dodge(input.move);
   }
 
   const loop = createLoop({

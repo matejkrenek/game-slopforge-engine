@@ -1,0 +1,62 @@
+// Rolls and flips. Only numbers, no three.js, runs in Node. person.js moves the person and the eyes by them, moves/stunt.js the body of somebody seen from the outside.
+//   person.roll(move)  the second press of the dodge: a roll that way;  person.flip(move)  the second press of the jump: a flip that way;  person.stunt('roll-front', { move, vary, side })  exactly this one, false = not now
+//   person.stunting = null or the state below;  person.tucked = 1 the weapon is at the chest and cannot shoot;  person.around = false the view of the player stays level
+//
+// Every move has one file in moves/ with `kinds`, a list of its variants. A kind =
+//   id, name, of: 'roll' | 'flip', way: 'ahead' | 'back' | 'aside', odds: how often it comes among those of the same `of` and `way`, never twice in a row, fits(q): whether it may come now, q = { speed: m/s that way, high: m it falls or 0, low: it begins in a crouch or a slide }
+//   roll: time: s, free: s from when another move may break it off, down: s when the back is on the ground (onStuntDown), hold: [from, to] s in which the body goes by its middle instead of under the eyes
+//   flip: off: s on the ground before the feet leave it (left out when it comes out of a jump), leap: m/s up, ends: s after the landing until it is over, free: s after the landing from when another move may break it off. How long it flies follows from the ground under it
+//   go: m/s it goes at least, most: m/s at most, pace(s): times that speed now, aims: true = aiming goes on
+//   whole(s, to): how the whole body is turned around its middle, to.pitch (minus = forwards), to.roll (minus = to the right), to.yaw, rad, all of it: a forward roll ends at -2 PI. The view of the player goes with it, view(s, to) = otherwise
+//   middle(s): m of the middle of the body over the feet, 1 stands. reach(s): m from there to the eyes, 0.62 stands, 0.4 curled up. The eyes come from these two and `whole`, eyes(s, to) may change them, to = { x, y, z } from the feet, seen from its front
+//   rest(s): 1 = the lowest part of the body lies on the ground, whatever `middle` says, for a roll
+//   tuck(s): 0 to 1 the weapon at the chest
+//   pose(p, b, s): the posture as if the body stood upright, `whole` turns all of it with the head, the legs and the weapon. acrobat.js has hang() for legs and trunk() for the rest. p comes as the moves under this one left it, so feet with lift 0 go on running or standing
+// The state s = { kind, id, n, vary: [-1 to 1, three times], side: 1 or -1 which side it goes to or over, t: s since the beginning, speed: m/s, high,
+//   x, z: where it goes in the world, yaw: where its front looks in the world (in b.stunt both seen from the figure),
+//   off: the feet have left the ground, air: s since then, left: s until they are down again, u: 0 to 1 share of the flight, landed: s since the landing or -1, over: m over the ground, middle, loose: how much it goes by its middle }
+import { clamp, soft } from './moves/gait.js';
+import { kinds as rollFront } from './moves/roll-front.js';
+import { kinds as rollBack } from './moves/roll-back.js';
+import { kinds as frontflip } from './moves/frontflip.js';
+import { kinds as sideflip } from './moves/sideflip.js';
+import { kinds as backflip } from './moves/backflip.js';
+
+export const STUNTS = Object.fromEntries([...rollFront, ...rollBack, ...frontflip, ...sideflip, ...backflip].map(k => [k.id, k]));
+const G = 9.81, STANDS = 1, REACH = 0.62, FACE = 0.09;   // m of the middle, from there to the eyes and how far they are in front of it
+
+// Which way of the controls it is: { way, side }. Rolls to a side are rolls ahead by somebody who turns that way
+export function wayOf(of, { x = 0, y = 0 } = {}) {
+  if (Math.hypot(x, y) < 0.3) return { way: of === 'roll' ? 'ahead' : 'back', side: 0 };
+  if (of === 'flip' && Math.abs(x) > Math.abs(y)) return { way: 'aside', side: Math.sign(x) };
+  return { way: y > 0.3 ? 'back' : 'ahead', side: 0 };
+}
+export function pickStunt(of, way, q, last = '', random = Math.random) {
+  const all = Object.values(STUNTS).filter(k => k.of === of && k.way === way && (k.fits?.(q) ?? true)), other = all.filter(k => k.id !== last), list = other.length ? other : all;
+  let left = random() * list.reduce((sum, k) => sum + (k.odds ?? 1), 0);
+  return list.find(k => (left -= k.odds ?? 1) < 0) ?? list[0] ?? null;
+}
+export const flightOf = (vy, over) => (vy + Math.sqrt(Math.max(0, vy * vy + 2 * G * Math.max(0, over)))) / G;   // s until it is down
+export const startStunt = (kind, { n = 1, vary = [0, 0, 0], side = 1, x = 0, z = -1, yaw = 0, speed = 0, high = 0 } = {}) => ({ kind, id: kind.id, n, vary, side: side || 1, t: 0, speed, high, x, z, yaw, off: false, air: 0, left: 0, u: 0, landed: -1, over: 0, middle: STANDS, loose: 0 });
+// One step of its clock. flying = the feet are off the ground, vy m/s up, over = m over it. false = it is over
+export function stepStunt(s, dt, flying, vy, over) {
+  const { kind } = s;
+  s.t += dt; s.over = over;
+  if (kind.of === 'flip') {
+    if (s.off && s.landed < 0) { s.air += dt; s.left = flightOf(vy, over); s.u = Math.max(s.u, s.air / (s.air + s.left)); if (!flying) { s.landed = s.left = 0; s.u = 1; } } else if (s.landed >= 0) s.landed += dt;
+    s.loose = s.off && s.landed < 0 ? soft(s.air / 0.1) * soft(s.left / 0.12) : 0;
+  } else { const [from, to] = kind.hold; s.loose = soft((s.t - from) / 0.1) * soft((to - s.t) / 0.1); s.u = clamp(s.t / kind.time, 0, 1); }
+  s.middle = kind.middle?.(s) ?? STANDS;
+  return kind.of === 'flip' ? s.landed < kind.ends : s.t < kind.time;
+}
+export const stuntFree = ({ kind, t, landed }) => kind.of === 'flip' ? landed >= (kind.free ?? 0.08) : t >= kind.free;
+// Where the eyes are from the feet, seen from the front of the body (x right, z back), and how the head is turned: { x, y, z, pitch, yaw, roll }. tall = height of the eyes of somebody who stands
+export function eyesOf(s, to, tall = 1.62) {
+  const { kind } = s, k = tall / 1.62, r = kind.reach?.(s) ?? REACH;
+  to.pitch = to.yaw = to.roll = 0; kind.whole(s, to);
+  const { sin, cos } = Math, a = to.pitch, c = to.roll, up = r * cos(c);
+  to.x = -r * sin(c) * k; to.y = (s.middle + up * cos(a) + FACE * sin(a)) * k; to.z = (up * sin(a) + FACE * (1 - cos(a))) * k;
+  kind.eyes?.(s, to);
+  if (kind.view) { to.pitch = to.yaw = to.roll = 0; kind.view(s, to); }
+  return to;
+}
