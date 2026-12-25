@@ -36,6 +36,26 @@ export function valuesOf(spec, s) {
   };
 }
 
+// How much of its inside can be seen: 0 = nothing is open, 1 = the slide is back, 2 = something is away from it or out of its place
+export function openness(spec, s) {
+  if (spec.cylinder) return s.crane.x || s.rod.x || s.load ? 2 : 0;
+  if (!s.magazine || Math.abs(s.magazine.depth) > 0.05 || Object.values(s.off).some(Boolean)) return 2;
+  return Math.abs(s.slide.x) > 0.05 ? 1 : 0;
+}
+
+// The same read from its parts, whoever moved them, such as a replay: const open = watchOpen(spec, nodes); open()
+const OPENS = { slide: 1, magazine: 2, crane: 2, rod: 2 };
+export function watchOpen(spec, nodes) {
+  const by = new Map(), watched = [];
+  for (const m of spec.moves) by.set(m.part, [...by.get(m.part) ?? [], OPENS[m.by] ?? 0]);
+  for (const [part, list] of by) if (nodes[part] && !list.includes(0)) watched.push([nodes[part], Math.max(...list), restOf(nodes[part])]);
+  return () => {
+    let most = 0;
+    for (const [o, n, rest] of watched) if (n > most && (!o.visible || o.position.distanceToSquared(rest.position) > 2.5e-9 || Math.abs(o.quaternion.dot(rest.quaternion)) < 0.999999)) most = o.visible ? n : 2;
+    return most;
+  };
+}
+
 // The column of a magazine that lies on the table is shown by magazinePose
 export function poseOf(spec, s) {
   if (spec.cylinder) return poseRevolver(spec, s);
