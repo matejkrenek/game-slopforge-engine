@@ -456,7 +456,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     // Aiming, and a wall in front that pushes the hand back
     if (vault) over.much += ((vault.plan.back ? 0.35 : 1) - over.much) * (1 - exp(-dt * 25));
     over.w.time = vault ? 0.2 : 0.26; over.w.step(vault && vault.left > 0.1 ? 1 : 0, dt); over.side.step(vault && vault.plan.kind !== 'climb' && vault.t > vault.plan.at.near * 0.4 && vault.left > 0.16 ? 1 : 0, dt);
-    const near = vault || act && (!act.wall || act.kind.flips) ? 0 : reach();
+    const near = vault || act && !(act.wall && !(act.kind.flips && act.off)) ? 0 : reach();
     tuck += (near - tuck) * (1 - exp(-dt * 10));
     aim = max(0, min(1, aim + (aiming && item && near < 0.3 && !person.working ? dt : -dt) * person.sharp / (0.24 * (pose?.heavy ?? 1))));
     aimSeen = soft(aim);
