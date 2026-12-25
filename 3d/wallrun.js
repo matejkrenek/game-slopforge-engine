@@ -24,16 +24,16 @@ export const WALLRUNS = Object.fromEntries(kinds.map(k => [k.id, k]));
 export const WALL = { reach: 0.62, low: 0.05, tall: 1.25, least: 3, ends: 2, long: 1, into: 0.77, away: 0.6, falls: 3.2, after: 0.1, pull: 2.9, late: 6.5, lets: 0.7, tires: 0.14, jump: [2.9, 2.6] };   // jump = m/s up and off the wall
 const { abs, hypot } = Math, FIRST = 0.4;   // FIRST = steps before the first foot is there
 
-// The wall to run along for somebody who goes (vx, vz) and wants to go (wx, wz). null = there is none. walled = ways out of walls that were used since the ground
-export function findWallrun(walls, { x, y, z, vx, vz, wx, wz, radius = 0.28, walled = [] }) {
+// The wall to run along for somebody who goes (vx, vz) and wants to go (wx, wz). null = there is none. walled = ways out of walls that were used since the ground, sure = it is known that there is a run, only the wall is looked for
+export function findWallrun(walls, { x, y, z, vx, vz, wx, wz, radius = 0.28, walled = [], sure = false }) {
   const v = hypot(vx, vz), w = hypot(wx, wz);
   if (v < WALL.least || w < 0.3) return null;
   let best = null;
   for (const [nx, nz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
     const into = -(vx * nx + vz * nz) / v, wants = -(wx * nx + wz * nz) / w;
-    if (into > WALL.into || into < -0.2 || wants < -0.15 || walled.some(o => o.nx === nx && o.nz === nz)) continue;
+    if (into > WALL.into || into < (sure ? -0.7 : -0.2) || wants < (sure ? -0.7 : -0.15) || walled.some(o => o.nx === nx && o.nz === nz)) continue;
     const wall = wallAt(walls, { x, y, z, dx: -nx, dz: -nz, reach: WALL.reach, low: WALL.low, tall: WALL.tall });
-    if (!wall || wall.nx !== nx || wall.nz !== nz || wall.d > radius + 0.22 && into < 0.06 || best && best.d <= wall.d) continue;
+    if (!wall || wall.nx !== nx || wall.nz !== nz || !sure && wall.d > radius + 0.22 && into < 0.06 || best && best.d <= wall.d) continue;
     const { tx, tz } = wall, along = Math.sign(vx * tx + vz * tz) || 1, ahead = along > 0 ? wall.to : -wall.from;
     if (abs(vx * tx + vz * tz) < WALL.least || (wx * tx + wz * tz) * along / w < 0.35 || ahead < WALL.long) continue;
     best = { ...wall, x: tx * along, z: tz * along, side: Math.sign((tz * nx - tx * nz) * along), ahead };

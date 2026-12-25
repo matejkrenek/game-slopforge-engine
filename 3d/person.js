@@ -193,7 +193,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
       const kind = WALLRUNS[id];
       if (kind && wallrun && person.led && wallrun.t < 0.3) { const { t, gone, from, n } = wallrun; wallrun = startWallrun(kind, wallrun, { speed: from, n, seed }); wallrun.t = t; wallrun.gone = gone; wallrun.steps += gone / wallrun.stride; return true; }   // it was seen sooner than said
       const { x, y, z } = person.position, still = person.speed < 0.5, s = sin(person.yaw), c = cos(person.yaw), dx = still ? -s * 5 : vx, dz = still ? -c * 5 : vz;
-      const wall = kind && !wallrun && findWallrun(walls, { x, y, z, vx: dx, vz: dz, wx: dx, wz: dz, radius: 1 });
+      const wall = kind && !wallrun && findWallrun(walls, { x, y, z, vx: dx, vz: dz, wx: dx, wz: dz, sure: true });
       if (!wall || !person.led && !wallFree()) return false;
       beginWall(kind, wall, seed);
       return true;
@@ -644,7 +644,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
       astray = on ? 0 : astray + dt;
       if (led ? !led.walling && wallrun.t > 0.25 || !led.air && wallrun.t > 0.25 : !wallFree() || astray > (wallrun.t < wallrun.time ? 0.05 : 0)) endWall();
     } else if (wallruns && (led ? led.walling : wish && hurried && air > WALL.after && vy > -WALL.falls && wallFree())) {
-      const wall = findWallrun(walls, { x: p.x, y: p.y, z: p.z, vx, vz, wx: led ? vx : x, wz: led ? vz : z, radius, walled: led ? [] : walled });
+      const wall = findWallrun(walls, { x: p.x, y: p.y, z: p.z, vx, vz, wx: led ? vx : x, wz: led ? vz : z, radius, walled: led ? [] : walled, sure: !!led });
       if (wall) beginWall(pickWallrun({ side: wall.side, speed: person.speed, low: squat.x > 0.3 || slid.x > 0.1, fell: max(0, -vy) }, lastWall), wall, Math.random());
     }
     onWall.step(+!!wallrun, dt);
