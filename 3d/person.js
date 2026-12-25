@@ -16,6 +16,13 @@ const matrix = new THREE.Matrix4(), box = new THREE.Box3(), ray = new THREE.Ray(
 // slip = a slide out of a run: { push: how many times quicker than the run it starts, drag: how quickly it slows down (m/s2), least: it ends at this speed, steer: how much the controls turn it (rad/s), down: how much lower than a crouch the eyes are (m), roll: how the head rolls to the left (rad), wide: degrees added to fov, rest: s before the next one }
 // vaults = jumping goes over things that are in the way, see vault.js
 // zoom = how many times closer the view is while aiming, scopes = a thing with a scope (see hold) shows the picture in it while aiming, sense = radians per pixel of the mouse, stride = length of a step as felt from the inside (somebody seen from the outside takes those of moves/gait.js), tilt = how far the head goes to the side and down (m) and how much it rolls while leaning, sway = breathing and unsteady hands, 0 to turn off, outside = nobody looks through these eyes, somebody else sees the person (figure.js), so the thing in the hand really is where it is, and the head goes with the steps by moves/ and not here
+// Where the end of a stock lies in the shoulder, from the eyes, and how far the eye stays from a sight at least, m
+const POCKET = [0.125, -0.19, 0.08], CLOSE = 0.09;
+function shouldered(butt, turn, sight) {
+  const at = way.set(...butt).applyEuler(angles.set(...turn, 'YXZ'));
+  return { hip: [POCKET[0] - at.x, POCKET[1] - at.y, POCKET[2] - at.z], relief: max(CLOSE, butt[2] - sight[2] - POCKET[2]) };
+}
+
 export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, radius = 0.28, speed = 1.7, runSpeed = 5, aimSpeed = 0.8, lowSpeed = 1, leap = 2.9, fov = 62, heldFov = 46, zoom = 1.35, sense = 0.0021, stride = 0.74, tilt = [0.34, 0.06, 0.24], sway = 1, slip = {}, vaults = true, outside = false, scopes = !outside } = {}) {
   slip = { push: 1.2, drag: 5, least: 1.8, steer: 0.9, down: 0.26, roll: 0.085, wide: 7, rest: 0.4, ...slip };
   const walls = [], lagX = spring(190, 19), lagY = spring(190, 19), dip = spring(150, 13), knees = spring(130, 15), squat = spring(110, 18), camera = new THREE.PerspectiveCamera(fov, 1, 0.04, 200), heldCamera = new THREE.PerspectiveCamera(heldFov, 1, 0.01, 6);
@@ -50,6 +57,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
       if (at) { shift.at = at; for (const g of shifted.at) g.time = time; }
       if (turn) { shift.turn = turn; for (const g of shifted.turn) g.time = time; }
     },
+    get blade() { return (pose?.blade ?? 0) * (1 - 0.4 * carry); },   // see hold(), rad
     get work() { return work; },        // how far it is raised, 0 to 1
     // Bends over some work, such as a table: { eye: [x, y, z] in the world, yaw, pitch, fov, look(dx, dy) }, null = stands up again. Meanwhile the person does not walk, `look` gets the mouse,
     // and things in the hand have the same angle of view as the world, so hands can really touch what lies in it
@@ -165,11 +173,14 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     // hip = where it is from the eyes, turn = its angles there, sight = the point of its rear sight, relief = distance of the sight from the eye while aiming, length = how far it reaches in front of its origin, wrist = the point around which a kick turns it,
     // heavy = 1 as usual, more = it stays behind the eyes more and comes up to them later. steady = share of the sway that is left
     // scope = { zooms: [how many times closer it shows things, more of them = the player can choose, see magnify] }, `sight` is then the middle of its rear lens and `relief` how far the eye is behind it
+    // butt = the middle of the end of the stock. Whoever is seen from the outside has it at the shoulder, at the hip and aimed, whatever `hip` and `relief` the player has: those are only for a good look from the inside
+    // blade = how far the body stands sideways behind it, the left shoulder ahead, so that the left hand reaches the front of a long thing with a bent arm, rad
     // walk, run, slide, vault, work = how it is carried on the way, in a slide, over a thing and while hands work on it: { at: [right, up, back] added to hip, turn: [up, left, roll] added to turn, swing: how much steps move it }
-    hold(object, { hip = [0.13, -0.15, -0.38], turn = [0.02, 0.06, 0], sight = ORIGIN, relief = 0.42, length = 0.2, wrist = ORIGIN, heavy = 1, steady = 1, scope = null, walk = {}, run = {}, slide = {}, vault = {}, work = {} } = {}) {
+    hold(object, { hip = [0.13, -0.15, -0.38], turn = [0.02, 0.06, 0], sight = ORIGIN, relief = 0.42, length = 0.2, wrist = ORIGIN, heavy = 1, steady = 1, scope = null, butt = null, blade = 0, walk = {}, run = {}, slide = {}, vault = {}, work = {} } = {}) {
       if (item) hand.remove(item);
       item = object;
-      pose = { hip, turn, sight, relief, length, wrist, heavy, steady, scope, walk: { at: ORIGIN, turn: ORIGIN, swing: 1, ...walk }, run: { at: [-0.045, 0.012, 0.03], turn: [-0.34, 0.5, 0.2], swing: 2.2, ...run }, slide: { at: [-0.02, 0.03, 0.03], turn: [0.05, 0.05, 0.42], ...slide }, vault: { at: [0.02, 0.035, 0.05], turn: [0.2, 0.1, 0.3], ...vault }, work: { at: [-0.06, 0.1, -0.03], turn: [0.32, 0.16, -0.6], swing: 1, ...work } };
+      if (outside && butt) { ({ hip, relief } = shouldered(butt, turn, sight)); if (work.at) work = { ...work, at: [work.at[0], 0, work.at[2]] }; }   // at the shoulder there is no need to raise it before the eyes
+      pose = { hip, turn, sight, relief, length, wrist, heavy, steady, scope, blade, walk: { at: ORIGIN, turn: ORIGIN, swing: 1, ...walk }, run: { at: [-0.045, 0.012, 0.03], turn: [-0.34, 0.5, 0.2], swing: 2.2, ...run }, slide: { at: [-0.02, 0.03, 0.03], turn: [0.05, 0.05, 0.42], ...slide }, vault: { at: [0.02, 0.035, 0.05], turn: [0.2, 0.1, 0.3], ...vault }, work: { at: [-0.06, 0.1, -0.03], turn: [0.32, 0.16, -0.6], swing: 1, ...work } };
       if (item) hand.add(item);
     },
     // Where the thing in the hand points: { from, way } in the world. While aiming it is exactly what is seen over the sights
