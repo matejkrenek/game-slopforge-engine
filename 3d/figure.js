@@ -18,6 +18,7 @@ import * as THREE from 'three';
 import { dye, loadSpots } from './dye.js';
 import { createEyes } from './eyes.js';
 import { createContact, follow } from './contact.js';
+import { createGirdle } from './girdle.js';
 import { limit, strain } from './joints.js';
 import { closeRims } from './lid.js';
 import { loadModel } from './models.js';
@@ -37,7 +38,6 @@ const LEG = { UpLeg: 'thigh', Leg: 'shin', Foot: 'foot' }, ARM = { Arm: 'upper',
 const WRIST = 0.036, ROOM = 0.045;   // m a wrist is thick, how much further it stays from the belly of somebody on the back
 const LONG = 0.45;     // m from which a weapon is a long one
 const FAST = 4;        // m/s a part goes away from a wall at most
-const REACH = 0.032;   // m the shoulder goes after a hand that is far
 const UP = new THREE.Vector3(0, 1, 0), FRONT = new THREE.Vector3(0, 0, -1), UNIT = new THREE.Vector3(1, 1, 1);
 // Turn of a limb from a to b whose front looks to `front`, as puppet.js turns its parts
 const ax = new THREE.Vector3(), ay = new THREE.Vector3(), az = new THREE.Vector3(), basis = new THREE.Matrix4();
@@ -111,6 +111,7 @@ function createRig(root, inside) {
   }
   return {
     bones, SOLID, sleeves,
+    collar: Object.fromEntries(limbs.filter(l => l.shoulder).map(l => [l.s, { root: l.shoulder.from, joint: inside.part('arm_' + l.s).position }])),   // both ends of the collarbones, seen from the chest
     // Where the solid parts are now
     solid(one, contact) { for (const { name, joint, part } of SOLID) { if (joint) { const turn = bend(one, joint); contact.place(name, joint.to.p, turn, one.scale); } else contact.place(name, one.parts[part], one.turns[part], one.scale); } },
     // one = the puppet, arms = from arms.js or null, limp = he fell, loose = the arms have shoulders of their own, those of first person, free(side) = what moves their elbows out of the body
@@ -375,6 +376,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
       apart.add(follow(room.gun, contact.free(props, room.from, room.to), FAST * step));
     }
     if (apart.lengthSq() > 1e-10) one.shift.premultiply(moved.makeTranslation(apart.x, apart.y, apart.z));
+    shoulders();
   };
   // An elbow in the space of the arms, see arms.js
   const clearOf = s => (shoulder, elbow, wrist, dt) => {
@@ -383,6 +385,12 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
     contact.arm(s, S, E, W, dt, one.scale);
     elbow.copy(E).applyMatrix4(unshown);
   };
+  // The shoulders go after the hands, see girdle.js
+  const girdle = createGirdle(rig.collar);
+  function shoulders() {
+    q.copy(one.turns.chest).invert();
+    for (const [i, [s]] of SIDES.entries()) if (rig.collar[s]) one.raised[s].copy(girdle.step(s, v.copy(load.points[load.corners.length + i * 2].at).add(apart).sub(one.parts['arm_' + s]).applyQuaternion(q).divideScalar(one.scale), step, one.body.b));
+  }
   const outOf = { R: (a, b, c) => contact.arm('R', a, b, c, step, one.scale), L: (a, b, c) => contact.arm('L', a, b, c, step, one.scale) };
   // The arms as they are drawn, seen from the chest
   function keep() {
@@ -436,7 +444,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
       if (!limp) {
         const { position, yaw, camera } = person, { vx, vz } = person.gait;
         one.position.copy(position); one.yaw = yaw; one.vx = vx; one.vz = vz;
-        Object.assign(posture, { pitch: person.pitch, lean: person.lean, crouch: person.crouch, slide: person.slide ?? 0, dodge: person.dodging, aim: person.aim, carry: person.carry, blade: person.blade, air: person.airborne, vy: person.vy, above: person.above, onward: person.onward, vault: person.vault, strike: person.striking, stunt: person.stunting, thrown: person.reeling, tumble: person.tumble, ready: !!person.ready, lie: person.lying, gait: person.gait });
+        Object.assign(posture, { pitch: person.pitch, lean: person.lean, crouch: person.crouch, slide: person.slide ?? 0, dodge: person.dodging, aim: person.aim, carry: person.carry, blade: person.blade, air: person.airborne, vy: person.vy, above: person.above, onward: person.onward, vault: person.vault, strike: person.striking, stunt: person.stunting, thrown: person.reeling, tumble: person.tumble, ready: !!person.ready, jolt: person.kick?.push[2] ?? 0, lie: person.lying, gait: person.gait });
         posture.eyes.copy(camera.position);
         one.posture = posture;
       }
@@ -449,9 +457,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
       m.premultiply(carried());
       shown.copy(m); unshown.copy(m.invert());
       for (const [s, side] of SIDES) {
-        const shoulder = arms[side].shoulder.copy(one.parts['arm_' + s]);
-        if (posture.arms) { v.subVectors(reach[s].wrist, shoulder); const far = v.length(); shoulder.addScaledVector(v, REACH * max(0, min(1, (far - 0.25) / 0.25)) / far); }   // the shoulder goes a little after the hand
-        shoulder.applyMatrix4(m);
+        arms[side].shoulder.copy(one.parts['arm_' + s]).applyMatrix4(m);
         arms[side].clear = clearOf(s);
         for (const o of arms[side].meshes) if (o.name === 'sleeve') o.visible = false;
       }
@@ -493,7 +499,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
       limp = false; stains?.clear();
       const { x, z } = person.position;
       one.reset({ x, z, yaw: person.yaw, scale });
-      posture.arms = null; contact.clear(); room.on = false; for (const n of ['body', 'gun', 'R', 'L']) room[n].set(0, 0, 0); room.across.set(0);
+      posture.arms = null; contact.clear(); girdle.clear(); room.on = false; for (const n of ['body', 'gun', 'R', 'L']) room[n].set(0, 0, 0); room.across.set(0);
       eyes?.open();
     },
     show(on) { body.root.visible = on; if (own) actor.picture.shade = on; else person.hand.visible = on; }
