@@ -17,7 +17,9 @@
 //   pose(p, b, s): the posture as if the body stood upright, `whole` turns all of it with the head, the legs and the weapon. acrobat.js has hang() for legs and trunk() for the rest. p comes as the moves under this one left it, so feet with lift 0 go on running or standing
 // The state s = { kind, id, n, seed, vary: [-1 to 1, three times] = how this one differs from the others, side: 1 or -1 which side it goes to or over, t: s since the beginning, clock: null or the s that the three parts of `over` take, real: s since the beginning with a clock, plan: its way over a thing, speed: m/s, high,
 //   x, z: where it goes in the world, yaw: where its front looks in the world (in b.stunt both seen from the figure),
-//   off: the feet have left the ground, air: s since then, left: s until they are down again, u: 0 to 1 share of the flight, landed: s since the landing or -1, over: m over the ground, middle, loose: how much it goes by its middle }
+//   off: the feet have left the ground, air: s since then, left: s until they are down again, u: 0 to 1 share of the flight, landed: s since the landing or -1, over: m over the ground, middle, loose: how much it goes by its middle,
+//   fails: '' or how a flip goes wrong: 'under' = it does not come around, 'over' = it goes around too far, lands: on what it comes down then, 'back' | 'belly' | 'side', axis: rad from its front to where the head points when it lies there, falls: m/s down, downs: s from when the feet would stand until the body hits the ground }
+// Every flip can go wrong, a kind needs nothing for it. moves/crash.js is the body in it, lie.js what comes after
 import { clamp, soft } from './moves/gait.js';
 import { kinds as rollFront } from './moves/roll-front.js';
 import { kinds as rollBack } from './moves/roll-back.js';
@@ -40,6 +42,10 @@ export function pickStunt(of, way, q, last = '', random = Math.random) {
 }
 // One number says all that another game needs to see the same: seed = degrees from where the person looks to where it goes, to the right, and behind the point what is chance in it
 // Whole turns in it are the clock of a roll over something, in steps of TICK
+// The same for a flip that goes wrong, a flip has no clock
+const FAILS = ['', 'under', 'over'];
+export const failOf = seed => FAILS[Math.floor(seed / 360)] ?? '', failing = (seed, fails) => seed % 360 + 360 * FAILS.indexOf(fails);
+export const landsOn = ({ way }, fails) => !fails ? '' : way === 'aside' ? 'side' : (way === 'ahead') === (fails === 'under') ? 'back' : 'belly';
 const TICK = 0.04, LEAST = [0.2, 0.16, 0.12], parts = clock => clock.map((s, i) => clamp(Math.ceil((s - LEAST[i]) / TICK - 0.01), 0, 19));
 export const seedOf = ({ x, y }, chance, clock = null) => (Math.round(Math.atan2(x, -y) * 180 / Math.PI) + 360) % 360 + Math.min(0.999, chance) + (clock ? 360 * (1 + parts(clock).reduce((sum, n, i) => sum + n * 20 ** i, 0)) : 0);
 export function clockOf(seed) { const n = Math.floor(seed / 360) - 1; return n >= 0 && n < 8000 ? LEAST.map((s, i) => s + Math.floor(n / 20 ** i) % 20 * TICK) : null; }
@@ -48,8 +54,9 @@ export function seeded(seed) {
   return { move: { x: Math.sin(a), y: -Math.cos(a) }, vary: [off(12.9898), off(78.233), off(37.719)] };
 }
 export const flightOf = (vy, over) => (vy + Math.sqrt(Math.max(0, vy * vy + 2 * G * Math.max(0, over)))) / G;   // s until it is down
-export const startStunt = (kind, { n = 1, vary = [0, 0, 0], side = 1, x = 0, z = -1, yaw = 0, speed = 0, high = 0, seed = 0, clock = null } = {}) => {
-  const s = { kind, id: kind.id, n, seed, vary, side: side || 1, t: 0, clock, real: 0, plan: null, speed, high, x, z, yaw, off: false, air: 0, left: 0, u: 0, landed: -1, over: 0, middle: STANDS, loose: 0 };
+export const startStunt = (kind, { n = 1, vary = [0, 0, 0], side = 1, x = 0, z = -1, yaw = 0, speed = 0, high = 0, seed = 0, clock = null, fails = '' } = {}) => {
+  const lands = landsOn(kind, fails);
+  const s = { kind, id: kind.id, n, seed, vary, side: side || 1, t: 0, clock, real: 0, plan: null, speed, high, x, z, yaw, off: false, air: 0, left: 0, u: 0, landed: -1, over: 0, middle: STANDS, loose: 0, fails, lands, axis: lands === 'back' ? Math.PI : lands === 'side' ? (fails === 'under' ? 1 : -1) * (side || 1) * Math.PI / 2 : 0, falls: 0, downs: TOPPLES };
   s.middle = kind.middle?.(s) ?? STANDS;
   return s;
 };
@@ -62,25 +69,40 @@ function timeOf({ kind: { over: { at }, time }, clock, real }) {
   const i = real < x[1] ? 0 : real < x[2] ? 1 : 2, h = x[i + 1] - x[i], k = (real - x[i]) / h, q = k * k, c = q * k;
   return y[i] * (2 * c - 3 * q + 1) + y[i + 1] * (3 * q - 2 * c) + h * (slope(i) * (c - 2 * q + k) + slope(i + 1) * (c - q));
 }
+// How a flip that goes wrong turns: share of a whole turn when the feet would stand, and when it lies. TOPPLES = s over the feet, FLAT = m the middle of a lying body is over the ground
+const TURNS = { under: [0.64, 0.75], over: [1.05, 1.25] }, TOPPLES = 0.36, FLAT = 0.16, fallen = s => clamp(s.landed / s.downs, 0, 1);
+function turnOf(s) { const [air, down] = TURNS[s.fails]; return s.landed < 0 ? air : air + (down - air) * fallen(s); }
+// How the whole body is turned now, all of it with what goes wrong
+export function wholeOf(s, to) {
+  to.pitch = to.yaw = to.roll = 0; s.kind.whole(s, to);
+  if (s.fails) to[s.kind.way === 'aside' ? 'roll' : 'pitch'] *= turnOf(s);
+  return to;
+}
 // One step of its clock. flying = the feet are off the ground, vy m/s up, over = m over it. false = it is over
 export function stepStunt(s, dt, flying, vy, over) {
   const { kind } = s;
   if (s.clock) { s.real += dt; s.t = timeOf(s); } else s.t += dt;
   s.over = over;
   if (kind.of === 'flip') {
-    if (s.off && s.landed < 0) { s.air += dt; s.left = flightOf(vy, over); s.u = Math.max(s.u, s.air / (s.air + s.left)); if (!flying) { s.landed = s.left = 0; s.u = 1; } } else if (s.landed >= 0) s.landed += dt;
-    s.loose = s.off && s.landed < 0 ? soft(s.air / 0.1) * soft(s.left / 0.12) : 0;
+    if (s.off && s.landed < 0) { if (flying) s.falls = Math.max(0, -vy); s.air += dt; s.left = flightOf(vy, over); s.u = Math.max(s.u, s.air / (s.air + s.left)); if (!flying) { s.landed = s.left = 0; s.u = 1; } } else if (s.landed >= 0) s.landed += dt;
+    s.loose = s.off && (s.landed < 0 || s.fails) ? soft(s.air / 0.1) * (s.fails ? 1 : soft(s.left / 0.12)) : 0;
   } else { const [from, to] = kind.hold; s.loose = soft((s.t - from) / 0.1) * soft((to - s.t) / 0.1); s.u = clamp(s.t / kind.time, 0, 1); }
   s.middle = kind.middle?.(s) ?? STANDS;
+  if (s.fails && s.landed >= 0) {   // nothing stops it: it falls on, or goes over its feet
+    if (s.fails === 'under') s.downs = (Math.sqrt(s.falls ** 2 + 2 * G * (STANDS - FLAT)) - s.falls) / G;
+    s.middle = s.fails === 'under' ? Math.max(FLAT, STANDS - s.falls * s.landed - G * s.landed ** 2 / 2) : FLAT + (STANDS - FLAT) * Math.max(0, Math.cos((turnOf(s) - 1) * 2 * Math.PI));
+    return s.landed < s.downs;
+  }
   return kind.of === 'flip' ? s.landed < kind.ends : s.t < kind.time;
 }
-export const stuntFree = ({ kind, t, landed, clock }) => clock && t < kind.over.at[2] ? false : kind.of === 'flip' ? landed >= (kind.free ?? 0.08) : t >= kind.free;
+export const stuntFree = ({ kind, t, landed, clock, fails, off }) => fails && off ? false : clock && t < kind.over.at[2] ? false : kind.of === 'flip' ? landed >= (kind.free ?? 0.08) : t >= kind.free;
 // Where the eyes are from the feet, seen from the front of the body (x right, z back), and how the head is turned: { x, y, z, pitch, yaw, roll }. tall = height of the eyes of somebody who stands
 export function eyesOf(s, to, tall = 1.62) {
   const { kind } = s, k = tall / 1.62, r = kind.reach?.(s) ?? REACH;
-  to.pitch = to.yaw = to.roll = 0; kind.whole(s, to);
+  wholeOf(s, to);
   const { sin, cos } = Math, a = to.pitch, c = to.roll, up = r * cos(c);
   to.x = -r * sin(c) * k; to.y = (s.middle + up * cos(a) + FACE * sin(a)) * k; to.z = (up * sin(a) + FACE * (1 - cos(a))) * k;
+  if (s.fails && s.off) { if (s.landed >= 0) to.y = Math.max(to.y, 0.3 * fallen(s) * k); return to; }
   kind.eyes?.(s, to);
   if (kind.view) { to.pitch = to.yaw = to.roll = 0; kind.view(s, to); }
   return to;
