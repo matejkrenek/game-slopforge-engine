@@ -19,7 +19,7 @@ export const VAULT = {
 };
 // Rolling over it instead, see findRoll(): m, what is lower than `least` is only stepped over, most = how high ahead and backwards, on = m of the top a roll needs to end up there
 export const ROLL = { least: 0.13, most: 1.2, back: 1.05, on: 1.4, land: 0.5 };
-const { min, max, hypot, ceil, abs } = Math, GRAIN = 0.05, WIDE = 0.2, FLAT = 0.12, LEAN = 0.66, SEAT = 0.83;   // LEAN = m, over something lower no hand is needed, SEAT = m from it to the eyes of somebody who sits there
+const { min, max, hypot, ceil, abs } = Math, GRAIN = 0.05, WIDE = 0.2, FLAT = 0.12, LEAN = 0.66, SEAT = 0.83, STAIR = 0.25;   // LEAN = m, over something lower no hand is needed, SEAT = m from it to the eyes of somebody who sits there, STAIR = m, one step of stairs is lower
 const clamp = (x, a, b) => max(a, min(b, x)), mix = (a, b, k) => a + (b - a) * k;
 // From a to b in a time h with these speeds at both ends, [where, how quickly]
 function hermite(t, h, a, va, b, vb) {
@@ -46,9 +46,16 @@ export function findVault(walls, { x, y, z, dx, dz, speed = 0, eye = 1.65, low =
   }
   // Whether a body can be there, at least in a crouch, with its feet at h
   const fits = (u, h) => { const px = x + dx * u, pz = z + dz * u; return !close.some(b => b.max.y > h + FLAT && b.min.y < h + low + 0.1 && hypot(px - clamp(px, b.min.x, b.max.x), pz - clamp(pz, b.min.z, b.max.z)) < radius - 0.01); };
-  const base = height(0), least = max(base + (rolls ? ROLL.least : VAULT.least), y + 0.12), most = min(base, y) + (rolls ? back ? ROLL.back : ROLL.most : back ? VAULT.back.most : VAULT.most);
+  let base = height(0), least = max(base + (rolls ? ROLL.least : VAULT.least), y + 0.12);
+  const most = min(base, y) + (rolls ? back ? ROLL.back : ROLL.most : back ? VAULT.back.most : VAULT.most);
   let near = 0, top = 0, far = null;
-  while (near <= reach && (top = height(near)) < least) near += GRAIN;
+  // Stairs and slopes ahead are run up, only what stands on them is in the way. From their side they are a wall like any other
+  const stairs = close.some(b => b.stair);
+  for (let last = base; near <= reach; near += GRAIN, last = top) {
+    top = height(near);
+    if (stairs && top > last && top - last < STAIR) { const more = top - base; base = top; least += more; }
+    if (top >= least) break;
+  }
   if (near > reach || top > most) return null;
   for (let u = near; u <= near + deepest + 1e-6; u += GRAIN) {
     const h = height(u);
