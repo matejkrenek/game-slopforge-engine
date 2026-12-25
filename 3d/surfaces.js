@@ -43,7 +43,8 @@ export async function gradually(make, { spend = 7, calm = breath } = {}) {
   let made;
   try { made = make(); } finally { waiting = null; }
   let end = performance.now() + spend;
-  for (const job of jobs) while (!job.next().done) {
+  for (const job of jobs) for (let step; !(step = job.next()).done;) {
+    if (step.value) { await step.value; end = performance.now() + spend; continue; }   // a picture on its way
     const now = performance.now();
     if (now < end) continue;
     await calm();
@@ -52,6 +53,52 @@ export async function gradually(make, { spend = 7, calm = breath } = {}) {
   }
   return made;
 }
+
+// Photographed surfaces: one picture has the colours, the bumps (normal map of OpenGL) and at half the size the roughness, one under another. In the memory once for all materials that have it
+const sheets = new Map(), BLANK = [[128, 128, 128, 255], [128, 128, 255, 255], [200, 200, 200, 255]];
+function sheetAt(url) {
+  let sheet = sheets.get(url);
+  if (sheet) return sheet;
+  const parts = BLANK.map(() => ({ source: new THREE.Texture().source, users: new Set() }));
+  sheet = { parts, ready: (async () => {
+    const as = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
+    try {
+      const answer = await fetch(url);
+      if (!answer.ok) throw new Error(`${answer.status} ${url}`);
+      const whole = await createImageBitmap(await answer.blob(), as), w = whole.width;
+      const cut = await Promise.all([[0, w], [w, w], [2 * w, w / 2]].map(([y, size]) => createImageBitmap(whole, 0, y, size, size, { ...as, imageOrientation: 'flipY' })));
+      whole.close();
+      parts.forEach((p, i) => { p.source.data = cut[i]; });
+    } catch (e) {
+      console.error('A picture of a surface has not come', e);
+      parts.forEach((p, i) => { p.source.data = new ImageData(new Uint8ClampedArray(BLANK[i]), 1, 1); });
+      sheets.delete(url);   // the next one tries again
+    }
+    for (const p of parts) { for (const t of p.users) t.needsUpdate = true; p.users.clear(); }
+  })() };
+  sheets.set(url, sheet);
+  return sheet;
+}
+// A surface from a photograph: photoSurface({ metres: 2, sheet: url, mean: [r, g, b], tone: [r, g, b] })
+// mean = average colour of the picture as light, null = the colours are not used, tone = the one it should have as seen on the screen, so one photograph does for more surfaces. relief = how high the bumps are. The rest is as in makeSurface(). Inside of gradually() the picture is waited for
+export function photoSurface({ metres = 1, sheet: url, mean, tone, relief = 1, sharp = 8, close = 0, along, ...more }) {
+  const sheet = sheetAt(String(url)), waits = [];
+  const [color, bumps, rough] = sheet.parts.map((p, i) => {
+    const t = new THREE.Texture();
+    t.source = p.source; t.flipY = false; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1 / metres, 1 / metres); t.anisotropy = sharp;
+    if (i === 0) t.colorSpace = THREE.SRGBColorSpace;
+    if (p.source.data) t.needsUpdate = true; else { p.users.add(t); if (!waits.length) waits.push(sheet.ready); }
+    return t;
+  });
+  const material = new THREE.MeshStandardMaterial({ map: mean === null ? null : color, normalMap: bumps, roughnessMap: rough, roughness: 1, metalness: 0, normalScale: new THREE.Vector2(relief, relief), ...more });
+  if (tone) { material.color.setRGB(...tone, THREE.SRGBColorSpace); if (mean) { material.color.r /= mean[0]; material.color.g /= mean[1]; material.color.b /= mean[2]; } }
+  const jobs = [];
+  if (close) { closeUp(material, metres, close, along); jobs.push(makeGrain(square)); }
+  if (waits.length) jobs.push([Promise.all(waits)][Symbol.iterator]());
+  if (waiting) waiting.push(...jobs); else for (const job of jobs) for (const _ of job);
+  return material;
+}
+const square = (seed, cells, octaves, gain) => rough(seed, cells, cells, octaves, gain);
 
 // metres = size of the picture in the world, geometry then has its uv in metres (see box). size = pixels.
 // paint(p, x, y) fills p for each pixel: color [r, g, b] 0 to 1 as seen on the screen, height in metres, rough 0 to 1, metal 0 to 1.
@@ -68,7 +115,7 @@ export function makeSurface({ metres = 1, size = 512, paint, sharp = 8, close = 
     return t;
   };
   const map = texture(color, true), normalMap = texture(bump), roughnessMap = texture(mix), material = new THREE.MeshPhysicalMaterial({ map, normalMap, roughnessMap, roughness: 1, metalness: 0, ...more });
-  if (close) { closeUp(material, metres, close, along); const grain = makeGrain((seed, cells, octaves, gain) => rough(seed, cells, cells, octaves, gain)); if (waiting) waiting.push(grain); else for (const _ of grain); }
+  if (close) { closeUp(material, metres, close, along); const grain = makeGrain(square); if (waiting) waiting.push(grain); else for (const _ of grain); }
   // Stops after every row, so that it can be done in pieces
   function* work() {
     const height = new Float32Array(n), p = {};
