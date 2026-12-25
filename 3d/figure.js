@@ -330,7 +330,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
     const tight = wallsOf();
     if (!dressed) { dressed = true; contact.measure([...worn.values()].map(it => it.mesh), rig.SOLID, rig.sleeves); }
     rig.solid(one, contact);
-    contact.ground = posture.air ? -Infinity : one.position.y;
+    contact.ground = one.position.y - (posture.air ? posture.above ?? Infinity : 0);
     if (!posture.arms) { if (tight) legsOf(); return; }
     // Arms are where they were against the chest a moment ago
     const loose = posture.stunt ? one.body.pose.whole.own : 0;
