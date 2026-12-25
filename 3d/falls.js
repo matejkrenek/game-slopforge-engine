@@ -4,10 +4,10 @@
 import { track } from './moves/gait.js';
 
 export const FALLS = {
-  // Off the ground with both legs into somebody (kick-drop of strikes.js) and down on the back
+  // Both legs into somebody out of a jump (kick-drop of strikes.js) and down on the back. How high it flies comes from the jump
   drop: {
     time: 1.7, ground: 0.76, up: 0.98, over: 0.32,
-    eye: [[0, 1.62], [0.1, 1.46], [0.2, 1.5], [0.32, 1.32], [0.45, 1.18], [0.6, 0.78], [0.76, 0.4], [0.95, 0.42], [1.18, 0.78], [1.38, 1.06], [1.7, 1.62]],
+    eye: [[0, 1.62], [0.1, 1.5], [0.2, 1.34], [0.32, 1.1], [0.45, 0.95], [0.6, 0.68], [0.76, 0.4], [0.95, 0.42], [1.18, 0.78], [1.38, 1.06], [1.7, 1.62]],
     back: [[0, 0], [0.1, -0.05], [0.32, 0.36], [0.6, 0.52], [0.95, 0.55], [1.18, 0.12], [1.38, -0.16], [1.7, 0]],
     pitch: [[0, 0], [0.1, -0.05], [0.32, 0.05], [0.62, 0.22], [0.8, 0.02], [1.2, -0.06], [1.7, 0]], roll: [[0, 0], [0.32, 0.12], [0.76, 0.2], [0.98, 0.1], [1.4, -0.05], [1.7, 0]]
   },

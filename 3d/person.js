@@ -306,7 +306,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
   }
   function roll(dt) {
     const { name, fall } = tumble;
-    tumble.t += dt;
+    if (!air || tumble.t + dt < fall.ground - 0.08) tumble.t += dt;   // it does not lie down before the ground is there
     if (tumble.t >= fall.time) { tumble = null; return; }
     if (!tumble.landed && tumble.t >= fall.ground) { tumble.landed = true; dip.v -= 1; person.onFall?.(name); }
     fallAt(name, tumble.t, lies);
@@ -400,8 +400,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     if (p.y > top && vy > 0) { p.y = max(ground, top); vy = 0; }
     if (p.y > ground || vy > 0) return;
     p.y = ground; air = 0;
-    knees.v += vy * 0.55; dip.v += vy * 0.28;   // the body gives way, the hands more
-    person.onLand?.(-vy);
+    if (!tumble) { knees.v += vy * 0.55; dip.v += vy * 0.28; person.onLand?.(-vy); }   // the body gives way, the hands more
     vy = 0;
     if (slideWish) { slideWish = false; if (canSlide()) startSlide(); }
   }

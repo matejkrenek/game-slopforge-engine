@@ -17,7 +17,7 @@ export const KICKS = {
   knee: { id: 'kick-knee', time: 0.52, lands: 0.19, free: 0.36, go: 1.7, guard: 1, view: [-0.1, 0.04, 0.03] },         // the knee, for somebody right at the chest
   axe: { id: 'kick-axe', time: 0.9, lands: 0.44, free: 0.66, go: 1.2, guard: 0.8, view: [0.06, 0.02, 0.05] },          // up over the head and the heel down on it
   sweep: { id: 'kick-sweep', time: 0.84, lands: 0.36, free: 0.62, go: 1.2, guard: 0.7, view: [-0.16, 0.16, 0.08] },    // low over the ground, takes the feet away
-  drop: { id: 'kick-drop', time: 0.62, lands: 0.27, until: 0.46, free: 0.6, go: 6.2, guard: 0.6, view: [0, 0, 0], falls: 'drop' }   // out of a sprint: both soles into the chest, then down on the back. The body is in moves/floor.js
+  drop: { id: 'kick-drop', time: 0.62, lands: 0.27, until: 0.46, free: 0.6, go: 6.2, guard: 0.6, view: [0, 0, 0], falls: 'drop' }   // out of a jump in a sprint: both soles into the chest, then down on the back. The body is in moves/floor.js
 };
 
 // Pushing somebody away with the arms. The body behind them is in moves/shove.js, the hands belong to the game, because they hold its weapon
