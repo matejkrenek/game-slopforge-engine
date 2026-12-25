@@ -143,6 +143,7 @@ void main() {
     uv = vec2(p.x / aspect, p.y) + 0.5;
   }
   vec3 c = texture2D(map, uv).rgb;
+  // textureLod in all these branches: with texture2D the compiler runs them in every pixel, even when they are off
   if (rush > 0.0) {
     // Speed: edges are smeared away from the middle without a change of colours. It lasts, so it is finer than the daze and its noise is another one in every frame
     vec2 way = q * (rush + daze) * smoothstep(0.03, 0.4, dot(q, q)) * 0.09, split = way * 0.22 * daze / (rush + daze);
@@ -150,7 +151,7 @@ void main() {
     c = vec3(0.0);
     for (int i = 0; i < 14; i++) {
       vec2 at = uv - way * (float(i) + turn) / 14.0;
-      c += daze > 0.0 ? vec3(texture2D(map, at - split).r, texture2D(map, at).g, texture2D(map, at + split).b) : texture2D(map, at).rgb;
+      c += daze > 0.0 ? vec3(textureLod(map, at - split, 0.0).r, textureLod(map, at, 0.0).g, textureLod(map, at + split, 0.0).b) : textureLod(map, at, 0.0).rgb;
     }
     c /= 14.0;
   } else if (daze > 0.0) {
@@ -160,13 +161,13 @@ void main() {
     c = vec3(0.0);
     for (int i = 0; i < 6; i++) {
       vec2 at = uv - way * (float(i) + turn) / 6.0;
-      c += vec3(texture2D(map, at - way * 0.22).r, texture2D(map, at).g, texture2D(map, at + way * 0.22).b) / 6.0;
+      c += vec3(textureLod(map, at - way * 0.22, 0.0).r, textureLod(map, at, 0.0).g, textureLod(map, at + way * 0.22, 0.0).b) / 6.0;
     }
   }
   if (sharpen > 0.0) {
     // Smoothed edges and pictures of surfaces lose a little of their detail, this gives it back. Never lighter or darker than what is around, so nothing gets a rim
     vec2 dot_ = 1.0 / vec2(textureSize(map, 0));
-    vec3 a = texture2D(map, uv + vec2(dot_.x, 0.0)).rgb, b = texture2D(map, uv - vec2(dot_.x, 0.0)).rgb, e = texture2D(map, uv + vec2(0.0, dot_.y)).rgb, f = texture2D(map, uv - vec2(0.0, dot_.y)).rgb;
+    vec3 a = textureLod(map, uv + vec2(dot_.x, 0.0), 0.0).rgb, b = textureLod(map, uv - vec2(dot_.x, 0.0), 0.0).rgb, e = textureLod(map, uv + vec2(0.0, dot_.y), 0.0).rgb, f = textureLod(map, uv - vec2(0.0, dot_.y), 0.0).rgb;
     vec3 least = min(c, min(min(a, b), min(e, f))), most = max(c, max(max(a, b), max(e, f)));
     c = clamp(c + (c - (a + b + e + f) * 0.25) * sharpen, least, most);
   }
