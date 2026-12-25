@@ -26,7 +26,10 @@ const EYES = { belly: [0.35, 0.3], side: [0.37, 0.26], back: [0.47, 0.14], rests
 export function createLying() {
   const over = glide(0.42), eye = glide(0.3), ahead = glide(0.3);
   let feet = 0, last = -1, slow = 0, rest = 0, speed = 0;
-  const s = { on: false, k: 0, axis: 0, roll: 0, side: 'belly', phase: 0, way: 1, pace: 0, room: 2, spin: 0, eye: 0.35, ahead: 0.3 };
+  const s = { on: false, k: 0, axis: 0, roll: 0, side: 'belly', phase: 0, way: 1, pace: 0, room: 2, spin: 0, eye: 0.35, ahead: 0.3,
+    get spinning() { return s.spin !== 0; },
+    get least() { return mix(LYING.low[0], LYING.low[1], soft(abs(wrap(s.roll)) / (PI / 2) - 1)); }   // rad the eyes look down at most
+  };
   function eyes(pitch, dt) {
     const a = abs(wrap(s.roll)) / (PI / 2), k = a < 1 ? a : a - 1, from = a < 1 ? EYES.belly : EYES.side, to = a < 1 ? EYES.side : EYES.back, up = soft((pitch - 0.35) / 0.7) * max(0, a - 1);
     s.eye = eye.step(mix(mix(from[0], to[0], k), EYES.rests[0], up) - 0.05 * sin(min(PI, s.spin / 2)), dt); s.ahead = ahead.step(mix(mix(from[1], to[1], k), EYES.rests[1], up), dt);
@@ -41,7 +44,6 @@ export function createLying() {
     clear() { s.on = false; s.k = s.pace = s.spin = 0; },
     // A roll over the ground. o = 1 to the right of the body, -1 to its left
     turnOver(o) { if (s.spin || rest > 0 || s.k < 0.8) return false; s.spin = o * 2 * PI; return true; },
-    get spinning() { return s.spin !== 0; },
     // dx, dz = where it wants to go in the world, 0 = nowhere, v = how quickly it goes, axis and spin = of somebody who is led
     step(dt, { yaw, pitch, dx = 0, dz = 0, v = 0, aiming = false, axis = null, spin = 0 }) {
       s.k = max(0, min(1, s.k + (s.on ? dt / LYING.down : -dt / LYING.up)));
@@ -71,8 +73,7 @@ export function createLying() {
       return s;
     },
     // How quickly it crawls now: a push and a rest
-    pulse: () => 1 + 0.3 * sin(2 * s.phase) * s.pace,
-    get least() { return mix(LYING.low[0], LYING.low[1], soft(abs(wrap(s.roll)) / (PI / 2) - 1)); }
+    pulse: () => 1 + 0.3 * sin(2 * s.phase) * s.pace
   });
   return s;
 }
