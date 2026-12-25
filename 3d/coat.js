@@ -3,6 +3,9 @@
 //   const coat = createCoat(root, { bare: /spring|barrel/ });           materials of the model become its own and can be painted from now on, `own: true` = they already are nobody else's, scale = how many times larger the pattern is, for a large thing
 //   coat.add(object, { on: part, at: [x, y, z] });                       something fixed to it gets the same paint. on, at = the part of the weapon and the place on it in metres, so that the pattern goes on
 //   await coat.put(finish, texture => picture.ready(texture));            null = as it was made. The old one stays until the new one is on the graphics card
+//   await coat.put(finish, ready, 'barrel');                              only one area of it, coat.now.barrel = what is there
+// Areas are painted each on its own: 'body' is everything that is not named, 'things' is whatever add() brought, others are named by the weapon: `areas: { barrel: /^(barrel|gas_tube)$/, body: /^handguard$/ }`.
+// A part takes its children with it, except those that are named for another area. 'things' may be named too, for a scope that is a part of the model
 // finish: {
 //   map: address of the picture, its alpha: 1 = paint, 0 = special
 //   tile: metres of the weapon one picture covers (0.2)
@@ -12,6 +15,7 @@
 //   pearl: 0 to 1, how much the colour changes with the angle it is seen from (0)
 // }
 // Only materials with a picture of colours are painted: glass, lights and writing stay. bare = names of meshes, or of their parents, that are not painted. gun.coat of firearm.js is one of these
+// Parts of two areas that share a material get one each, which has the same pictures. copied(material, copy) = whoever changes the pictures of a material later has to change the copy too, see follow() in pieces.js
 import * as THREE from 'three';
 import { fileOf, pictureOf } from './pictures.js';
 
@@ -74,46 +78,58 @@ function painted(material, uniforms) {
   return material;
 }
 
-export function createCoat(root, { bare = null, own = false, scale = 1 } = {}) {
-  const map = { value: PLAIN }, how = { value: new THREE.Vector4(0.5, 0, 0.5, 0) }, more = { value: new THREE.Vector4() }, known = new WeakSet();
+export function createCoat(root, { bare = null, own = false, scale = 1, areas = {}, copied = null } = {}) {
+  const known = new WeakSet(), named = Object.entries(areas), list = {};
   const rests = new WeakMap();   // where the parts are while the weapon rests, for what is fixed to them later
-  let asked = 0, now = null, picture = null;
-  function add(object, { at = [0, 0, 0], on = null, bare: not = null, own: mine = own } = {}) {
+  // What one area is painted with. The numbers belong to all of its materials
+  for (const id of new Set(['body', 'things', ...Object.keys(areas)])) list[id] = { map: { value: PLAIN }, how: { value: new THREE.Vector4(0.5, 0, 0.5, 0) }, more: { value: new THREE.Vector4() }, asked: 0, now: null, picture: null };
+  function add(object, { at = [0, 0, 0], on = null, bare: not = null, own: mine = own, area: first = 'things' } = {}) {
     if (known.has(object)) return;
     known.add(object);
-    const uniforms = { coatMap: map, coatHow: how, coatMore: more, coatFrom: { value: new THREE.Vector3(...at).add(rests.get(on) ?? v.set(0, 0, 0)) } }, copies = new Map(), { parent } = object;
+    const coatFrom = { value: new THREE.Vector3(...at).add(rests.get(on) ?? v.set(0, 0, 0)) }, copies = new Map(), { parent } = object;   // copies: material: { area: the one it has there }
     parent?.remove(object);   // its own space, wherever it hangs now
     object.updateMatrixWorld(true);
     if (object === root) root.traverse(o => rests.set(o, root.worldToLocal(o.getWorldPosition(new THREE.Vector3()))));
-    (function walk(o) {
-      if (not?.test(o.name) || ROUND.test(o.name)) return;
-      if (o.isMesh && o.material.map && !o.isInstancedMesh) {
-        place(o, object);
-        if (!copies.has(o.material)) copies.set(o.material, painted(mine ? o.material : o.material.clone(), uniforms));
-        o.material = copies.get(o.material);
+    function materialFor(from, area) {
+      if (!copies.has(from)) copies.set(from, { before: from.onBeforeCompile, key: from.customProgramCacheKey, areas: {} });
+      const { before, key, areas: made } = copies.get(from);
+      if (made[area]) return made[area];
+      let material = from;
+      if (!mine || Object.keys(made).length) {
+        material = from.clone();
+        if (Object.hasOwn(from, 'onBeforeCompile')) Object.assign(material, { onBeforeCompile: before, customProgramCacheKey: key });
+        copied?.(from, material);
       }
-      o.children.forEach(walk);
-    })(object);
+      const { map, how, more } = list[area];
+      return made[area] = painted(material, { coatMap: map, coatHow: how, coatMore: more, coatFrom });
+    }
+    (function walk(o, area) {
+      if (not?.test(o.name) || ROUND.test(o.name)) return;
+      if (object === root) area = named.find(([, names]) => names.test(o.name))?.[0] ?? area;
+      if (o.isMesh && o.material.map && !o.isInstancedMesh) { place(o, object); o.material = materialFor(o.material, area); }
+      for (const child of o.children) walk(child, area);
+    })(object, first);
     parent?.add(object);
   }
-  add(root, { bare });
+  add(root, { bare, area: 'body' });
+  async function lay(it, finish, ready) {
+    if (finish === it.now) { it.asked++; return; }
+    const mine = ++it.asked, next = finish && pictureOf(fileOf(finish.map), true);
+    if (next) {
+      try { const texture = await next.take(); await ready?.(texture); } catch (e) { next.drop(); throw e; }
+      if (mine !== it.asked) { next.drop(); return; }
+    }
+    it.picture?.drop(); it.picture = next; it.now = finish;
+    const { tile = 0.2, rough = [0.5, 0.5], metal = [0, 0], worn = 0.5, glow = 0, pearl = 0 } = finish ?? {};
+    it.map.value = next?.now ?? PLAIN;
+    it.how.value.set(rough[0], metal[0], rough[1], metal[1]);
+    it.more.value.set(finish ? 1 / (tile * scale) : 0, worn, glow, pearl);
+  }
   return {
-    add,
-    get now() { return now; },
-    async put(finish, ready = null) {
-      if (finish === now) { asked++; return; }
-      const mine = ++asked, next = finish && pictureOf(fileOf(finish.map), true);
-      if (next) {
-        try { const texture = await next.take(); await ready?.(texture); } catch (e) { next.drop(); throw e; }
-        if (mine !== asked) { next.drop(); return; }
-      }
-      picture?.drop(); picture = next; now = finish;
-      const { tile = 0.2, rough = [0.5, 0.5], metal = [0, 0], worn = 0.5, glow = 0, pearl = 0 } = finish ?? {};
-      map.value = next?.now ?? PLAIN;
-      how.value.set(rough[0], metal[0], rough[1], metal[1]);
-      more.value.set(finish ? 1 / (tile * scale) : 0, worn, glow, pearl);
-    },
-    dispose() { asked++; picture?.drop(); picture = null; }
+    add, areas: Object.keys(list),
+    get now() { return Object.fromEntries(Object.entries(list).map(([id, it]) => [id, it.now])); },
+    async put(finish, ready = null, area = null) { await Promise.all((area ? [list[area]] : Object.values(list)).map(it => it && lay(it, finish, ready))); },
+    dispose() { for (const it of Object.values(list)) { it.asked++; it.picture?.drop(); it.picture = null; } }
   };
 }
 // Two steps ahead: warm only downloads the picture, prepare also unpacks it, for a finish that is about to be chosen
