@@ -33,6 +33,7 @@ h1{padding:0 12px;line-height:38px;background:var(--head)}
 .row>button:first-child{flex:1;justify-content:flex-start;width:100%;overflow:hidden}
 .row>button:first-child>span{overflow:hidden;text-overflow:ellipsis}
 .row>button:last-child:not(:first-child){padding:0 8px;color:var(--dim)}
+.row.off>button:first-child{opacity:.45}
 .row:hover{background:var(--hover)}
 .row.on{background:var(--pick);color:#fff;font-weight:600}
 .row.on button{color:inherit}
