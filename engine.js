@@ -144,5 +144,5 @@ export { loadDrafts, openLook, prepareModel, preparePiece, warmModel, warmPiece 
 export { breath, gradually, later, makeSurface, pace, photoSurface, rough, tiled } from './3d/surfaces.js';
 export { box, turned } from './3d/shapes.js';
 // Multiplayer straight between browsers (net/)
-export { RoomError, createRoom, invitation, inviteLink, joinRoom } from './net/room.js';
+export { RoomError, createRoom, findRoom, invitation, inviteLink, joinRoom } from './net/room.js';
 export { createTrail } from './net/trail.js';
