@@ -16,7 +16,8 @@ const JOINTS = [['Knuckle', -40, 90], ['Middle joint', -15, 100], ['Last joint',
 export function createGripsView({ weapon, nodes, root, scene, changed, panel }) {
   const { hands: about, mechanics } = weapon, machine = mechanics && createWeapon(mechanics).set({ rounds: mechanics.magazine.rounds, chamber: true });
   let on = false, hands = null, loading = null, id = about.grips[0].id, grip = null, finger = 'index', stop = -1, live = null, solid = null, note = '', gone = false, played = null, arms = null, known = about.grips, edited = false;
-  const other = side => side === 'left' ? 'right' : 'left', saved = name => known.find(g => g.id === name);
+  let over = [];   // grips that something on the weapon brings, they are changed in its file and not saved here
+  const other = side => side === 'left' ? 'right' : 'left', brought = name => over.find(g => g.id === name), saved = name => brought(name) ?? known.find(g => g.id === name);
   const store = openGrips(weapon.id, about.grips, list => { known = list; for (const g of list) if (g.id !== id) hands?.add(g); if (!edited) choose(id, false); if (hands) { apply(); panel(); } }, text => { note = text; panel(); });
 
   const skin = about.skins ? openSkin(about.skins, () => { if (hands) dress().then(() => { if (!gone) { changed(); panel(); } }); }) : null;
@@ -41,7 +42,7 @@ export function createGripsView({ weapon, nodes, root, scene, changed, panel }) 
   }
   function apply() {
     if (!hands || !on) return;
-    hands.add(grip);
+    if (brought(id)) hands.replace(over.map(g => g.id === id ? grip : g)); else hands.add(grip);
     hands.hold(grip.hand, id, { time: 0 });
     hands.hold(other(grip.hand), grip.touch?.[0] ?? null, { time: 0 });
     hands.finger = stop >= 0 || (live?.trigger.touch ?? 0) > 0;
@@ -74,6 +75,7 @@ export function createGripsView({ weapon, nodes, root, scene, changed, panel }) 
       arms.root.visible = false;
       scene.add(arms.root);
       hands = createHands(arms, known, name => nodes[name] ?? root);
+      hands.replace(over);
       hands.life = 0;   // still, to look at
       if (skin?.now.model) await dress();
     });
@@ -162,8 +164,8 @@ export function createGripsView({ weapon, nodes, root, scene, changed, panel }) 
         button('How deep', () => work(() => {}))),
       line,
       el('div', { className: 'w-buttons' },
-        button('Save', () => { edited = false; store.save(structuredClone(grip)); }),
-        button('Back to original', () => { edited = false; store.reset(grip); choose(id); }),
+        ...brought(id) ? [] : [button('Save', () => { edited = false; store.save(structuredClone(grip)); })],
+        button('Back to original', () => { edited = false; if (!brought(id)) store.reset(grip); choose(id); }),
         button('Copy', () => navigator.clipboard.writeText(JSON.stringify(grip)).then(() => { note = 'Copied'; }, () => { note = 'The browser did not allow copying'; }).then(panel)))
     );
     return box;
@@ -171,6 +173,8 @@ export function createGripsView({ weapon, nodes, root, scene, changed, panel }) 
   return {
     get on() { return on; }, get grip() { return grip; }, get hands() { return hands; }, get store() { return store; },
     turnOn, choose, load, follow, place, pose, draw, measure() { measure(); return note; },
+    // Grips of what is on the weapon take the place of its own ones, see replace() in grips.js
+    replace(list) { if (!list.length && !over.length) return; over = list; hands?.replace(over); choose(id); },
     // Trigger finger: which of its shapes is shown, -1 = off the trigger
     trigger(i) { finger = FINGERS.find(f => grip.fingers[f]?.by === 'trigger') ?? finger; stop = i; solid = null; apply(); panel(); },
     get show() { return on && !played && grip?.show || null; },

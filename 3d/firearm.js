@@ -334,6 +334,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
         (option.parent ? nodes[option.parent] : gun.root).add(object);
         attached.set(slot, { option, object });
       }
+      hands?.replace([...attached.values()].flatMap(a => a.option.grips ?? []));
       // The end of the device is the new muzzle. `on: false` = it is only in the hand yet
       const s = fitted = [...attached.values()].find(a => a.option.device && a.option.on !== false) ?? null;
       if (s?.option.device !== can?.spec) can = s ? deviceOf(s.option.device) : null;   // the same one stays warm
