@@ -43,7 +43,11 @@ export function seeded(seed) {
   return { move: { x: Math.sin(a), y: -Math.cos(a) }, vary: [off(12.9898), off(78.233), off(37.719)] };
 }
 export const flightOf = (vy, over) => (vy + Math.sqrt(Math.max(0, vy * vy + 2 * G * Math.max(0, over)))) / G;   // s until it is down
-export const startStunt = (kind, { n = 1, vary = [0, 0, 0], side = 1, x = 0, z = -1, yaw = 0, speed = 0, high = 0, seed = 0 } = {}) => ({ kind, id: kind.id, n, seed, vary, side: side || 1, t: 0, speed, high, x, z, yaw, off: false, air: 0, left: 0, u: 0, landed: -1, over: 0, middle: STANDS, loose: 0 });
+export const startStunt = (kind, { n = 1, vary = [0, 0, 0], side = 1, x = 0, z = -1, yaw = 0, speed = 0, high = 0, seed = 0 } = {}) => {
+  const s = { kind, id: kind.id, n, seed, vary, side: side || 1, t: 0, speed, high, x, z, yaw, off: false, air: 0, left: 0, u: 0, landed: -1, over: 0, middle: STANDS, loose: 0 };
+  s.middle = kind.middle?.(s) ?? STANDS;
+  return s;
+};
 // One step of its clock. flying = the feet are off the ground, vy m/s up, over = m over it. false = it is over
 export function stepStunt(s, dt, flying, vy, over) {
   const { kind } = s;
