@@ -162,8 +162,8 @@ export const vault = () => {
         high[side] = clamp(want, high[side] - b.dt * SINKS, high[side] + b.dt * RISES);
         held[side] = clamp(soft(short / 0.1), held[side] - b.dt * 9, held[side] + b.dt * 9);
         up = max(up, min(up + high[side], most));
-        const wait = d * (near - CLEAR - u) - (d > 0 ? TOE : -HEEL);   // the end of the boot is at the thing
-        if (far === null && held[side] > 0 && d * (ahead - wait) > 0) ahead = mix(ahead, d > 0 ? max(wait, hu - 0.3) : min(wait, hu + 0.4), held[side]);
+        const first = side === 'R' && !sits, wait = d * (near - CLEAR - u) - (d > 0 ? TOE : -HEEL);   // the end of the boot is at the thing
+        if ((far === null || first && t < plan.at.near) && held[side] > 0 && d * (ahead - wait) > 0) ahead = mix(ahead, d > 0 ? max(wait, hu - 0.3) : min(wait, hu + 0.4), held[side]);
         at.up = up; at.ahead = ahead; heel(at, b, hu); pitch = at.pitch;
       }
       f.x = x * c - ahead * s; f.z = -x * s - ahead * c; f.y = up - ankle;
