@@ -15,7 +15,9 @@ export const rush = () => {
       p.eyes.z -= f * (f > 0 ? 0.1 : 0.14); p.eyes.x += s * 0.07; p.eyes.y -= stop * 0.1 + Math.abs(s) * 0.03 + Math.max(0, f) * 0.03;
       p.pelvis.pitch -= f * (f > 0 ? 0.2 : 0.02); p.chest.pitch -= f * (f > 0 ? 0.24 : 0.12);
       p.pelvis.roll -= s * 0.16; p.chest.roll -= s * 0.22; p.head.roll -= s * 0.08;
-      p.hands.y -= stop * 0.02;
+      // The weapon is heavy: it goes on when the body stops, and the head nods. Into a turn the shoulders go first
+      p.hands.y -= stop * 0.035; p.hands.z -= stop * 0.035;
+      if (!b.own) { p.head.pitch -= stop * 0.09; p.chest.yaw += clamp(spin * 0.045, -0.2, 0.2) * calm * b.moving * b.haste; }
       const brake = stop * (1 - b.moving);   // the front leg is thrown ahead against it
       p.L.z -= brake * 0.24; p.R.z += brake * 0.06; p.R.pitch -= brake * 0.4;
     }

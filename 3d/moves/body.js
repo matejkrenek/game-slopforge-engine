@@ -33,7 +33,7 @@ import { MOVES } from './index.js';
 import { clearPose, copyPose, createPose, farPose, mixPose } from './pose.js';
 
 const { sin, cos, min, max, abs, sqrt, PI, exp, hypot, round } = Math, SIDES = [['R', 1], ['L', -1]];
-const TURN = 0.6, STEP = 0.24, LIFT = 0.07, HEEL = 0.055, BALL = 0.135, KNEE = 0.06, FAR = 1, UPRIGHT = -0.2, BOW = 0.7, TOES = 0.13, BEHIND = 0.3, UNDER = 0.12;   // rad, s and m of a step on the spot, m from the ankle back to the heel and forward to the ball, how high the middle of a knee is that lies on the ground, m of a leap that is no walking, rad the player's body bows at most for looking down, share of a bow that is left of it, m its feet stand further ahead: so its chest does not cover its legs and shoes, m the body goes back and down when it is turned away from where the eyes look
+const TURN = 0.6, STEP = 0.24, LIFT = 0.07, HEEL = 0.055, BALL = 0.135, KNEE = 0.06, FAR = 1, UPRIGHT = -0.2, BOW = 0.7, TOES = 0.13, BEHIND = 0.3, UNDER = 0.12, WAIST = 0.75;   // rad, s and m of a step on the spot, m from the ankle back to the heel and forward to the ball, how high the middle of a knee is that lies on the ground, m of a leap that is no walking, rad the player's body bows at most for looking down, share of a bow that is left of it, m its feet stand further ahead: so its chest does not cover its legs and shoes, m the body goes back and down when it is turned away from where the eyes look, rad the chest turns behind a long weapon against hips that slide elsewhere
 const PASS = { wide: 0.11, long: 0.1, full: 0.1, from: 0.42 };   // m between the ankles of a leg that passes the other one, so much more with the foot across the way, and how far before and after that it goes around
 const wrap = a => a - round(a / (2 * PI)) * 2 * PI;
 const yaws = { R: 0, L: 0 };
@@ -87,7 +87,7 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
     b.stunt = stunt && Object.assign(b.stunt ?? {}, stunt, { x: stunt.x * c - stunt.z * s, z: stunt.x * s + stunt.z * c, yaw: wrap(stunt.yaw - one.yaw) });
     b.lie = lie && Object.assign(b.lie ?? {}, { k: lie.k, on: lie.on, roll: lie.roll, spin: lie.spin, phase: lie.phase, pace: lie.pace, way: lie.way, room: lie.room / k, axis: wrap(lie.axis - one.yaw) });
     b.eyeY = (one.posture.eyes.y - y) / k; b.looks = pitch;
-    b.blade += (blade * (1 - slide) * (b.own || vault || strike || tumble || stunt || lie ? 0 : 1) - b.blade) * (fresh ? 1 : ease(7));
+    b.blade += (blade * (1 - 0.35 * slide * aim) * (b.own || vault || strike || tumble || stunt || lie ? 0 : 1) - b.blade) * (fresh ? 1 : ease(7));
     b.grip += (grip - b.grip) * (fresh ? 1 : ease(10));
     if (air && !b.flying) { b.airTime = 0; from = lastY; b.vy = 0; }
     if (air) { b.vy = one.posture.vy ?? clamp((y - lastY) / dt, -12, 12); b.airTime += dt; b.high = y - from; b.over = (one.posture.above ?? max(0, b.high)) / k; b.fell = max(0, -b.vy); } else { if (b.flying) b.landed = 0; else b.landed += dt; b.vy = b.high = b.over = 0; }
@@ -246,7 +246,8 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
       if (k > 0) mixPose(pose, next, k);
     });
     // Behind a long weapon the left shoulder and hip go ahead
-    pose.chest.yaw -= b.blade; pose.pelvis.yaw -= b.blade * 0.5;
+    pose.chest.yaw -= b.blade; pose.pelvis.yaw -= b.blade * 0.5 * (1 - b.slide);   // in a slide the hips go with the knees
+    if (b.blade > 0 && b.slide > 0) pose.chest.yaw = max(pose.chest.yaw, min(pose.chest.yaw + b.blade, pose.pelvis.yaw - WAIST));
     if (b.own) {
       const { eyes, hands, chest } = pose, free = b.lie || b.stunt?.kind.placed, ahead = b.tumble || free ? 0 : TOES * (1 - b.moving * b.haste) * (1 - b.air);
       eyes.x = eyes.y = eyes.z = hands.x = hands.y = hands.z = hands.pitch = hands.yaw = hands.roll = 0;
