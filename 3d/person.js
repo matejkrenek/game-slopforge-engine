@@ -639,7 +639,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     if (!air && !led) walled.length = 0;
     const s = sin(person.yaw), c = cos(person.yaw), x = move.x * c + move.y * s, z = -move.x * s + move.y * c, { position: p } = person;
     if (wallrun) {
-      const before = Math.floor(wallrun.steps), on = stepWallrun(wallrun, dt, walls, { x: p.x, y: p.y, z: p.z, wx: x, wz: z, v: led ? Math.hypot(led.vx, led.vz) : vx * wallrun.x + vz * wallrun.z, led: !!led }), now = Math.floor(wallrun.steps);
+      const before = Math.floor(wallrun.steps), on = stepWallrun(wallrun, dt, walls, { x: p.x, y: p.y, z: p.z, wx: x, wz: z, v: led ? led.vx * wallrun.x + led.vz * wallrun.z : vx * wallrun.x + vz * wallrun.z, led: !!led }), now = Math.floor(wallrun.steps);
       if (now > before) { dip.v -= 0.3; person.onWallStep?.(wallrun, now & 1); }
       astray = on ? 0 : astray + dt;
       if (led ? !led.walling && wallrun.t > 0.25 || !led.air && wallrun.t > 0.25 : !wallFree() || astray > (wallrun.t < wallrun.time ? 0.05 : 0)) endWall();
