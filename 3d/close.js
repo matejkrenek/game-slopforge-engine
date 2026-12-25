@@ -16,7 +16,7 @@ after('map_fragment', `#if defined( CLOSE ) && defined( USE_MAP )
 {
   vec2 at = vMapUv * float( CLOSE_METRES ), along = at * CLOSE_ALONG;
   closeNear = 1.0 - smoothstep( 1.5, 7.0, length( vViewPosition ) );
-  float stain = texture2D( closeMap, at * 0.137 ).a + texture2D( closeMap, at.yx * 0.061 ).a - 1.0;
+  float stain = ( texture2D( closeMap, at * 0.093 ).a - 0.5 ) * 1.5;
   closeGrain = vec4( 0.0 );
   if ( closeNear > 0.0 ) closeGrain = ( ( texture2D( closeMap, along * 2.7 ) - 0.5 ) + ( texture2D( closeMap, along * 0.83 + 0.37 ) - 0.5 ) * 0.8 ) * closeNear;
   closeGrain.a = stain;
