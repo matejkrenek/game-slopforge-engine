@@ -12,6 +12,7 @@
 //   crouch, slide, lean, pitch, aim, carry (1 = the weapon is lowered in a hurry) as in person.js, onward = wants to run, also in a slide
 //   vault = null, or how it goes over a thing, see vault.js of the engine: { plan, t: s since the beginning, u: metres gone, left: s to the end, y: height of its feet in the world, yaw: where the way goes, seen from the figure }
 //   strike = null or what it strikes with, see strikes.js: { kind, t: s since the beginning, n: which one it is }, thrown 0 to 1 = it was thrown off its balance and only stumbles
+//   tumble = null, or how it falls and gets up, see falls.js: { name, fall, t: s since the beginning, n, vary, yaw: where its front is, seen from the figure }
 //   kneel 0 to 1, how much of it rests on the right knee, see crouch.js
 //   grip = m the right wrist is in front of the eyes, a rifle is held further than a pistol
 //   which foot is in the air: cycle(b.phase, o) of gait.js says for each one how far it is since it landed
@@ -37,18 +38,18 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
   const feet = Object.fromEntries(SIDES.map(([s]) => [s, { x: 0, z: 0, y: 0, yaw: 0, held: false, step: -1, fx: 0, fz: 0, fyaw: 0, ox: 0, oz: 0, oyaw: 0 }]));   // held at x, z; step = how long it steps from fx, fz; ox, oz = how far from its place it was when it began to swing
   const b = {
     dt: 0, time: 0, sides: SIDES, size: { hip, upper, lower, ankle, eyes, thigh: at.thigh_R.x, drop: at.thigh_R.y }, own: false, speed: 0, vx: 0, vz: 0, gx: 0, gz: -1, gust: { x: 0, z: 0 }, spin: 0, phase: 0, long: 0.74, moving: 0, haste: 0, skip: 0,
-    crouch: 0, kneel: 0, slide: 0, lean: 0, pitch: 0, aim: 0, carry: 0, grip: 0.4, onward: false, vault: null, strike: null, thrown: 0, air: 0, flying: false, airTime: 0, vy: 0, high: 0, over: 0, landed: 9, fell: 0, hips: { x: 0, y: hip, z: 0 }, feet: { R: { x: 0, y: 0, z: 0 }, L: { x: 0, y: 0, z: 0 } }
+    crouch: 0, kneel: 0, slide: 0, lean: 0, pitch: 0, aim: 0, carry: 0, grip: 0.4, onward: false, vault: null, strike: null, tumble: null, thrown: 0, air: 0, flying: false, airTime: 0, vy: 0, high: 0, over: 0, landed: 9, fell: 0, hips: { x: 0, y: hip, z: 0 }, feet: { R: { x: 0, y: 0, z: 0 }, L: { x: 0, y: 0, z: 0 } }
   };
   let fresh = true, before = 0, facing = 0, lx = 0, lz = 0, lastY = 0, from = 0, looks = 0, ax = 0, az = 0, going = 0;   // speed a moment ago in the world, where the figure was
 
   function clear() {
     fresh = true; dip.x = dip.v = going = 0;
-    Object.assign(b, { vault: null, strike: null, thrown: 0, kneel: 0, moving: 0, haste: 0, skip: 0, spin: 0, air: 0, flying: false, airTime: 0, vy: 0, high: 0, over: 0, landed: 9, fell: 0, time: 0 });
+    Object.assign(b, { vault: null, strike: null, tumble: null, thrown: 0, kneel: 0, moving: 0, haste: 0, skip: 0, spin: 0, air: 0, flying: false, airTime: 0, vy: 0, high: 0, over: 0, landed: 9, fell: 0, time: 0 });
     for (const f of Object.values(feet)) { f.held = false; f.step = -1; f.ox = f.oz = f.oyaw = 0; }
     for (const move of moves) move.clear?.();
   }
   function read(dt, one) {
-    const { crouch = 0, slide = 0, lean = 0, pitch = 0, aim = 0, carry = 0, air = false, grip = 0.4, onward = false, vault = null, strike = null, thrown = 0, gait } = one.posture, k = one.scale, ease = x => 1 - exp(-dt * x), s = sin(one.yaw), c = cos(one.yaw), { x, y, z } = one.position;
+    const { crouch = 0, slide = 0, lean = 0, pitch = 0, aim = 0, carry = 0, air = false, grip = 0.4, onward = false, vault = null, strike = null, tumble = null, thrown = 0, gait } = one.posture, k = one.scale, ease = x => 1 - exp(-dt * x), s = sin(one.yaw), c = cos(one.yaw), { x, y, z } = one.position;
     if (hypot(x - ax, z - az) > FAR && !fresh) clear();
     if (fresh) { facing = one.yaw; before = gait.phase; lx = one.vx; lz = one.vz; lastY = y; }
     ax = x; az = z;
@@ -70,6 +71,7 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
     Object.assign(b, { crouch: clamp(crouch, 0, 1), slide, lean, pitch: b.own ? max(UPRIGHT, pitch) : pitch, aim, carry, onward, strike, thrown });
     looks = pitch;
     b.vault = vault && { plan: vault.plan, t: vault.t, u: vault.u, left: vault.left, y, yaw: wrap(Math.atan2(-vault.plan.dx, -vault.plan.dz) - one.yaw) };
+    b.tumble = tumble && Object.assign(b.tumble ?? {}, tumble, { yaw: wrap(tumble.yaw - one.yaw) });
     b.grip += (grip - b.grip) * (fresh ? 1 : ease(10));
     if (air && !b.flying) { b.airTime = 0; from = lastY; b.vy = 0; }
     if (air) { b.vy = one.posture.vy ?? clamp((y - lastY) / dt, -12, 12); b.airTime += dt; b.high = y - from; b.over = (one.posture.above ?? max(0, b.high)) / k; b.fell = max(0, -b.vy); } else { if (b.flying) b.landed = 0; else b.landed += dt; b.vy = b.high = b.over = 0; }
@@ -140,7 +142,7 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
       if (k > 0) { copyPose(next, pose); move.pose(next, b); mixPose(pose, next, k); }
     }
     if (b.own) {
-      const { eyes, hands, chest } = pose, ahead = TOES * (1 - b.moving * b.haste) * (1 - b.air);
+      const { eyes, hands, chest } = pose, ahead = b.tumble ? 0 : TOES * (1 - b.moving * b.haste) * (1 - b.air);
       eyes.x = eyes.y = eyes.z = hands.x = hands.y = hands.z = hands.pitch = hands.yaw = hands.roll = 0;
       chest.pitch = max(chest.pitch, chest.pitch * BOW);
       pose.R.z -= ahead; pose.L.z -= ahead;

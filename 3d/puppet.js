@@ -6,6 +6,7 @@
 // one.targets = meshes for gun.target(), one for each part, `userData.part` is its name. They are not drawn, but marks on them are
 import * as THREE from 'three';
 import { spring } from './spring.js';
+import { fallAt, fallOf, FALLS } from './falls.js';
 import { createBody } from './moves/body.js';
 import { createFlinch } from './flinch.js';
 import { createRagdoll } from './ragdoll.js';
@@ -49,7 +50,8 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
   function create() {
     const P = Object.fromEntries(PARTS.map(n => [n, new THREE.Vector3()])), Q = Object.fromEntries(PARTS.map(n => [n, new THREE.Quaternion()])), was = Object.fromEntries(PARTS.map(n => [n, new THREE.Vector3()]));
     const S = Object.fromEntries(['turn'].map(n => [n, spring(90, 11)])), root = new THREE.Quaternion(), foot = new THREE.Vector3(), knee = new THREE.Vector3(), bend = new THREE.Vector3();
-    let doll = null, phase = 0, step = 0, blow = -1, landed = false, moving = 0, haste = 0, near = 0, last = 1 / 60, habit = {}, steady = false, down = 0, tries = 0;   // s it lies, how many times it was helped down
+    const lies = {}, old = { p: Object.fromEntries(PARTS.map(n => [n, new THREE.Vector3()])), q: Object.fromEntries(PARTS.map(n => [n, new THREE.Quaternion()])) };   // where the eyes are in a fall, the pose when it began or ended
+    let fallen = null, falls = 0, fade = 1, doll = null, phase = 0, step = 0, blow = -1, landed = false, moving = 0, haste = 0, near = 0, last = 1 / 60, habit = {}, steady = false, down = 0, tries = 0;   // s it lies, how many times it was helped down
     const body = createBody({ at, hip: HIP, upper: UPPER, lower: LOWER, ankle: ANKLE, eyes: EYES }), reached = Object.fromEntries(['R', 'L'].map(s => [s, { elbow: new THREE.Vector3(), wrist: new THREE.Vector3(), palm: new THREE.Vector3() }]));
     const flinch = createFlinch(LIVELY), T = JOINTS.map(() => new THREE.Vector3()), N = JOINTS.map(() => new THREE.Vector3());   // where the points are by the animation, and with what blows did
     const one = {
@@ -68,7 +70,16 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
       get middle() { return P.chest; },
       // Speed over the ground, the legs follow it. Where it goes and what is in its way is up to the game
       move(vx, vz, dt) { one.vx = vx; one.vz = vz; one.position.x += vx * dt; one.position.z += vz * dt; },
-      strike() { if (blow < 0 && !doll) { blow = 0; landed = false; habit.hand = -habit.hand; } },
+      // Off its feet at this speed and up again on its own, see falls.js, for a figure without a person. It is moved by the game meanwhile, `down` = it lies or gets up. vary = [-1 to 1, three times]: how this fall differs from others
+      knock(vx, vz, vary = [0, 0, 0]) {
+        if (doll || fallen) return;
+        const name = fallOf(one.yaw, vx, vz);
+        one.vx = vx; one.vz = vz; blow = -1; body.clear(); keep();
+        fallen = { name, fall: FALLS[name], t: 0, n: ++falls, vary, yaw: one.yaw };
+        one.posture = { eyes: new THREE.Vector3(), pitch: 0, gait: { phase: 0, moving: 0, vx: 0, vz: 0 }, tumble: fallen, arms: null };
+      },
+      get down() { return !!fallen; },
+      strike() { if (blow < 0 && !doll && !fallen) { blow = 0; landed = false; habit.hand = -habit.hand; } },
       // How the blows moved what is in both hands: { from, to: middle between the wrists, turn }, null = not at all
       given: null,
       get steady() { return steady; }, set steady(on) { steady = on; },   // true = it never steps aside after a blow
@@ -114,7 +125,7 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
       return o;
     });
     one.reset = ({ x = 0, z = 0, yaw = 0, scale = 1, color = '#fff' } = {}) => {
-      doll = null; blow = -1; near = moving = haste = 0; phase = Math.random() * 6; step = Math.floor(phase / PI);
+      doll = fallen = null; fade = 1; blow = -1; near = moving = haste = 0; phase = Math.random() * 6; step = Math.floor(phase / PI);
       one.position.set(x, 0, z); one.yaw = yaw; one.scale = scale; one.color.set(color); one.vx = one.vz = one.look = one.reach = one.sunk = 0; one.data = {}; one.posture = null; body.clear();
       for (const s of Object.values(S)) s.x = s.v = 0;
       flinch.clear(); one.given = null;
@@ -128,7 +139,8 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
     function walk(dt) {
       const speed = one.speed / one.scale, s = sin(one.yaw), c = cos(one.yaw), gx = speed > 0.05 ? (one.vx * c - one.vz * s) / one.speed : 0, gz = speed > 0.05 ? (one.vx * s + one.vz * c) / one.speed : -1;
       for (const x of Object.values(S)) x.step(dt);
-      if (one.posture) { stand(dt); return; }
+      if (fallen) tumble(dt);
+      if (one.posture) { stand(dt); settle(dt); return; }
       moving += (min(1, speed / 1.2) - moving) * (1 - exp(-dt * 8));
       haste += (max(0, min(1, (speed - 1.6) / 2.6)) - haste) * (1 - exp(-dt * 6));
       near += (one.reach - near) * (1 - exp(-dt * 7));
@@ -170,7 +182,23 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
         along(Q[shin], knee, foot, w); P[sole].copy(foot);
         Q[sole].setFromEuler(e.set((on ? (k < 0.2 ? 0.25 * (1 - k * 5) : k > 0.6 ? -(k - 0.6) * 1.5 : 0) : mix(-0.6, 0.25, f) - lift) * moving, -o * 0.12, 0, 'YXZ'));
       }
-      toWorld();
+      toWorld(); settle(dt);
+    }
+    // --- Down and up again without a person. The way in and out of it goes over in a moment from the last pose
+    function keep() { for (const n of PARTS) { old.p[n].copy(P[n]).sub(one.position); old.q[n].copy(Q[n]); } fade = 0; }
+    function settle(dt) {
+      if (fade >= 1) return;
+      fade = min(1, fade + dt / 0.16);
+      const k = 1 - soft(fade);
+      for (const n of PARTS) { P[n].lerp(v.copy(old.p[n]).add(one.position), k); Q[n].slerp(old.q[n], k); }
+    }
+    function tumble(dt) {
+      fallen.t += dt;
+      if (fallen.t >= fallen.fall.time) { fallen = null; one.posture = null; keep(); return; }
+      fallAt(fallen.name, fallen.t, lies);
+      const { eyes } = one.posture, back = lies.back * one.scale;
+      eyes.set(one.position.x + back * sin(fallen.yaw), one.position.y + lies.eye * one.scale, one.position.z + back * cos(fallen.yaw));
+      one.yaw = fallen.yaw;
     }
     function toWorld() {
       root.setFromAxisAngle(v.set(0, 1, 0), one.yaw);

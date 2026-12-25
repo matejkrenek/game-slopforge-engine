@@ -3,7 +3,8 @@
 // A kind = { id, time: s it takes, lands: s when it hits, free: s from when the next one may begin, go: m/s the body goes into it, guard: 0 to 1 how close to the chest the weapon is held meanwhile,
 //   view: [up, left, roll to the left] in radians, what the head of the player does in it, hands: true = the hands strike, so the weapon can do nothing,
 //   around: true = the whole body goes around, the eyes of the player do not,
-//   vary: [turn, lean, step] from -1 to 1 = how this one differs from the others of its kind, so that no two pushes look the same: person.strike({ ...SHOVES.palm, vary }) }
+//   vary: [turn, lean, step] from -1 to 1 = how this one differs from the others of its kind, so that no two look the same: person.strike({ ...KICKS.low, vary }),
+//   until: s, it hits whoever comes to it from `lands` till then, for a leap at somebody, falls: the one who does it goes to the ground too, see falls.js }
 // The body does a kick by its id, see moves/kick.js and moves/shove.js. Another kind needs a move of its own there or in the hands
 const { hypot, abs, max, min } = Math, soft = k => { k = max(0, min(1, k)); return k * k * (3 - 2 * k); };
 
@@ -11,7 +12,12 @@ export const KICKS = {
   front: { id: 'kick-front', time: 0.66, lands: 0.25, free: 0.48, go: 1.6, guard: 0.8, view: [-0.07, 0.02, 0.03] },   // the sole into the belly, pushes
   low: { id: 'kick-low', time: 0.56, lands: 0.2, free: 0.38, go: 1.1, guard: 0.7, view: [-0.3, 0.08, 0.05] },          // the shin into the thigh
   high: { id: 'kick-high', time: 0.74, lands: 0.28, free: 0.52, go: 1.2, guard: 1, view: [-0.05, 0.12, 0.14] },        // around and into the head
-  spin: { id: 'kick-spin', time: 0.92, lands: 0.4, free: 0.72, go: 1.5, guard: 1, view: [-0.12, -0.3, -0.1], around: true }          // a turn on the left foot and the heel straight back into the body
+  spin: { id: 'kick-spin', time: 0.92, lands: 0.4, free: 0.72, go: 1.5, guard: 1, view: [-0.12, -0.3, -0.1], around: true },         // a turn on the left foot and the heel straight back into the body
+  side: { id: 'kick-side', time: 0.74, lands: 0.3, free: 0.54, go: 1.4, guard: 0.9, view: [-0.04, 0.05, 0.12] },       // turned aside, the edge of the sole into the belly, the longest one
+  knee: { id: 'kick-knee', time: 0.52, lands: 0.19, free: 0.36, go: 1.7, guard: 1, view: [-0.1, 0.04, 0.03] },         // the knee, for somebody right at the chest
+  axe: { id: 'kick-axe', time: 0.9, lands: 0.44, free: 0.66, go: 1.2, guard: 0.8, view: [0.06, 0.02, 0.05] },          // up over the head and the heel down on it
+  sweep: { id: 'kick-sweep', time: 0.84, lands: 0.36, free: 0.62, go: 1.2, guard: 0.7, view: [-0.16, 0.16, 0.08] },    // low over the ground, takes the feet away
+  drop: { id: 'kick-drop', time: 0.62, lands: 0.27, until: 0.46, free: 0.6, go: 6.2, guard: 0.6, view: [0, 0, 0], falls: 'drop' }   // out of a sprint: both soles into the chest, then down on the back. The body is in moves/floor.js
 };
 
 // Pushing somebody away with the arms. The body behind them is in moves/shove.js, the hands belong to the game, because they hold its weapon
