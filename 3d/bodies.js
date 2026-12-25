@@ -57,6 +57,10 @@ export function createBodies({ most = 200, onHit = () => {}, onRest = () => {}, 
         const l = t.length();
         if (l > 1e-4) rel.addScaledVector(t, -b.radius / l);
         p.copy(c).add(rel);
+        // An end that sticks out over an edge: the body lies on the edge itself, so it either tips over or stays, and does not rattle there
+        let out = 0;
+        for (const k of ['x', 'y', 'z']) if (k !== axis && abs(a[k]) > 0.05) out = max(out, end * a[k] > 0 ? (p[k] - hi[k]) / abs(a[k]) : (lo[k] - p[k]) / abs(a[k]));
+        if (out > 0 && out < b.length) { rel.addScaledVector(a, end < 0 ? out + 1e-6 : -out - 1e-6); p.copy(c).add(rel); }
         const deep = sign > 0 ? hi[axis] - p[axis] : p[axis] - lo[axis];
         if (deep <= 0 || side > 1 && (p.x < lo.x || p.x > hi.x) || side >> 1 !== 1 && (p.y < lo.y || p.y > hi.y) || side < 4 && (p.z < lo.z || p.z > hi.z)) continue;
         touch = s; b.surface = surface;
