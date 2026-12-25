@@ -168,10 +168,13 @@ export function createShadows(renderer) {
   };
   const v4 = new THREE.Vector4();
 
+  // The map of what stands still has to be drawn again, only an empty one is the same from everywhere. Without this, things that stood before the light moved would leave their shadows in it
+  function stale(lamp) { lamp.standing = -1; if (lamp.sign !== '') lamp.sign = null; }
+
   function lampOf(light) {
     let lamp = lamps.get(light);
     if (!lamp) {
-      lamps.set(light, lamp = { still: null, size: 0, view: null, lens: null, ortho: false, near: 0, far: 0, was: new Float64Array(33), standing: -1, sign: '', last: 0, touched: new Float64Array(4), cut: false, map: null });
+      lamps.set(light, lamp = { still: null, size: 0, view: null, lens: null, ortho: false, near: 0, far: 0, was: new Float64Array(33), standing: -1, sign: '', last: 0, touched: new Float64Array(4), cut: false, map: null });   // sign = what the map of still things shows, '' = it is empty, null = it was drawn from another place
     }
     const { shadow } = light, { camera } = shadow;
     if (!shadow.map) camera.updateProjectionMatrix();
@@ -180,7 +183,7 @@ export function createShadows(renderer) {
     let moved = lamp.size !== shadow.mapSize.x || lamp.map !== shadow.map || !shadow.map;
     for (let i = 0; i < 16; i++) { if (lamp.was[i] !== lamp.view[i] || lamp.was[i + 16] !== lamp.lens[i]) { moved = true; lamp.was[i] = lamp.view[i]; lamp.was[i + 16] = lamp.lens[i]; } }
     lamp.last = picture;
-    if (moved) { lamp.standing = -1; lamp.sign = ''; }
+    if (moved) stale(lamp);
     if (lamp.size !== shadow.mapSize.x) { lamp.still?.dispose(); lamp.still = null; lamp.size = shadow.mapSize.x; }
     return lamp;
   }
@@ -263,7 +266,7 @@ export function createShadows(renderer) {
     // mask = layers that cast on the things in the hand, own = layers of the player, only lamps that reach the camera count
     hand(mask, own, camera) { mode = 'hand'; layers = mask; held = own; then = null; near = camera; maps.needsUpdate = true; },
     // All maps whole again in the next picture, for tests
-    forget() { for (const lamp of lamps.values()) { lamp.map = null; lamp.standing = -1; lamp.sign = ''; } },
+    forget() { for (const lamp of lamps.values()) { lamp.map = null; lamp.standing = -1; lamp.sign = null; } },
     // Materials that will be needed for these meshes, see ready.js
     pairs(meshes) { return meshes.filter(o => o.castShadow).map(o => [o, depthOf(o)]).filter(([, m]) => m); },
     sheet,
