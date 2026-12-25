@@ -1,6 +1,6 @@
 // A laser and a light on a weapon: a thin beam in the air with its dot, or a cone of light, and the glare whoever looks into them sees. gun.attach() of firearm.js takes an option with `beam` and does the rest, gun.beam.on = false switches it off.
 //   beam: { kind: 'laser' or 'light', from: name of the empty node where the light comes out, lens: name of the mesh that shines, colour, zero: m where it crosses the line of the sights (25),
-//     power: of a light, candelas (900), angle: of a light, half of its cone in radians (0.36) }
+//     power: of a light, how bright it is from 9 m on (60), angle: of a light, half of its cone in radians (0.36) }
 // It always goes where the weapon points, so while the hands do something else with it the beam goes there too.
 // There is one real light in a scene for all of them, torchOf(): the number of lights is a part of every program of the graphics card, and one more costs something at every pixel. The player has it first, then whoever is the nearest with a light. Of the others the glare is still seen.
 // The light has no shadow. It ends a little behind what it falls on, so it does not come out of the other side of a wall
@@ -73,8 +73,9 @@ const torches = new WeakMap();
 export function torchOf(scene) {
   let torch = torches.get(scene);
   if (torch) return torch;
-  const lamp = new THREE.SpotLight('#ffffff', 0, 0, 0.36, 0.9, 2), wishes = new Map();
+  const lamp = new THREE.SpotLight('#ffffff', 0, 0, 0.36, 0.9, 1), wishes = new Map();
   lamp.userData.air = 0.12; lamp.userData.held = 0;   // it stands in front of the hands and shines away from them
+  // It gets weaker with distance itself and not with its square: eyes get used to what is near, a real one would burn it out
   scene.add(lamp, lamp.target);
   function shine() {
     let best = null;
@@ -159,9 +160,9 @@ export function createBeams(scene, find) {
         if (hit) { dot.material.uniforms.place.value.copy(hit.point); dot.material.uniforms.wide.value = 0.016 + 0.0016 * far; }
         return;
       }
-      // Eyes get used to a near wall, so the light on it is weaker than it would be. That of somebody else falls on this one from the front, a full one would burn out all that is in the hands
-      const { power = 900, angle = 0.36 } = spec;
-      torch.ask(who, { at: from, way, colour, angle, power: power * (state.own ? 1 : 0.35) * min(1, 0.04 + (far / 9) ** 1.5), far: hit ? far * 1.35 + (state.own ? 2.5 : 0.5) : FAR, rank: state.own ? Infinity : 1 / max(0.1, seen.distanceTo(from)) });
+      // The same for a near wall. That of somebody else falls on this one from the front, a full one would burn out all that is in the hands
+      const { power = 60, angle = 0.36 } = spec;
+      torch.ask(who, { at: from, way, colour, angle, power: power * (state.own ? 1 : 0.35) * min(1, 0.1 + far / 9), far: hit ? far * 1.35 + (state.own ? 2.5 : 0.5) : FAR, rank: state.own ? Infinity : 1 / max(0.1, seen.distanceTo(from)) });
     },
     dispose() { hide(); root.removeFromParent(); for (const m of [line, dot, glare]) m.material.dispose(); }
   };
