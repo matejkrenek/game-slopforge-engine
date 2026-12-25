@@ -7,7 +7,7 @@ import { basename, dirname, extname, join, resolve } from 'node:path';
 import { pageFiles } from './list.mjs';
 import { slim } from './slim-model.mjs';
 
-const MOST = 490, { max } = Math;   // files of one artifact, some of the 512 stay free for a change that comes in more uploads
+const MOST = 504, { max } = Math;   // files of one artifact, some of the 512 stay free for a change that comes in more uploads
 const root = resolve(process.argv[2] ?? '.'), engine = join(root, 'engine'), out = join(root, 'node_modules', '.engine');   // inside the project, publishing takes no files from the folder for temporary ones
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });

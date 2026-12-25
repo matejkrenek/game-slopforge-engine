@@ -38,7 +38,7 @@ ipcMain.on('read', answer(name => json(fileOf(name)) ?? json(fileOf(name) + '.ba
 ipcMain.on('write', answer((name, text) => { mkdirSync(SAVES, { recursive: true }); write(fileOf(name), String(text)); }));
 
 // --- The page ---
-const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', ogg: 'audio/ogg', mp3: 'audio/mpeg', wav: 'audio/wav', glb: 'model/gltf-binary', json: 'application/json', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', woff2: 'font/woff2' };
+const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', ogg: 'audio/ogg', mp3: 'audio/mpeg', wav: 'audio/wav', mp4: 'audio/mp4', glb: 'model/gltf-binary', json: 'application/json', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', woff2: 'font/woff2' };
 // Everything comes from the folder of the game, nothing from the internet
 const POLICY = "default-src 'self' blob: data:; script-src 'self' 'unsafe-inline' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'";
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, codeCache: true } }]);

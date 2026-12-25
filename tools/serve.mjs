@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { settingsOf } from '../export/settings.mjs';
 
 const root = resolve(process.argv[2] ?? '.'), port = Number(process.argv[3] ?? 8080), HERE = fileURLToPath(new URL('..', import.meta.url));
-const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', mjs: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', json: 'application/json', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', ogg: 'audio/ogg', mp3: 'audio/mpeg', wav: 'audio/wav', glb: 'model/gltf-binary', woff2: 'font/woff2', zip: 'application/zip' };
+const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', mjs: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', json: 'application/json', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', ogg: 'audio/ogg', mp3: 'audio/mpeg', wav: 'audio/wav', mp4: 'audio/mp4', glb: 'model/gltf-binary', woff2: 'font/woff2', zip: 'application/zip' };
 const FORMATS = readdirSync(join(HERE, 'export', 'formats')).filter(f => f.endsWith('.mjs')).map(f => f.slice(0, -4));
 let last = { formats: [], failed: false }, running = false;
 
