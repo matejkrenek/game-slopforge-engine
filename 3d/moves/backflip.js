@@ -4,7 +4,7 @@
 // Where the numbers are from: gymnasts leave the ground with the hips straight (179 degrees), the knees at 139 to 146, the arms at 130 to 160 and the body leaned 9 to 11 degrees back, go up at 2.7 to 3 m/s, and fold the hips by 125 to 147 and the knees by 70 to 94 degrees
 // at 720 to 800 degrees/s (standing back somersaults, PMC4096086). Here it flies a little higher, so that somebody with a weapon has time to see the ground.
 // In the air nothing can add to the turn, so its speed follows only from how closed the body is: `turned` is worked out from the legs and the trunk, it is not drawn by hand
-import { D, clamp, hang, limb, mix, soft, track, trunk } from './acrobat.js';
+import { D, absorb, clamp, guard, hang, limb, mix, soft, spread, track, trunk } from './acrobat.js';
 
 const { sin, cos, PI, exp, min } = Math, leg = { hip: 0, knee: 0, out: 0 };
 const OFF = 0.21, ENDS = 0.36, LOW = 0.6, LEAN = 0.17, DIP = 0.2, DEEP = 0.24, RISE = 0.07, LIFT = 0.1;   // s of the dip and the push, s after the landing, share of OFF when it is lowest, rad it leans back when it leaves the ground, m it goes down before and after, and up on its toes, s in which the feet come from the ground to the body
@@ -49,14 +49,14 @@ function flip({ id, name, odds, fits, first, second }) {
       if (!s.off) {   // on the ground
         const k = soft(s.t / 0.08), low = dip(s) / DIP, up = push(s), yaw = s.yaw;
         trunk(p, { pelvis: -0.42 * low + LEAN * up, chest: -0.5 * low + (LEAN + 0.1) * up, chin: 0.25 * low, yaw }, k, 0.8);
-        p.hands.y += k * (0.13 * up - 0.12 * low); p.hands.pitch += k * (0.55 * up - 0.3 * low);
+        p.hands.y += k * (0.1 * up - 0.12 * low); p.hands.z -= k * 0.1 * up; p.hands.pitch += k * (0.38 * up - 0.3 * low);   // the arms go up in front of the face and not beside it
         for (const [side] of b.sides) { const f = p[side]; f.pitch = mix(f.pitch, -HEELS * up, k); f.roll *= 1 - k; f.out = mix(f.out, 0.14, k); f.y = mix(f.y, 0, k); f.slack = 0.5; if (k > 0.5) f.down = 1; }
         return;
       }
       if (s.landed >= 0) {   // the feet stand and the rest gives way
         const g = given(s) / DEEP, k = soft((ENDS - s.landed) / 0.16);
         trunk(p, { pelvis: HIPS(1) - 0.32 * g, chest: -CURL(1) - 0.34 * g, chin: -0.1 * g, yaw: s.yaw }, k, 0.5);
-        p.hands.y -= 0.05 * g * k;
+        p.hands.y -= 0.05 * g * k; absorb(p, b, s.landed, 0.45, front * (fits ? 0.8 : 0.3));
         for (const [side] of b.sides) { p[side].out = mix(p[side].out, 0.18, k); p[side].slack = mix(p[side].slack, 0.24, k); }
         return;
       }
@@ -64,10 +64,10 @@ function flip({ id, name, odds, fits, first, second }) {
       trunk(p, { pelvis: HIPS(u) + leans, chest: leans - CURL(u) * (1 + 0.1 * deeper * tight), chin: -HEAD(u), yaw: s.yaw });
       if (jumped(s)) s.middle += min(0, p.eyes.y);   // in the push of a jump the body is lower than the person, see `sag` in jump.js, and comes up only as quickly as there. Here s is the copy of the body
       const high = jumped(s) ? 0 : 1 - soft(u / 0.22);   // the arms come down from the throw to the shins
-      p.hands.y += 0.13 * high - 0.1 * tight; p.hands.pitch += 0.55 * high - 0.35 * tight; p.hands.z += 0.09 * tight;
+      guard(p, b, tight); p.hands.y += 0.1 * high; p.hands.z -= 0.1 * high; p.hands.pitch += 0.38 * high;
       for (const [side, o] of b.sides) {
         const mine = o === front, at = clamp(u - (mine ? 0 : (0.018 + 0.012 * later) * sin(PI * u)), 0, 1);
-        legs[mine ? 0 : 1](at, leg); leg.hip += 5 * D * deeper * tight; leg.knee -= 6 * D * deeper * tight; leg.out += 3 * D * wider * tight;
+        legs[mine ? 0 : 1](at, leg); leg.hip += 5 * D * deeper * tight; leg.knee -= 6 * D * deeper * tight; leg.out += 3 * D * wider * tight; spread(b, tight, leg);
         hang(p, b, side, leg, lifts, TOES(u));
       }
     }
