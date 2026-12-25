@@ -26,7 +26,7 @@ function shouldered(butt, turn, sight) {
 
 export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, radius = 0.28, speed = 1.7, runSpeed = 5, aimSpeed = 0.8, lowSpeed = 1, leap = 2.9, fov = 62, heldFov = 46, zoom = 1.35, sense = 0.0021, stride = 0.74, tilt = [0.34, 0.06, 0.24], sway = 1, slip = {}, dodge = {}, vaults = true, outside = false, scopes = !outside } = {}) {
   slip = { push: 1.2, drag: 1, hold: 0.45, brake: 12, least: 1.8, up: 3.4, again: 1.5, steer: 0.9, down: 0.26, roll: 0.085, wide: 7, rest: 0.4, ...slip };
-  dodge = { speed: 7.6, out: 5, time: 0.34, rest: 0.45, down: 0.17, roll: 0.075, wide: 5, ...dodge };
+  dodge = { speed: 7.6, out: 5, time: 0.34, rest: 0.5, down: 0.17, roll: 0.075, wide: 5, ...dodge };
   const walls = [], lagX = spring(190, 19), lagY = spring(190, 19), dip = spring(150, 13), knees = spring(130, 15), squat = spring(110, 18), camera = new THREE.PerspectiveCamera(fov, 1, 0.04, 200), heldCamera = new THREE.PerspectiveCamera(heldFov, 1, 0.01, 6);
   heldCamera.layers.set(1);
   const hand = new THREE.Group(), shadow = [0, 0];   // moves with the eyes, the thing in the hand is in it
