@@ -64,6 +64,7 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
       posture: null,
       shift: new THREE.Matrix4(),   // how the body moves the hands and the weapon of somebody with a posture, in the world, on top of where the person has them
       get body() { return body; },
+      onStand: null,                // () the trunk and the legs are where they are in this frame, the arms not yet: `shift` can still be changed
       data: {},         // of the game
       get limp() { return !!doll; }, get asleep() { return !!doll?.asleep; }, get striking() { return blow >= 0; },
       get speed() { return hypot(one.vx, one.vz); },
@@ -209,6 +210,7 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
       body.update(dt, one, P, Q, along, steady ? null : one.shift, S.turn.x);
       moving = body.b.moving; haste = body.b.haste;
       toWorld();
+      one.onStand?.();
       const { arms } = one.posture;
       if (!arms) return;
       for (const side of ['R', 'L']) {
