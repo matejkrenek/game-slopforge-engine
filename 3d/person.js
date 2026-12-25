@@ -49,6 +49,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     // Steps, the crouch, slides and the sway of the hands go on by themselves, walls do not stop such a person
     led: null,
     yaw, pitch: 0, eye, sense, sway, zoom, fov, heldFov,
+    sharp: 1,   // how many times quicker than the rest the sights come up, for slow motion with a quick aim
     kick: null,                         // what a shot does: { turn: [up, left, roll] of the thing around the wrist, push: [right, up, back], head: [up, left, roll] }, see recoil.js. After changing it call place()
     ready: false,                       // true = the thing is needed now (shooting, loading), so hurrying does not lower it
     get carry() { return carry; },      // 1 = lowered in front of the body in a hurry, see `run` of hold(). Do not shoot before it is near 0
@@ -320,7 +321,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     over.w.time = vault ? 0.2 : 0.26; over.w.step(vault && vault.left > 0.1 ? 1 : 0, dt); over.side.step(vault && vault.plan.kind !== 'climb' && vault.t > vault.plan.at.near * 0.4 && vault.left > 0.16 ? 1 : 0, dt);
     const near = vault ? 0 : reach();
     tuck += (near - tuck) * (1 - exp(-dt * 10));
-    aim = max(0, min(1, aim + (aiming && item && near < 0.3 && !person.working ? dt : -dt) / (0.24 * (pose?.heavy ?? 1))));
+    aim = max(0, min(1, aim + (aiming && item && near < 0.3 && !person.working ? dt : -dt) * person.sharp / (0.24 * (pose?.heavy ?? 1))));
     aimSeen = soft(aim);
     tilted.forEach((s, i) => { s.x -= person.tilt[i]; s.step(dt); s.x += person.tilt[i]; });
     for (const of in shifted) shifted[of].forEach((g, i) => g.step(shift[of][i], dt));

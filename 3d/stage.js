@@ -128,7 +128,7 @@ export function createStage3d(host, options = {}) {
         const a = input.aim;
         if (a) person.look(a.x * Math.abs(a.x) * real * 1500, a.y * Math.abs(a.y) * real * 1000);
         posture();
-        person.update(real * loop.speed, input.move, input.down('aim'), input.down('run'));
+        person.update(real * loop.speed * stage.pace, input.move, input.down('aim'), input.down('run'));
         senses.update(real * loop.speed);
         options.frame?.(real * loop.speed, stage);
         if (quality() === 'auto' && !document.hidden) watch(real);
@@ -240,6 +240,7 @@ export function createStage3d(host, options = {}) {
   const stage = {
     scene, person, senses, camera: person.camera, picture, input, loop, ui, sfx, uiSounds, music, data, canvas, paper,
     time: 0,   // seconds of the game, it stands while paused
+    pace: 1,   // how much quicker the time of the player runs than that of the world, see focus.js. frame() still gets the time of the world
     get paused() { return loop.paused; },
     get size() { return { w: W, h: H }; },
     get quality() { return quality(); },

@@ -261,7 +261,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     update(dt) {
       end = weapon.state.t + dt;
       for (const name in eased) firearm.extra[name] = eased[name].step(eased[name].to, dt);
-      gunfire.pace = stage.loop?.speed ?? 1;
+      gunfire.pace = (stage.loop?.speed ?? 1) * (stage.pace ?? 1);
       can?.update(dt); gunfire.update(dt); recoil.update(dt); bullets.update(dt); bodies.update(dt);
       if (!isHeld()) { tell(); queue.length = 0; gunfire.draw(); pile(); return; }
       // In steps, so that the finger slows down at the wall whatever the frame rate

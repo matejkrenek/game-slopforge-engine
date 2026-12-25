@@ -101,6 +101,7 @@ export { closeFingers, createSolid, depthOf, fitHand } from './3d/touch.js';
 export { createRecoil } from './3d/recoil.js';
 export { createMuzzleDevice, soundSpeed } from './3d/muzzle-device.js';
 export { createSenses, SENSES } from './3d/senses.js';
+export { createFocus } from './3d/focus.js';
 export { aimed, createBallistics } from './3d/ballistics.js';
 export { scatter } from './3d/scatter.js';
 export { SURFACES, createBodies } from './3d/bodies.js';
