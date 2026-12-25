@@ -65,6 +65,7 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
       posture: null,
       shift: new THREE.Matrix4(),   // how the body moves the hands and the weapon of somebody with a posture, in the world, on top of where the person has them
       get body() { return body; },
+      raised: { R: new THREE.Vector3(), L: new THREE.Vector3() },   // how far the shoulders of somebody with a posture are from their rest, seen from the chest, m without the scale, see girdle.js. Written in onStand
       brushed: null,                // { yaw, pitch } rad the arms of somebody with a posture are swept aside by who strikes, yaw to its left, given again in every frame it lasts, see moves/stagger.js
       onStand: null,                // () the trunk and the legs are where they are in this frame, the arms not yet: `shift` can still be changed
       data: {},         // of the game
@@ -103,6 +104,7 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
       // Lets go of everything. off = the head comes off
       fall({ part = 'chest', way = null, power = 1, at = null, off = false } = {}) {
         if (doll) return;
+        for (const side of ['R', 'L']) { const n = 'arm_' + side; P[n].sub(shoulderOf(side)); was[n].sub(v); one.raised[side].set(0, 0, 0); }   // a limp body has its shoulders where the doll has them
         const k = one.scale, speed = n => [(P[n].x - was[n].x) / last, (P[n].y - was[n].y) / last, (P[n].z - was[n].z) / last].map(x => max(-7, min(7, x)));
         const points = JOINTS.map(([n, end, r], i) => { const p = end ? w.copy(end).multiplyScalar(k).applyQuaternion(Q[n]).add(P[n]) : P[n]; return { at: p.toArray(), r: r * k, w: 1 / DEAD[i], v: speed(n) }; });
         doll = createRagdoll({ points, sticks: STICKS, limits: LIMITS.map(([a, b, lo, hi]) => [a, b, lo * k, hi && hi * k]), stiff: tensionOf(part, off) }, { solids, bend: bends, onHit: (i, speed, p) => onThud(one, JOINTS[i][0], speed, p) });
@@ -129,7 +131,7 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
     });
     one.reset = ({ x = 0, z = 0, yaw = 0, scale = 1, color = '#fff' } = {}) => {
       doll = fallen = null; fade = 1; blow = -1; near = moving = haste = 0; phase = Math.random() * 6; step = Math.floor(phase / PI);
-      one.position.set(x, 0, z); one.yaw = yaw; one.scale = scale; one.color.set(color); one.vx = one.vz = one.look = one.reach = one.sunk = 0; one.data = {}; one.posture = one.brushed = null; body.clear();
+      one.position.set(x, 0, z); one.yaw = yaw; one.scale = scale; one.color.set(color); one.vx = one.vz = one.look = one.reach = one.sunk = 0; one.data = {}; one.posture = one.brushed = null; one.raised.R.set(0, 0, 0); one.raised.L.set(0, 0, 0); body.clear();
       for (const s of Object.values(S)) s.x = s.v = 0;
       flinch.clear(); one.given = null;
       const rnd = k => (Math.random() * 2 - 1) * k;
@@ -216,6 +218,7 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
       const { arms } = one.posture;
       if (!arms) return;
       for (const side of ['R', 'L']) {
+        P['arm_' + side].add(shoulderOf(side));
         const arm = 'arm_' + side, fore = 'fore_' + side, hand = 'hand_' + side, { elbow, wrist, palm } = reached[side];
         for (const n in reached[side]) { reached[side][n].copy(arms[side][n]); if (!steady) reached[side][n].applyMatrix4(one.shift); }
         along(Q[arm], P[arm], elbow, w.subVectors(wrist, elbow)); P[fore].copy(elbow);
@@ -238,7 +241,9 @@ export function createPuppets(scene, model, { most = 24, solids = [], onStep = (
     function hang() {
       P.chest.copy(at.chest).multiplyScalar(one.scale).applyQuaternion(Q.pelvis).add(P.pelvis);
       for (const n of ['head', 'arm_L', 'arm_R', 'thigh_L', 'thigh_R']) { const p = parentOf(n); P[n].copy(at[n]).multiplyScalar(one.scale).applyQuaternion(Q[p]).add(P[p]); }
+      for (const side of ['R', 'L']) P['arm_' + side].add(shoulderOf(side));
     }
+    const shoulderOf = side => v.copy(one.raised[side]).multiplyScalar(one.scale).applyQuaternion(Q.chest);
     const bone = (name, a, b, c, d) => Q[name].premultiply(r.setFromUnitVectors(X.subVectors(b, a).normalize(), Y.subVectors(d, c).normalize()));
     function giveWay(dt) {
       one.given = null;
