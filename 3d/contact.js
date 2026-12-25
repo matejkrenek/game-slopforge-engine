@@ -215,11 +215,12 @@ export function createContact() {
       if (bad(0) > 0) {
         // The nearest free place to either side, it does not go over to the other one for a little
         let best = Infinity, least = Infinity, there = 0;
+        const stay = 0.012 + 0.04 * (1 - haste);   // m for a rad: where nothing is free, how much deeper it stays rather than to go far away. In a roll there is no time for that
         for (const s of one.off < 0 ? [-1, 1] : [1, -1]) {
           let before = 0;
           for (let n = 1; n <= TURNS * haste * haste; n++) {
             const a = s * n * STEP, d = bad(a), cost = n * STEP + 0.7 * abs(a - one.off) + (tried.y - elbow.y) * HEAVY * haste / k;
-            if (d + 0.03 * abs(a - one.off) < least) { least = d + 0.03 * abs(a - one.off); there = a; }
+            if (d + stay * abs(a - one.off) < least) { least = d + stay * abs(a - one.off); there = a; }
             if (d <= 0) {
               if (cost < best) {
                 best = cost;
