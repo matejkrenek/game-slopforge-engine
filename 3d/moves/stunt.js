@@ -18,11 +18,11 @@ export const stunt = () => {
       return soft(w);
     },
     pose(p, b) {
-      const s = now, { kind } = s, W = p.whole;
-      if (s.fails && s.off) crash(p, b, s); else kind.pose(p, b, s);
+      const s = now, { kind } = s, W = p.whole, seen = kind.seen && !b.own;   // somebody else rolls as the ground makes the body go, see tumble.js
+      if (s.fails && s.off) crash(p, b, s); else if (seen) kind.seen(p, b, s); else kind.pose(p, b, s);
       wholeOf(s, turn);
       W.pitch = wrap(turn.pitch); W.yaw = wrap(turn.yaw); W.roll = wrap(turn.roll); W.axis = s.yaw;
-      W.x = W.z = 0; W.y = s.middle; W.own = b.stunt && !kind.placed ? s.loose : 0; W.rest = !s.fails ? kind.rest?.(s) ?? 0 : s.landed < 0 ? 0 : s.fails === 'over' ? soft(s.landed / 0.1) : soft(s.landed / s.downs * 2 - 1);
+      W.x = W.z = 0; W.y = s.middle; W.own = b.stunt && !kind.placed && !seen ? s.loose : 0; W.rest = !s.fails ? kind.rest?.(s) ?? 0 : s.landed < 0 ? 0 : s.fails === 'over' ? soft(s.landed / 0.1) : soft(s.landed / s.downs * 2 - 1);
     }
   };
 };

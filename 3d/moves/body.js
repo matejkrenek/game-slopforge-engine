@@ -15,9 +15,9 @@
 //   strike = null or what it strikes with, see strikes.js: { kind, t: s since the beginning, n: which one it is }, thrown 0 to 1 = it was thrown off its balance and only stumbles, brushed = null or { yaw, pitch } rad: somebody sweeps its arms aside in this frame
 //   tumble = null, or how it falls and gets up, see falls.js: { name, fall, t: s since the beginning, n, vary, yaw: where its front is, seen from the figure }
 //   stunt = null, or a roll or a flip, the state of stunts.js: { kind, t, u, air, left, landed, ... }, x, z where it goes and yaw where its front is, seen from the figure
-//   lie = null, or how it lies, the state of lie.js with `axis` seen from the figure, eyeY = m the eyes of the person are over the ground, looks = rad they look up
+//   lie = null, or how it lies, the state of lie.js with `axis` seen from the figure, eyeY = m the eyes of the person are over the ground, look = { x, y, z } where they are from its feet, looks = rad they look up
 //   kneel 0 to 1, how much of it rests on the right knee, see crouch.js
-//   blade = rad the trunk stands sideways behind a long weapon, see hold() in person.js
+//   blade = rad the trunk stands sideways behind a long weapon, see hold() in person.js. rifle = whether the weapon is one of the long ones, blade is 0 with them too in a stunt
 //   grip = m the right wrist is in front of the eyes, a rifle is held further than a pistol
 //   which foot is in the air: cycle(b.phase, o) of gait.js says for each one how far it is since it landed
 //   air 0 to 1, flying (true), airTime s since the feet left the ground, vy m/s, high = metres above where it jumped, over = above what is under the feet, landed = s since the last landing, fell = its speed in m/s
@@ -49,7 +49,7 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
   const feet = Object.fromEntries(SIDES.map(([s]) => [s, { x: 0, z: 0, y: 0, yaw: 0, held: false, step: -1, fx: 0, fz: 0, fyaw: 0, ox: 0, oz: 0, oyaw: 0, side: 1, by: 0 }]));   // held at x, z; step = how long it steps from fx, fz; ox, oz = how far from its place it was when it began to swing
   const b = {
     dt: 0, time: 0, sides: SIDES, size: { at, hip, upper, lower, ankle, eyes, thigh: at.thigh_R.x, drop: at.thigh_R.y }, own: false, speed: 0, vx: 0, vz: 0, gx: 0, gz: -1, gust: { x: 0, z: 0 }, spin: 0, phase: 0, long: 0.74, moving: 0, haste: 0, skip: 0,
-    crouch: 0, kneel: 0, slide: 0, lean: 0, pitch: 0, aim: 0, carry: 0, ready: false, grip: 0.4, blade: 0, onward: false, dodge: null, vault: null, strike: null, brushed: null, tumble: null, stunt: null, lie: null, eyeY: eyes.y, looks: 0, thrown: 0, air: 0, flying: false, airTime: 0, vy: 0, high: 0, over: 0, landed: 9, fell: 0, hips: { x: 0, y: hip, z: 0 }, feet: { R: { x: 0, y: 0, z: 0 }, L: { x: 0, y: 0, z: 0 } }
+    crouch: 0, kneel: 0, slide: 0, lean: 0, pitch: 0, aim: 0, carry: 0, ready: false, grip: 0.4, blade: 0, rifle: false, onward: false, dodge: null, vault: null, strike: null, brushed: null, tumble: null, stunt: null, lie: null, eyeY: eyes.y, look: { x: 0, y: eyes.y, z: 0 }, looks: 0, thrown: 0, air: 0, flying: false, airTime: 0, vy: 0, high: 0, over: 0, landed: 9, fell: 0, hips: { x: 0, y: hip, z: 0 }, feet: { R: { x: 0, y: 0, z: 0 }, L: { x: 0, y: 0, z: 0 } }
   };
   let fresh = true, before = 0, facing = 0, lx = 0, lz = 0, lastY = 0, from = 0, looks = 0, ax = 0, az = 0, going = 0;   // speed a moment ago in the world, where the figure was
 
@@ -88,6 +88,9 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
     b.stunt = stunt && Object.assign(b.stunt ?? {}, stunt, { x: stunt.x * c - stunt.z * s, z: stunt.x * s + stunt.z * c, yaw: wrap(stunt.yaw - one.yaw) });
     b.lie = lie && Object.assign(b.lie ?? {}, { k: lie.k, on: lie.on, roll: lie.roll, spin: lie.spin, phase: lie.phase, pace: lie.pace, way: lie.way, room: lie.room / k, left: lie.left / k, right: lie.right / k, axis: wrap(lie.axis - one.yaw) });
     b.eyeY = (one.posture.eyes.y - y) / k; b.looks = pitch;
+    const ex = (one.posture.eyes.x - x) / k, ez = (one.posture.eyes.z - z) / k;
+    b.look.x = ex * c - ez * s; b.look.y = b.eyeY; b.look.z = ex * s + ez * c;
+    b.rifle = blade > 0;
     b.blade += (blade * (1 - 0.35 * slide * aim) * (b.own || vault || strike || tumble || stunt || lie ? 0 : 1) - b.blade) * (fresh ? 1 : ease(7));
     b.grip += (grip - b.grip) * (fresh ? 1 : ease(10));
     if (air && !b.flying) { b.airTime = 0; from = lastY; b.vy = 0; }
