@@ -103,7 +103,7 @@ export const lie = () => {
         if (rolls) {
           const to = abs(wrap(a)) < PI / 2 ? wrap(a) : wrap(a + PI);
           q.setFromEuler(e.set(p.hands.pitch, p.hands.yaw + to * spun, p.hands.roll, 'YXZ')).premultiply(tumbled); e.setFromQuaternion(q, 'YXZ');
-          p.hands.pitch = e.x; p.hands.yaw = e.y; p.hands.roll = e.z; p.hands.x += sin(a) * 0.12 * spun; p.hands.z += cos(a) * 0.12 * spun; p.eyes.y -= dips;
+          p.hands.pitch = e.x; p.hands.yaw = e.y; p.hands.roll = e.z; p.hands.x += sin(a) * 0.12 * spun; p.hands.z += cos(a) * 0.12 * spun; p.hands.y += 0.1 * spun * abs(sin(behind)); p.eyes.y -= dips;
         }
       }
       // Legs
@@ -122,7 +122,7 @@ export const lie = () => {
         const hx = b.hips.x + v.x, hz = b.hips.z + v.z, hy = b.hips.y + v.y, back = hx * fx + hz * fz, over = hx * rx + hz * rz;   // the hip from the person, along the body and to its right
         // Next to a wall: on the belly the shins go up along it, else the knees do. To the sides the feet only stay in front of it
         const whole = mix(A.down, 1, spun) * long, tight = clamp((back + whole + SOLE - s.room) / 0.4, 0, 1), shins = tight * soft((k - 0.5) / 0.4) * (much < 1 ? 1 - soft(lean * 2) : 0);
-        const down = min(whole, max(0.3, s.room - back - mix(0.1, 0.03, shins))), x = clamp((A.wide * own + A.front * front) * (1 - spun) * long, 0.02 - s.left - over, s.right - over - 0.02);
+        const down = min(whole, max(0.3 * soft((k - 0.45) / 0.35), s.room - back - mix(0.1, 0.03, shins))), x = clamp((A.wide * own + A.front * front) * (1 - spun) * long, 0.02 - s.left - over, s.right - over - 0.02);
         const y = mix(mix(max(LOW, A.high) + steps, 0.5, shins), clamp(hy * 0.92, LOW, 0.4), spun), arc = sin(PI * t) * 0.07;
         f.x = mix(f.x, hx + fx * down + rx * x, t); f.z = mix(f.z, hz + fz * down + rz * x, t); f.y = mix(f.y, y - ankle, t) + arc;
         // The knee looks to where the pelvis lets it. A leg thrown back from standing has it down to the ground first, only then it falls out
