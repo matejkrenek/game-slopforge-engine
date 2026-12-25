@@ -163,6 +163,7 @@ export function createDouble(stage, { person: options = {}, outside = true } = {
     get worn() { return worn; },
     hold(object, pose) { thing = object; person.hold(object, pose); return plain(object); },
     get held() { return thing; },
+    moved: null,   // () => matrix in the world: how the body of his figure moves the hands and the weapon in this frame, on top of where his person has them. After figure.pose()
     wear(object) { if (worn !== object) worn?.removeFromParent(); worn = object; if (object) person.hand.add(object); return plain(object); }
   };
   return actor;
@@ -355,12 +356,13 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
     moved.multiplyMatrices(one.shift, person.hand.matrixWorld);
     const back = max(0, v.set(0, 0, -1).applyQuaternion(one.turns.chest).y);   // on the back the wrists are a little over the belly, so that there is room for elbows to lie down beside them
     for (const p of load.points) { p.at.copy(p.from).applyMatrix4(moved); if (p.wrist) p.r = WRIST + ROOM * back; }
-    contact.push(load.points, step, one.parts.arm_R, apart);
+    const props = posture.vault ? load.points.slice(0, -2) : load.points;   // a left hand that leans on a thing holds no weapon
+    contact.push(props, step, one.parts.arm_R, apart);
     if (tight) {
       for (const p of load.points) p.at.add(apart);
       room.from.add(room.body);
       across();
-      apart.add(follow(room.gun, contact.free(load.points, room.from, room.to), FAST * step));
+      apart.add(follow(room.gun, contact.free(props, room.from, room.to), FAST * step));
     }
     if (apart.lengthSq() > 1e-10) one.shift.premultiply(moved.makeTranslation(apart.x, apart.y, apart.z));
   };
@@ -423,7 +425,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
       if (!limp) {
         const { position, yaw, camera } = person, { vx, vz } = person.gait;
         one.position.copy(position); one.yaw = yaw; one.vx = vx; one.vz = vz;
-        Object.assign(posture, { pitch: person.pitch, lean: person.lean, crouch: person.crouch, slide: person.slide ?? 0, dodge: person.dodging, aim: person.aim, carry: person.carry, blade: person.blade, air: person.airborne, vy: person.vy, above: person.above, onward: person.onward, vault: person.vault, strike: person.striking, stunt: person.stunting, thrown: person.reeling, tumble: person.tumble, lie: person.lying, gait: person.gait });
+        Object.assign(posture, { pitch: person.pitch, lean: person.lean, crouch: person.crouch, slide: person.slide ?? 0, dodge: person.dodging, aim: person.aim, carry: person.carry, blade: person.blade, air: person.airborne, vy: person.vy, above: person.above, onward: person.onward, vault: person.vault, strike: person.striking, stunt: person.stunting, thrown: person.reeling, tumble: person.tumble, ready: !!person.ready, lie: person.lying, gait: person.gait });
         posture.eyes.copy(camera.position);
         one.posture = posture;
       }
@@ -551,6 +553,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
       arms[side].lie({ shoulder: local('arm'), elbow: local('fore'), wrist: local('hand'), turn: q, inner: w.set(0, 0, -1).applyQuaternion(Q['arm_' + s]).applyQuaternion(flat), fingers: LOOSE }, dt);
     }
   }
+  if (!own) actor.moved = carried;
   for (const [name, color] of Object.entries(tint)) figure.paint(name, color);
   if (own) figure.show(true);
   return figure;

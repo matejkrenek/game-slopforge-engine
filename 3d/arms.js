@@ -95,7 +95,7 @@ function createArm(root, side, { shoulder, elbow, wrist, outside }) {
     return (far < CUT ? far + 2 * Math.PI : far) * mirror;
   }
   const arm = {
-    side, root, bones, meshes, mirror, shoulder: new THREE.Vector3(...shoulder), elbow: new THREE.Vector3(...elbow), wrist: [...wrist], elbowTime: 0.09, clear: null,   // how far this wrist bends, and how long the elbow takes to follow, s, clear(shoulder, elbow, wrist, dt) = moves the elbow out of the body, see contact.js
+    side, root, bones, meshes, mirror, shoulder: new THREE.Vector3(...shoulder), elbow: new THREE.Vector3(...elbow), wrist: [...wrist], elbowTime: 0.09, length: upperLength + foreLength, clear: null,   // how far this wrist bends, and how long the elbow takes to follow, s, clear(shoulder, elbow, wrist, dt) = moves the elbow out of the body, see contact.js
     at: V(), turn: Q(), fingers: {}, joints: { shoulder: V(), elbow: V(), wrist: V() },   // where they are now, in the space of the arms
     // The rest of a finger's joint with angles added, for `bone` and for computing where a finger would be
     joint(name, k, a, out = Q()) {
