@@ -420,7 +420,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     if (flat.k > 0 || flat.on) lieOn(dt, move, aiming, led);
     wallOn(dt, led, move);
     if (person.crouching || squat.x > 0.4 || flat.on) run = false;
-    const down = person.crouching || flat.on || flat.k > 0.45 || act && act.loose > 0.5 && act.kind.of === 'roll' || squat.x > 0.02 && roof() < person.position.y + person.eye + 0.1 ? 1 : 0;
+    const down = person.crouching || flat.on || flat.k > 0.45 || act && act.loose > 0.5 && act.kind.of === 'roll' || roof() < person.position.y + person.eye + 0.1 ? 1 : 0;
     squat.x -= down; squat.step(dt); squat.x += down;
     // Walking: quick to start, quicker to stop, in the air the body only flies on
     const s = sin(person.yaw), c = cos(person.yaw), squatted = max(0, min(1, squat.x)), usual = mix(run ? runSpeed : speed, aimSpeed, aimSeen) * mix(1, lowSpeed / speed, squatted), top = (air || leaping > 0) && hurried || flow && wish && !down ? max(usual, person.speed) : usual, tx = (move.x * c + move.y * s) * top, tz = (-move.x * s + move.y * c) * top;
@@ -452,9 +452,10 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     const p = person.position, ox = p.x, oz = p.z, meant = person.speed;
     if (led) { p.x = led.x; p.z = led.z; if (vault) { vault.t = vault.plan.climb ? climbTime(vault.plan, led.x, led.y, led.z, vault.t, dt) : max(vault.t, timeAt(vault.plan, led.x, led.z)); measure(); } } else if (!vault && !act?.plan) { p.x += vx * dt; p.z += vz * dt; }
     let stopped = false;
-    const feet = footing();
+    const feet = footing(), most = air ? overhead() - 0.1 : mix(person.eye, low, squat.x) + 0.1, tall = p.y + mix(most, FLAT, lay);
     if (!led && !vault && !act?.plan) for (let round = 0; round < 2; round++) for (const b of walls) {
-      if (b.min.y > p.y + mix(mix(person.eye, low, squat.x) + 0.1, FLAT, lay) || b.max.y < feet + rises(b)) continue;
+      if (b.min.y > tall || b.max.y < feet + rises(b)) continue;
+      if (b.min.y > p.y + low - 0.05 && Math.hypot(ox - max(b.min.x, min(ox, b.max.x)), oz - max(b.min.z, min(oz, b.max.z))) < radius - 1e-3) continue;   // a ceiling it already was under: that is over the head and never beside it
       const nx = max(b.min.x, min(p.x, b.max.x)), nz = max(b.min.z, min(p.z, b.max.z)), dx = p.x - nx, dz = p.z - nz, d = Math.hypot(dx, dz);
       if (d >= radius) continue;
       stopped = true;
@@ -984,9 +985,9 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     if (!air) { p.y += (ground - p.y) * (1 - exp(-dt * (stairs ? 26 : 18))); return; }
     air += dt;
     if (act?.wall && !act.off) vy += (act.kind.climbs - vy) * (1 - exp(-dt * 26)); else vy -= (wallrun ? pullOf(wallrun) : G) * dt;   // the foot on the wall holds it
-    const top = roof() - person.height - 0.1;
+    const top = roof() - overhead();
     p.y += vy * dt;
-    if (p.y > top && vy > 0) { p.y = max(ground, top); vy = 0; }
+    if (p.y > top) { p.y = max(ground, top); vy = min(vy, 0); }
     if (p.y > ground || vy > 0) return;
     p.y = ground; air = 0;
     if (!tumble && act?.fails !== 'under') { knees.v += vy * 0.55; dip.v += vy * 0.28; person.onLand?.(-vy); }   // the body gives way, the hands more
@@ -1001,6 +1002,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     else if (air) { air = 0; fell = min(fell, 8); knees.v -= fell * 0.55; dip.v -= fell * 0.28; person.onLand?.(fell); }
     if (!led.air) vy = 0;
   }
+  const overhead = () => max(low, person.height) + 0.1;   // m from the feet to a ceiling at least, in the air. Never less than what roof() looks from, or it would be lost in a flip
   const footing = () => { const { y } = person.position; return stairs && !air ? max(y, min(tread, y + 2 * STAIR)) : y; };
   const rises = b => b.stair ? STAIR : STEP;
   const above = b => { const p = person.position; return Math.hypot(p.x - max(b.min.x, min(p.x, b.max.x)), p.z - max(b.min.z, min(p.z, b.max.z))) < radius - 0.01; };
