@@ -3,7 +3,7 @@
 //   const off = onSound(() => music.play())   // now if sound is allowed, otherwise at the first moment it is, once; off() = no longer wanted
 const TRIES = ['pointerdown', 'pointerup', 'touchend', 'keydown', 'focus'];   // focus: the page around this one may have been clicked meanwhile
 //   const ctx = sharedAudio()                 // the one AudioContext of the page, everybody connects own nodes to it. Never close or suspend it
-// One for all, because a program can have only so many outputs open: the Claude app 18 over all its pages, and every AudioContext that runs is one. Over that the new ones fail and stay silent.
+// One for all, because a program can have only so many outputs open: the Claude app about 50 over all its pages, and every AudioContext that runs is one. Over that the new ones fail and stay silent.
 const waiting = new Set(), AGAIN = 2000;   // ms between two tries to bring back an output that failed
 let probe = null, allowed = false;
 
