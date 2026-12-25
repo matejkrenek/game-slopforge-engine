@@ -15,6 +15,11 @@ function patience(seconds, fn) {
 const word = (n = 10) => Array.from(crypto.getRandomValues(new Uint32Array(n)), v => LETTERS[v % LETTERS.length]).join('');
 // Servers that tell a browser its address in the internet. More of them, so that one may be out of order. The TURN servers of PeerJS, which used to pass data on, no longer exist
 const REACH = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }] };
+// A relay only adds a way for networks that let no other through, browsers take the straight one whenever there is any
+const reach = ({ server, relay }) => {
+  const config = { ...REACH, ...server?.config };
+  return relay ? { ...config, iceServers: [...config.iceServers ?? [], ...[relay].flat()] } : config;
+};
 const FULL = 4096;            // bytes that may wait in the fast channel. More would only make everything after them late
 const AGAIN = [0, 8, 24];     // ms after which an urgent message goes once more by the fast channel. Not all at once, they would be lost together
 const EVENTS = new Set(['join', 'leave', 'close']);   // of the room itself, no message can pretend to be one
@@ -52,11 +57,11 @@ export function invitation(text = location.href) {
 }
 
 // Opens the way to the server. Resolves when it knows us by `id`
-async function meet(id, server) {
+async function meet(id, options) {
   if (!globalThis.RTCPeerConnection) throw new RoomError('page');
   await import('./peerjs.js');
   return new Promise((done, fail) => {
-    const peer = new globalThis.peerjs.Peer(id, { debug: 0, config: REACH, ...server });
+    const peer = new globalThis.peerjs.Peer(id, { debug: 0, ...options.server, config: reach(options) });
     let refused = false;
     const see = e => { if (/^(connect-src|webrtc)/.test(e.effectiveDirective)) { refused = true; end('page'); } };
     const calm = patience(TRIES, () => end('server'));
@@ -119,19 +124,20 @@ function createWire(conn, hear, gone) {
 // options, the same for both functions:
 //   game, version   only players with the same of both meet
 //   name            of this player, at most 24 characters
-//   server          another PeerServer or other TURN servers, as options of PeerJS: { host, port, path, secure, config: { iceServers } }
+//   relay           a TURN server that passes data on where the networks allow no straight way: { urls: ['turn:host:3478'], username, credential }, or a list. Anybody can read it in the page
+//   server          another PeerServer or other STUN servers, as options of PeerJS: { host, port, path, secure, config: { iceServers } }
 // createRoom also: max   players together with the host (2), data   anything about the game that who comes should know, such as the map, letters   how long the code is (10). 6 are enough for one that players tell each other
 export async function createRoom(options) {
   for (let tries = 4; ; tries--) {
     const code = word(options.letters);
-    try { return createSession(options, await meet(idOf(options.game, code), options.server), code, null); } catch (e) { if (!tries || e.cause?.type !== 'unavailable-id') throw e; }   // somebody has this code
+    try { return createSession(options, await meet(idOf(options.game, code), options), code, null); } catch (e) { if (!tries || e.cause?.type !== 'unavailable-id') throw e; }   // somebody has this code
   }
 }
 // code = also a whole link
 export async function joinRoom(code, options) {
   const wanted = invitation(code);
   if (!wanted) throw new RoomError('missing');
-  const peer = await meet(undefined, options.server);
+  const peer = await meet(undefined, options);
   try {
     // The same tab that comes again, such as after a reload, takes its old place
     const slot = 'room-' + wanted;
