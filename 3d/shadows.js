@@ -3,8 +3,10 @@
 //   const shadows = createShadows(renderer);                    from then on it does the work of renderer.shadowMap
 //   shadows.world(scene, layers) before the world is drawn, shadows.hand(layers, camera) before the things in the hand, both once for every picture
 // Whatever else draws the scene (surroundings.js) gets whole maps in the ordinary way
+// What moves is drawn from a rougher shape where the map could not show the real one, see coarse.js
 // object.userData.inner = true: it is inside of something else that casts, so it is left out in the world
 import * as THREE from 'three';
+import { coarse, roughen } from './coarse.js';
 
 const PICK = 29;                        // layer of what is drawn into a map just now, nobody else may use it
 const REST = 12, LONGEST = 1200;        // pictures without a change after which a thing counts as standing still, the most when it moves again and again
@@ -17,9 +19,9 @@ function createList() {
   let room = 256;
   const list = {
     count: 0, objects: [], above: new Int32Array(room),              // above = the nearest caster over it in the tree, -1 = none
-    layers: new Int32Array(room), moves: new Uint8Array(room), place: new Float32Array(room * 4),   // place = middle and radius in the world, radius below 0 = nobody knows
+    layers: new Int32Array(room), moves: new Uint8Array(room), place: new Float32Array(room * 4), grain: new Float32Array(room),   // place = middle and radius in the world, grain = radius of one thing where many are drawn at once
     add(object, above) {
-      if (list.count === room) { room *= 2; for (const k of ['above', 'layers', 'moves', 'place']) { const old = list[k]; list[k] = new old.constructor(old.length * 2); list[k].set(old); } }
+      if (list.count === room) { room *= 2; for (const k of ['above', 'layers', 'moves', 'place', 'grain']) { const old = list[k]; list[k] = new old.constructor(old.length * 2); list[k].set(old); } }
       list.objects[list.count] = object; list.above[list.count] = above;
       return list.count++;
     }
@@ -30,7 +32,7 @@ function createList() {
 export function createShadows(renderer) {
   const maps = renderer.shadowMap, whole = maps.render, known = new WeakMap(), lamps = new Map(), list = createList(), picked = [], eye = { layers: new THREE.Layers() };
   const root = { visible: true, layers: { test: () => false }, children: picked };   // stands for the scene, so that nothing but the picked things is gone through
-  const sphere = new THREE.Sphere(), v = new THREE.Vector3(), old = new THREE.Vector4();
+  const sphere = new THREE.Sphere(), v = new THREE.Vector3(), old = new THREE.Vector4(), around = new THREE.Box3(), each = new THREE.Matrix4();
   // three.js gives it pictures of what casts. A solid thing needs none of them, and with them its program would be another one than the one that was prepared
   const solid = () => { const m = make(); for (const [k, value] of [['map', null], ['alphaMap', null], ['displacementMap', null], ['alphaTest', 0]]) Object.defineProperty(m, k, { get: () => value, set() {} }); return m; };
   const make = () => new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), kinds = { still: solid(), skinned: solid(), instanced: solid(), coloured: solid() }, cut = new Map(), ours = new WeakSet(Object.values(kinds));
@@ -76,7 +78,7 @@ export function createShadows(renderer) {
     list.layers[i] = object.layers.mask;
     depthOf(object);
     let k = known.get(object);
-    if (!k) known.set(object, k = { matrix: new Float64Array(16), rest: 0, need: REST, seen: -1, form: 0, drawn: 0, version: 0, count: 0, still: false, turn: 0, x: 0, y: 0, z: 0, r: 0 });
+    if (!k) known.set(object, k = { matrix: new Float64Array(16), rest: 0, need: REST, seen: -1, form: 0, drawn: 0, version: 0, count: 0, still: false, turn: 0, x: 0, y: 0, z: 0, r: 0, one: 0 });
     let same = k.seen === picture - 1 && !object.isSkinnedMesh && k.form === geometry.id && k.drawn === geometry.drawRange.count && k.version === (object.isInstancedMesh ? object.instanceMatrix.version : geometry.attributes.position.version) && k.count === (object.count ?? 0);
     if (same) for (let n = 0; n < 16; n++) if (k.matrix[n] !== world[n]) { same = false; break; }
     if (!same) {
@@ -84,10 +86,10 @@ export function createShadows(renderer) {
       k.version = object.isInstancedMesh ? object.instanceMatrix.version : geometry.attributes.position.version;
       if (k.still) { k.still = false; k.turn++; k.need = min(LONGEST, k.need * 4); standing++; }
       k.rest = 0;
-      measure(object, place, at);
+      list.grain[i] = 0; measure(object, place, at); k.one = list.grain[i] ||= place[at + 3];
       k.x = place[at]; k.y = place[at + 1]; k.z = place[at + 2]; k.r = place[at + 3];
     } else {
-      place[at] = k.x; place[at + 1] = k.y; place[at + 2] = k.z; place[at + 3] = k.r;
+      place[at] = k.x; place[at + 1] = k.y; place[at + 2] = k.z; place[at + 3] = k.r; list.grain[i] = k.one;
       if (!k.still && ++k.rest >= k.need && list.layers[i] & 1) { k.still = true; standing++; }
     }
     k.seen = picture;
@@ -109,8 +111,16 @@ export function createShadows(renderer) {
       place[at + 3] = Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2 + 0.3;
       return;
     }
-    if (object.isInstancedMesh) { place[at + 3] = -1; return; }
     if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+    if (object.isInstancedMesh) {
+      // Around all of them. A few cases on the ground would otherwise have the whole map copied in every picture
+      around.makeEmpty(); let one = 0;
+      for (let i = 0; i < object.count; i++) { object.getMatrixAt(i, each); sphere.copy(geometry.boundingSphere).applyMatrix4(each.premultiply(matrixWorld)); around.expandByPoint(v.copy(sphere.center).addScalar(sphere.radius)).expandByPoint(v.copy(sphere.center).addScalar(-sphere.radius)); one = max(one, sphere.radius); }
+      around.getBoundingSphere(sphere);
+      list.grain[at / 4] = one;
+      place[at] = sphere.center.x; place[at + 1] = sphere.center.y; place[at + 2] = sphere.center.z; place[at + 3] = sphere.radius;
+      return;
+    }
     sphere.copy(geometry.boundingSphere).applyMatrix4(matrixWorld);
     place[at] = sphere.center.x; place[at + 1] = sphere.center.y; place[at + 2] = sphere.center.z; place[at + 3] = sphere.radius;
   }
@@ -122,19 +132,18 @@ export function createShadows(renderer) {
   const box = new Float64Array(4), hand = new Float64Array(4);
   // Where the shadow map of a lamp shows thing number i, into `box`. false = it is out of it, or too small to be seen
   function find(lamp, i) {
-    const { view, lens, size, ortho } = lamp, { place } = list, at = i * 4, r = place[at + 3];
+    const { view, lens, size, ortho } = lamp, { place } = list, at = i * 4, r = place[at + 3], one = list.grain[i];
     box[0] = box[1] = 0; box[2] = box[3] = size;
-    if (r < 0) return true;
     const x0 = place[at], y0 = place[at + 1], z0 = place[at + 2], half = size / 2;
     const x = view[0] * x0 + view[4] * y0 + view[8] * z0 + view[12], y = view[1] * x0 + view[5] * y0 + view[9] * z0 + view[13], far = -(view[2] * x0 + view[6] * y0 + view[10] * z0 + view[14]);
     if (far + r < lamp.near || far - r > lamp.far) return false;
     if (ortho) {
       const X = x * lens[0] + lens[12], Y = y * lens[5] + lens[13], a = r * lens[0], b = r * lens[5];
-      if (a * half < SMALL) return false;
+      if (one * lens[0] * half < SMALL) return false;
       box[0] = (X - a + 1) * half; box[2] = (X + a + 1) * half; box[1] = (Y - b + 1) * half; box[3] = (Y + b + 1) * half;
     } else {
       if (far - r <= lamp.near) return true;
-      if (r * lens[0] / far * half < SMALL) return false;
+      if (one * lens[0] / max(lamp.near, far - r + one) * half < SMALL) return false;
       const n = 1 / (far - r), f = 1 / (far + r), a = (x - r) * lens[0], b = (x + r) * lens[0], c = (y - r) * lens[5], d = (y + r) * lens[5];
       box[0] = (min(a * n, a * f) + 1) * half; box[2] = (max(b * n, b * f) + 1) * half; box[1] = (min(c * n, c * f) + 1) * half; box[3] = (max(d * n, d * f) + 1) * half;
     }
@@ -146,15 +155,28 @@ export function createShadows(renderer) {
   // --- Drawing. Only what is picked, by the way of three.js, so every kind of a thing is drawn as it always was
   function pick(i) { picks.push(i); list.objects[i].layers.mask |= 1 << PICK; }
   const picks = [];
+  // How large a pixel of the map is on thing number i, m. A little nearer to the lamp than its middle: the ball around it is much larger than the thing itself
+  function pixel({ view, lens, size, ortho, near: from }, i) {
+    const { place } = list, at = i * 4, r = place[at + 3];
+    if (ortho) return 2 / (lens[0] * size);
+    return 2 * max(from, -(view[2] * place[at] + view[6] * place[at + 1] + view[10] * place[at + 2] + view[14]) - r / 2) / (lens[0] * size);
+  }
   function draw(light, clear) {
+    const lamp = lamps.get(light);
+    if (!shadows.full) for (const i of picks) {
+      const object = list.objects[i];
+      if (!list.moves[i] || !ours.has(object.customDepthMaterial) || object.customDepthMaterial.alphaTest > 0) continue;
+      const shape = coarse(object, pixel(lamp, i));
+      if (shape) { swapped.push(object, object.geometry); object.geometry = shape; }
+    }
     // One under another picked one is reached through that one
     for (const i of picks) { let a = list.above[i]; while (a >= 0 && !(list.objects[a].layers.mask & 1 << PICK)) a = list.above[a]; if (a < 0) picked.push(list.objects[i]); }
     const own = renderer.clear;
     renderer.clear = clear ?? own;
     one[0] = light; maps.needsUpdate = true;
-    try { whole.call(maps, one, root, eye); } finally { renderer.clear = own; for (const i of picks) list.objects[i].layers.mask &= ~(1 << PICK); picks.length = picked.length = 0; }
+    try { whole.call(maps, one, root, eye); } finally { renderer.clear = own; for (let i = 0; i < swapped.length; i += 2) swapped[i].geometry = swapped[i + 1]; swapped.length = 0; for (const i of picks) list.objects[i].layers.mask &= ~(1 << PICK); picks.length = picked.length = 0; }
   }
-  const one = [null];
+  const one = [null], swapped = [];
   const copy = (lamp, part) => () => {
     const { state } = renderer;
     if (!any(part)) return;
@@ -259,6 +281,7 @@ export function createShadows(renderer) {
   }
 
   const shadows = {
+    full: false,  // true = the real shapes everywhere, to compare both pictures while testing
     redrawn: 0,   // how many times a map of what stands still was drawn
     get list() { return list; },
     // mask = layers that cast into the world, after = something to draw between the shadows and the world, already into its target
@@ -267,6 +290,8 @@ export function createShadows(renderer) {
     hand(mask, own, camera) { mode = 'hand'; layers = mask; held = own; then = null; near = camera; maps.needsUpdate = true; },
     // All maps whole again in the next picture, for tests
     forget() { for (const lamp of lamps.values()) { lamp.map = null; lamp.standing = -1; lamp.sign = null; } },
+    // Rougher shapes for the maps, work in small steps
+    *shapes(meshes) { for (const o of meshes) if (o.castShadow) yield* roughen(o); },
     // Materials that will be needed for these meshes, see ready.js
     pairs(meshes) { return meshes.filter(o => o.castShadow).map(o => [o, depthOf(o)]).filter(([, m]) => m); },
     sheet,
