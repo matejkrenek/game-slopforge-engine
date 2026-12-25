@@ -30,7 +30,7 @@ const { sin, cos, min, max, abs, sqrt, PI, exp, hypot, round } = Math, SIDES = [
 const TURN = 0.6, STEP = 0.24, LIFT = 0.07, HEEL = 0.055, BALL = 0.135, KNEE = 0.06, FAR = 1, UPRIGHT = -0.2, BOW = 0.7, TOES = 0.13, BEHIND = 0.3, UNDER = 0.12;   // rad, s and m of a step on the spot, m from the ankle back to the heel and forward to the ball, how high the middle of a knee is that lies on the ground, m of a leap that is no walking, rad the player's body bows at most for looking down, share of a bow that is left of it, m its feet stand further ahead: so its chest does not cover its legs and shoes, m the body goes back and down when it is turned away from where the eyes look
 const wrap = a => a - round(a / (2 * PI)) * 2 * PI;
 const yaws = { R: 0, L: 0 };
-const v = new THREE.Vector3(), w = new THREE.Vector3(), q = new THREE.Quaternion(), e = new THREE.Euler(), root = new THREE.Quaternion(), foot = new THREE.Vector3(), knee = new THREE.Vector3(), bend = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), FRONT = new THREE.Vector3(0, 0, -1), m = new THREE.Matrix4();
+const v = new THREE.Vector3(), w = new THREE.Vector3(), q = new THREE.Quaternion(), e = new THREE.Euler(), root = new THREE.Quaternion(), foot = new THREE.Vector3(), knee = new THREE.Vector3(), bend = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), m = new THREE.Matrix4();
 const turnOf = (to, t) => to.setFromEuler(e.set(t.pitch, t.yaw, t.roll, 'YXZ'));
 
 export function createBody({ at, hip, upper, lower, ankle, eyes }) {
@@ -159,9 +159,9 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
     v.copy(one.posture.eyes).sub(one.position).applyQuaternion(root).divideScalar(one.scale);
     v.x += pose.eyes.x; v.y += pose.eyes.y; v.z += pose.eyes.z;
     q.copy(Q.head);
-    if (b.own) {   // the eyes of the player do not turn with the body, so the neck stays behind them also when it goes around, and then further: a shoulder and the back come to where the chest was
-      const { x, z } = w.copy(FRONT).applyQuaternion(Q.head), away = min(1, 1 + z / (hypot(x, z) || 1));
-      q.setFromAxisAngle(UP, Math.atan2(x, -z)).multiply(Q.head);
+    if (b.own && !b.tumble) {   // the eyes of the player do not turn with the body, so the neck stays behind them also when it goes around, and then further: a shoulder and the back come to where the chest was
+      const away = min(1, 1 - cos(pose.head.yaw));
+      q.setFromAxisAngle(UP, -pose.head.yaw).multiply(Q.head);
       v.z += BEHIND * away; v.y -= UNDER * away;
     }
     v.sub(w.copy(eyes).applyQuaternion(q).add(P.head));
