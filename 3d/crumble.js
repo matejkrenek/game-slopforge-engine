@@ -575,7 +575,7 @@ export function createCrumble(scene, { walls = [], floor: ground = 0 } = {}) {
     // For `mark` of gun.target(): decides what a bullet does here
     hit({ point, normal, speed, surface }, gun) {
       if (!crumble.counts(gun)) return true;
-      const power = min(2.2, Math.cbrt((gun?.bullet ?? 0.008) * speed * speed / 2 / PISTOL)), open = openAt(point), dug = pits.filter(p => hypot(p[0] - point.x, p[1] - point.y, p[2] - point.z) < 0.055).length;
+      const power = min(2.2, Math.cbrt((gun?.bullet?.mass ?? 0.008) * speed * speed / 2 / PISTOL)), open = openAt(point), dug = pits.filter(p => hypot(p[0] - point.x, p[1] - point.y, p[2] - point.z) < 0.055).length;
       const mm = x => round(x * 1000) / 1000, n = [normal.x, normal.y, normal.z].map(mm), s = floor(random() * 1e6);
       if (open < 0.1 && dug < 2 && power < 1.7 || crumble.chunks > MOST) { const pit = { p: [point.x, point.y, point.z].map(x => round(x * 1e4) / 1e4), n, r: 0, k: mm(power), s, on: surface }; crumble.apply(pit); crumble.onBreak?.(pit); return true; }
       const r = 0.038 * power * (0.8 + 0.5 * random()) * (1 + 1.7 * open), out = 0.3 * r;

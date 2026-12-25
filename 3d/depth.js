@@ -26,16 +26,18 @@ export function createDepth(renderer) {
     c.uniforms.map.value = m.map; c.uniforms.turn.value = m.map.matrix; c.uniforms.least.value = m.alphaTest / m.opacity;
     return c;
   };
+  const drawnBy = m => m.userData.holes ? m.userData.holes.depthOf(m.side) : m.alphaTest ? cutout(m) : materials[m.side];   // with holes of bullets in it, see holes.js
   const list = [], near = new Float64Array(1024), order = [], frustum = new THREE.Frustum(), both = new THREE.Matrix4(), sphere = new THREE.Sphere(), byDistance = (a, b) => near[a] - near[b];
   let count = 0;
-  const hides = m => m.isMeshStandardMaterial && !m.transparent && (!m.alphaTest || m.map && !m.map.channel && !m.alphaToCoverage) && !m.alphaMap && !m.displacementMap && m.depthWrite && m.depthTest && m.visible && !(m.polygonOffset && m.polygonOffsetFactor < 0);
+  const hides = m => m.userData.holes || m.isMeshStandardMaterial && !m.transparent && (!m.alphaTest || m.map && !m.map.channel && !m.alphaToCoverage) && !m.alphaMap && !m.displacementMap && m.depthWrite && m.depthTest && m.visible && !(m.polygonOffset && m.polygonOffsetFactor < 0);
   const fits = object => object.isMesh && !object.isSkinnedMesh && !object.isInstancedMesh && !object.morphTargetInfluences?.length && object.layers.mask & 1 && !Array.isArray(object.material) && hides(object.material);
   return {
     // Materials that will be needed for these meshes, see ready.js
-    pairs(meshes) { return meshes.filter(fits).map(o => [o, o.material.alphaTest ? cutout(o.material) : materials[o.material.side]]); },
+    pairs(meshes) { return meshes.filter(fits).map(o => [o, drawnBy(o.material)]); },
     clear() { count = 0; },
     gather(object) { if (fits(object)) list[count++] = object; },
-    draw(camera) {
+    // only = nothing but things with holes, those are never drawn without this
+    draw(camera, only = false) {
       list.length = count;
       frustum.setFromProjectionMatrix(both.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
       const e = camera.matrixWorld.elements;
@@ -44,7 +46,7 @@ export function createDepth(renderer) {
         const { geometry, matrixWorld } = list[i];
         if (!geometry.boundingSphere) geometry.computeBoundingSphere();
         const { center: c, radius } = sphere.copy(geometry.boundingSphere).applyMatrix4(matrixWorld), away = Math.hypot(c.x - e[12], c.y - e[13], c.z - e[14]);
-        if (radius < LARGE * away || !frustum.intersectsSphere(sphere)) continue;
+        if (radius < LARGE * away && !list[i].material.userData.holes || only && !list[i].material.userData.holes || !frustum.intersectsSphere(sphere)) continue;
         let seen = true;
         for (let o = list[i]; o; o = o.parent) if (!o.visible) { seen = false; break; }
         if (!seen) continue;
@@ -54,7 +56,7 @@ export function createDepth(renderer) {
       for (const i of order) {
         const o = list[i];
         o.modelViewMatrix.multiplyMatrices(camera.matrixWorldInverse, o.matrixWorld);
-        renderer.renderBufferDirect(camera, null, o.geometry, o.material.alphaTest ? cutout(o.material) : materials[o.material.side], o, null);
+        renderer.renderBufferDirect(camera, null, o.geometry, drawnBy(o.material), o, null);
       }
       renderer.state.buffers.color.setMask(true);
     },
