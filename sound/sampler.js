@@ -281,6 +281,7 @@ export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random
   if (!given) for (const type of ['pointerdown', 'keydown']) addEventListener(type, wake, true);
   return {
     prepare, play, fade, loop, cueOf, ears, calm,
+    get output() { open(); return out; },   // all of it as a node, before the loudness the player chose. To be connected elsewhere too, such as into a video
     // Id of the place. Echoes that are still ringing are cut
     room(id) { if (id !== undefined && ROOMS[id] && id !== place) { place = id; if (out) putRoom(); } return place; },
     // Slow motion as it is heard: everything is that much lower and longer, 1 = as usual. For every frame

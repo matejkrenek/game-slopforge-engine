@@ -15,7 +15,7 @@ export { createRowEditor } from './lib/row-editor.js';
 export { createConversation, dialogueOf, lineOf, linesOf, onDialogues, openDialogues } from './story/dialogues.js';
 // Voices that say any text aloud (speech/)
 export { openSpeech, speakerOf, voiceOf } from './speech/characters.js';
-export { createDownload, fileName, pngOf, project, zip } from './lib/download.js';
+export { canSave, createDownload, fileName, pngOf, project, saveFile, zip } from './lib/download.js';
 export { drawSheet, enlarged } from './lib/sheet.js';
 export { createKit } from './lib/kit.js';
 export { block, dome, domeRim, horn, loft } from './lib/shapes.js';
@@ -105,6 +105,7 @@ export { createRecoil } from './3d/recoil.js';
 export { createMuzzleDevice, soundSpeed } from './3d/muzzle-device.js';
 export { createSenses, SENSES } from './3d/senses.js';
 export { createFocus } from './3d/focus.js';
+export { createVideo, videoKind } from './lib/video.js';
 export { createReplay } from './3d/replay.js';
 export { createCameraman } from './3d/cameraman.js';
 export { aimed, createBallistics } from './3d/ballistics.js';
