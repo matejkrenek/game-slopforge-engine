@@ -106,7 +106,7 @@ The format `desktop` makes from those apps what players download (`installer.mjs
 
 Neither is signed, so Windows warns about an unknown publisher until enough people have it or the game has a certificate. `uninstaller.mjs` is there so that Linux does not need wine. On GitHub the workflow of the exports installs, plays and uninstalls every one of them (jobs `windows` and `linux`).
 
-`main.mjs` is the program, `preload.cjs` gives the page `window.desktop`, which the engine offers as `desktop` (null in a browser): `desktop.quit()`, the whole screen (used by `fullscreen`) and files for `openStore`, so saved games are plain JSON files with a backup. `tools/offline.mjs` lays libraries from the CDN and fonts from Google next to the page, so the app never needs the internet. `--smoke=<picture>` starts the app, waits until the game is loaded (at most two minutes), takes a picture 10 seconds later and ends with 0 when there was no error.
+`main.mjs` is the program, `preload.cjs` gives the page `window.desktop`, which the engine offers as `desktop` (null in a browser): `desktop.quit()`, the whole screen (used by `fullscreen`) and files for `storage/`, so saved games are plain JSON files with a backup (`files.mjs`). `tools/offline.mjs` lays libraries from the CDN and fonts from Google next to the page, so the app never needs the internet. `--smoke=<picture>` starts the app, waits until the game is loaded (at most two minutes), takes a picture 10 seconds later and ends with 0 when there was no error.
 
 ## Folders
 - `lib/`: `kit` building blocks, `shapes` shared shapes, `forge` armor tools, `bake` joins gear parts into one mesh, `types` model types and slots, `item` item preview, `gear` who wears what, `ik` second hand on two-handed weapons, `viewer` 3D canvas, `fx` particles, trails and dust, `pixel` the pixel art look, `impact` hits, `editor` animation editor, `timeline`, `library` list with folders, `download` files made in the page, `sheet` large pictures of sprites, `clip` custom animations, `store` saving, `views` the bar of views, `dev` the developer mode, `app` the Models view
@@ -117,6 +117,7 @@ Neither is signed, so Windows warns about an unknown publisher until enough peop
 - `speech/`: voices that say any text, see Story: `speech` playing and the download, `voice-model` the model in a worker, `voices` what a voice is, `words` numbers and sentences, `characters` who has which
 - `studio/`: the logo of the studio before a game, see below: `logo` its place on the page, `scene` the timeline, camera, sparks and light, `letters` shapes of the letters, `metal` painted metals and the room mirrored in them, `hall` what stands around, `sounds`
 - `net/`: multiplayer straight between browsers, see below: `room` the connection, `clock` the shared time, `trail` smooth movement of the others
+- `storage/`: saved data of games, see below: `storage` what every storage can do, `local` the browser, `file` files of an app, `index` which one is used, `save` one saved thing with its version
 - `export/`: exports of games: `export` the command, `settings` what a game says about itself, `tools` what formats share, `formats/` one file each
 - `demo/`: demo content of the standalone engine, `bugs.js` is a small 2D game, `room.js` a small first person scene, `duel.js` a game for two over the internet
 
@@ -499,6 +500,23 @@ weapon.update(dt); applyPose(nodes, poseOf(spec, weapon.state));
 - **Hands at work in the Objects view** (`3d/take.js`): `moves: { list: [{ id, name, group }], play: async id => run }` of an object in `extend({ weapons })` adds the list Animations there: reloading, looking the weapon over, running. The game does the move with its own code, usually with `createDouble(stage, { outside: false })` in an empty scene, `createTake(gun)` keeps every moment of it, and the view plays it on the model that is looked at: from any side or out of the eyes, slowly, back, cut open. The example is `range/performance.js` in `game-makeitquick-slop`
 - **Somebody alive in the Objects view**: `{ id, name, live: async () => ({ root, size, at, moves, play, update, choices }) }` in `extend({ weapons })` shows what moves by itself, such as a whole figure: the camera and the ground go with it, its moves and choices (colours, clothes) are on the right. With one move only it is a thing that just stands there, but has choices. Format in `3d/weapons.js`, examples are `duel/exhibit.js` and `duel/clothes.js` in `game-makeitquick-slop` `targets` (meshes that bullets meet, `figure.targets`) adds the switch Hitboxes: every part in its colour over the moving body, `partOf(part)` says its name and what a hit there takes
 - **Sound**: `createWeaponSound(weapon, sfx)`, see Adaptive sounds. `spec.sounds` gives events other sounds than those of the same name
+
+## Saved games
+What a player has (progress, settings, records) goes through `openSave`, never straight to `localStorage`: only then it is a file in an app, where Steam Cloud finds it, and has names of its own on github.io and itch.io.
+```js
+const save = openSave('progress', { first: { coins: 0 }, valid: d => Number.isFinite(d?.coins) });
+const now = save.read();   // always what is saved right now, first when there is nothing
+now.coins += 5;
+save.write(now);           // false when it could not be saved
+save.clear();              // back to the beginning
+```
+- The name has only letters, digits, `_` and `-`. Do not change it after a release and do not use one of a collection of `openStore`, in an app both would be the same file
+- When the shape of the data changes, raise `version` (1 at first) and give `upgrade(data, from)`, which makes the new shape out of the old one
+- `old: ['coins']` are names in `localStorage` where the game kept the same thing before. They come to `upgrade` with `from` 0 and stay untouched until `clear()`
+- What this version cannot use, broken or saved by a newer one, is put aside as `<name>-aside` before it is written over
+- What belongs to one computer, such as the quality of the picture, should stay in `localStorage`, so that Steam Cloud does not carry it to another
+
+Under it is `storage` with `read(name)`, `write(name, text)` and `remove(name)`: `FileStorage` in an app, `LocalStorage` on a page. Another place is a class that extends `SaveStorage` with `get`, `set` and `delete`, and a condition in `storage/index.js`. `openStore` uses the same storage. Tests: `npm test`.
 
 ## Saved edits
 Collections of the artifact database: `anims` (custom animations and folders), `icons`, `sounds` (also `kind: 'music'`), `adaptive` (adaptive sounds), `cues` (pairing, `ui` = UI sounds), `ui` (one record per screen, `theme`), `worlds`, `cutscenes`, `sprites` and `effects` (2D), `tables` (rows of the Database view), `scripts` (one record per file, one for the folders) and `dialogues` (one record per root of the tree). An edited default has the same id as the default and wins over it, so ids must not change.

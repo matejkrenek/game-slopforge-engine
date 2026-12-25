@@ -20,7 +20,7 @@ export async function build(folder, platforms = PLATFORMS, { run = false } = {})
   mkdirSync(app, { recursive: true });
   execFileSync(process.execPath, [join(HERE, '..', 'tools', 'site.mjs'), root, site], { stdio: 'inherit' });
   offline(site);
-  for (const f of ['main.mjs', 'preload.cjs']) copyFileSync(join(HERE, f), join(app, f));
+  for (const f of ['main.mjs', 'files.mjs', 'preload.cjs']) copyFileSync(join(HERE, f), join(app, f));
   copyFileSync(icon, join(app, 'icon.png'));
   writeFileSync(join(app, 'package.json'), JSON.stringify({ name: program.toLowerCase(), productName: name, version, type: 'module', main: 'main.mjs', desktopName: program + '.desktop', desktop: { name, program, company, copyright, background, id: idOf({ id }) } }, null, 2));
 
