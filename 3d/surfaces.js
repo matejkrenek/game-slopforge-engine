@@ -54,6 +54,9 @@ export async function gradually(make, { spend = 7, calm = breath } = {}) {
   return made;
 }
 
+// How sharp a picture stays when it is seen from the side. Colours need it the most, nobody sees it on bumps and least on roughness, and every step costs reading of the picture. kind = 0 colours, 1 bumps, 2 roughness
+const sharpOf = (sharp, kind) => Math.max(1, sharp >> kind);
+
 // Photographed surfaces: one picture has the colours, the bumps (normal map of OpenGL) and at half the size the roughness, one under another. In the memory once for all materials that have it
 const sheets = new Map(), BLANK = [[128, 128, 128, 255], [128, 128, 255, 255], [200, 200, 200, 255]];
 function sheetAt(url) {
@@ -85,7 +88,7 @@ export function photoSurface({ metres = 1, sheet: url, mean, tone, relief = 1, s
   const sheet = sheetAt(String(url)), waits = [];
   const [color, bumps, rough] = sheet.parts.map((p, i) => {
     const t = new THREE.Texture();
-    t.source = p.source; t.flipY = false; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1 / metres, 1 / metres); t.anisotropy = sharp;
+    t.source = p.source; t.flipY = false; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1 / metres, 1 / metres); t.anisotropy = sharpOf(sharp, i);
     if (i === 0) t.colorSpace = THREE.SRGBColorSpace;
     if (p.source.data) t.needsUpdate = true; else { p.users.add(t); if (!waits.length) waits.push(sheet.ready); }
     return t;
@@ -105,16 +108,16 @@ const square = (seed, cells, octaves, gain) => rough(seed, cells, cells, octaves
 // close = how much fine grain is seen from near (see close.js), 0 to 1, none unless asked, along = way of it, [0.12, 1] = fibres of wood along u. The rest goes to MeshPhysicalMaterial
 export function makeSurface({ metres = 1, size = 512, paint, sharp = 8, close = 0, along, ...more }) {
   const n = size * size, color = new Uint8ClampedArray(n * 4), mix = new Uint8ClampedArray(n * 4), bump = new Uint8ClampedArray(n * 4);
-  const texture = (data, srgb) => {
+  const texture = (data, kind) => {
     const t = new THREE.DataTexture(new Uint8Array(data.buffer), size, size);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.repeat.set(1 / metres, 1 / metres);
     t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
-    t.generateMipmaps = true; t.anisotropy = sharp;
-    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    t.generateMipmaps = true; t.anisotropy = sharpOf(sharp, kind);
+    if (kind === 0) t.colorSpace = THREE.SRGBColorSpace;
     return t;
   };
-  const map = texture(color, true), normalMap = texture(bump), roughnessMap = texture(mix), material = new THREE.MeshPhysicalMaterial({ map, normalMap, roughnessMap, roughness: 1, metalness: 0, ...more });
+  const map = texture(color, 0), normalMap = texture(bump, 1), roughnessMap = texture(mix, 2), material = new THREE.MeshPhysicalMaterial({ map, normalMap, roughnessMap, roughness: 1, metalness: 0, ...more });
   if (close) { closeUp(material, metres, close, along); const grain = makeGrain(square); if (waiting) waiting.push(grain); else for (const _ of grain); }
   // Stops after every row, so that it can be done in pieces
   function* work() {
