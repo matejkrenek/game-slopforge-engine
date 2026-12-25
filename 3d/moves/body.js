@@ -84,7 +84,7 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
     b.dodge = dodge && Object.assign(b.dodge ?? {}, { t: dodge.t, time: dodge.time, n: dodge.n, x: dodge.x * c - dodge.z * s, z: dodge.x * s + dodge.z * c });
     b.tumble = tumble && Object.assign(b.tumble ?? {}, tumble, { yaw: wrap(tumble.yaw - one.yaw) });
     b.stunt = stunt && Object.assign(b.stunt ?? {}, stunt, { x: stunt.x * c - stunt.z * s, z: stunt.x * s + stunt.z * c, yaw: wrap(stunt.yaw - one.yaw) });
-    b.lie = lie && Object.assign(b.lie ?? {}, { k: lie.k, on: lie.on, roll: lie.roll, spin: lie.spin, phase: lie.phase, pace: lie.pace, way: lie.way, room: lie.room / k, axis: wrap(lie.axis - one.yaw) });
+    b.lie = lie && Object.assign(b.lie ?? {}, { k: lie.k, on: lie.on, roll: lie.roll, spin: lie.spin, phase: lie.phase, pace: lie.pace, way: lie.way, room: lie.room / k, left: lie.left / k, right: lie.right / k, axis: wrap(lie.axis - one.yaw) });
     b.eyeY = (one.posture.eyes.y - y) / k; b.looks = pitch;
     b.blade += (blade * (1 - slide) * (b.own || vault || strike || tumble || stunt || lie ? 0 : 1) - b.blade) * (fresh ? 1 : ease(7));
     b.grip += (grip - b.grip) * (fresh ? 1 : ease(10));

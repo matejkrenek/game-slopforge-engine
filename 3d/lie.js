@@ -2,7 +2,7 @@
 //   person.lie();  person.lying = null or the state below
 // The head goes first: whoever crawls ahead lies on the belly, aside on the side, back on the back, always with the eyes and the weapon on what is in front. Who stays and only looks around rolls over under the weapon.
 // state = { on: wants to lie, k: 0 to 1 how far down it is, axis: where the head points (yaw in the world), roll: 0 on the belly, PI/2 on the right side, -PI/2 on the left one, PI on the back, side: 'belly' | 'right' | 'left' | 'back', phase: of the crawl, PI = one push of a leg,
-//   way: 1 it crawls the head first, -1 the feet first, pace: 0 to 1 how much it crawls, room: m behind the chest that are free for the hips and the legs, spin: rad of a roll over the ground that are left, eye: m of the eyes over the ground, ahead: m they are in front of the chest, turning: s }
+//   way: 1 it crawls the head first, -1 the feet first, pace: 0 to 1 how much it crawls, room: m behind the chest that are free for the hips and the legs, left, right: the same to the sides of the legs, spin: rad of a roll over the ground that are left, eye: m of the eyes over the ground, ahead: m they are in front of the chest, turning: s }
 import { glide } from './spring.js';
 import { soft } from './moves/gait.js';
 
@@ -26,7 +26,7 @@ const EYES = { belly: [0.35, 0.3], side: [0.37, 0.26], back: [0.47, 0.14], rests
 export function createLying() {
   const over = glide(0.42), eye = glide(0.3), ahead = glide(0.3);
   let feet = 0, last = -1, slow = 0, rest = 0, speed = 0;
-  const s = { on: false, k: 0, axis: 0, roll: 0, side: 'belly', phase: 0, way: 1, pace: 0, room: 2, spin: 0, eye: 0.35, ahead: 0.3,
+  const s = { on: false, k: 0, axis: 0, roll: 0, side: 'belly', phase: 0, way: 1, pace: 0, room: 2, left: 2, right: 2, spin: 0, eye: 0.35, ahead: 0.3,
     get spinning() { return s.spin !== 0; },
     get least() { return mix(LYING.low[0], LYING.low[1], soft(abs(wrap(s.roll)) / (PI / 2) - 1)); }   // rad the eyes look down at most
   };
@@ -44,8 +44,8 @@ export function createLying() {
     clear() { s.on = false; s.k = s.pace = s.spin = 0; },
     // A roll over the ground. o = 1 to the right of the body, -1 to its left
     turnOver(o) { if (s.spin || rest > 0 || s.k < 0.8) return false; s.spin = o * 2 * PI; return true; },
-    // dx, dz = where it wants to go in the world, 0 = nowhere, v = how quickly it goes, axis and spin = of somebody who is led
-    step(dt, { yaw, pitch, dx = 0, dz = 0, v = 0, aiming = false, axis = null, spin = 0 }) {
+    // free = side to which the legs have room to go around, -1 left, 1 right, 0 both. dx, dz = where it wants to go in the world, 0 = nowhere, v = how quickly it goes, axis and spin = of somebody who is led
+    step(dt, { yaw, pitch, dx = 0, dz = 0, v = 0, aiming = false, axis = null, spin = 0, free = 0 }) {
       s.k = max(0, min(1, s.k + (s.on ? dt / LYING.down : -dt / LYING.up)));
       const moves = hypot(dx, dz) > 0.3, was = s.axis;
       if (axis !== null) { s.axis = axis; s.spin = spin; } else {
@@ -53,7 +53,7 @@ export function createLying() {
         let to = 0;
         if (moves && !s.spin) {
           const off = wrap(atan2(-dx, -dz) - s.axis);
-          if (abs(off) > 2 && !slow) { if (v < 1.2) feet += dt; if (feet > LYING.feet && !aiming) slow = abs(off) > 2.8 ? wrap(yaw - s.axis) > 0 ? -1 : 1 : sign(off); }
+          if (abs(off) > 2 && !slow) { if (v < 1.2) feet += dt; if (feet > LYING.feet && !aiming) slow = abs(off) > 2.8 && free ? free : abs(off) > 2.8 ? wrap(yaw - s.axis) > 0 ? -1 : 1 : sign(off); }
           else if (abs(off) < 2) { feet = 0; if (abs(off) < 1.6) slow = 0; }
           if (abs(off) <= 2 || slow) to = max(-1, min(1, off * 3)) * (slow && abs(off) > 2.8 ? slow * sign(off) : 1) * LYING.turn * (aiming ? 0.5 : 1) * soft((s.k - 0.3) / 0.5);
         } else feet = slow = 0;

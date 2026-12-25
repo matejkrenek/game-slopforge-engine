@@ -422,19 +422,26 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     rest.x = was.x - now.x; rest.z = was.z - now.z; rest.y = y - person.height;
   }
   function getUp() { if (dazed > 0 || roof() < person.position.y + low + 0.05) return; flat.on = false; person.crouching = false; }
+  // m from there that way to the next wall that is not lower than a step
+  function freeOf(x, z, dx, dz, most) {
+    ray.origin.set(x, person.position.y + 0.25, z); ray.direction.set(dx, 0, dz);
+    let d = most;
+    for (const b of walls) if (b.min.y < person.position.y + 0.4 && b.max.y > person.position.y + STEP && ray.intersectBox(box.copy(b).expandByScalar(0.08), hit)) d = min(d, hit.distanceTo(ray.origin));
+    return d;
+  }
   function lieOn(dt, move, aiming, led) {
     const s = sin(person.yaw), c = cos(person.yaw), was = flat.k, push = Math.floor(flat.phase / PI);
-    flat.step(dt, { yaw: person.yaw, pitch: person.pitch, dx: move.x * c + move.y * s, dz: -move.x * s + move.y * c, v: person.speed, aiming, axis: led?.lying ? led.axis : null, spin: led?.spin ?? 0 });
+    flat.step(dt, { yaw: person.yaw, pitch: person.pitch, dx: move.x * c + move.y * s, dz: -move.x * s + move.y * c, v: person.speed, aiming, axis: led?.lying ? led.axis : null, spin: led?.spin ?? 0, free: abs(flat.right - flat.left) < 0.1 ? 0 : flat.right > flat.left ? 1 : -1 });
     lay = sinks(flat.k);
     if (was < 0.72 && flat.k >= 0.72) { dip.v -= 0.7; person.onLie?.(person.speed); }
     if (flat.k > 0.8 && flat.pace > 0.3 && Math.floor(flat.phase / PI) !== push) person.onCrawl?.(flat.state);
     person.leaning = 0;
     if (!led && person.pitch < flat.least && flat.k > 0.3) person.pitch += (flat.least - person.pitch) * (1 - exp(-dt * 10));
     // Room for the hips and the legs. Without it for the hips the body goes ahead, legs only fold
-    ray.origin.set(person.position.x, person.position.y + 0.25, person.position.z); ray.direction.set(sin(flat.axis), 0, cos(flat.axis));
-    let d = 1.4;
-    for (const b of walls) if (b.min.y < person.position.y + 0.4 && b.max.y > person.position.y + STEP && ray.intersectBox(box.copy(b).expandByScalar(0.08), hit)) d = min(d, hit.distanceTo(ray.origin));
-    flat.room += (d - flat.room) * (1 - exp(-dt * 12));
+    const sa = sin(flat.axis), ca = cos(flat.axis), much = was < 0.1 ? 1 : 1 - exp(-dt * 12), { x, z } = person.position;   // the legs know it before they are thrown back
+    flat.room += (freeOf(x, z, sa, ca, 1.4) - flat.room) * much;
+    const behind = min(0.6, flat.room);
+    flat.right += (freeOf(x + sa * behind, z + ca * behind, ca, -sa, 1) - flat.right) * much; flat.left += (freeOf(x + sa * behind, z + ca * behind, -ca, sa, 1) - flat.left) * much;
   }
   // x, z = where the controls go. A dive is braked by the ground, then every push of a leg moves it a little
   function crawl(dt, x, z) {
