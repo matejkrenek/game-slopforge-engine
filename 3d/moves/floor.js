@@ -49,16 +49,16 @@ export const floor = () => {
       return k = soft((f.fall.time - f.t) / 0.24);
     },
     pose(p, b) {
-      const { name, t, vary = [0, 0, 0], yaw } = b.tumble, m = READY[name], { upper, lower, ankle, thigh, drop } = b.size, begins = soft(t / 0.1), o = vary[0] < 0 ? -1 : 1;   // o = the side it falls on
+      const { name, t, vary = [0, 0, 0], yaw } = b.tumble, m = READY[name], { upper, lower, ankle, thigh, drop } = b.size, begins = soft(t / 0.1), swings = name === 'drop' ? soft(t / 0.2) : begins, o = vary[0] < 0 ? -1 : 1;   // o = the side it falls on
       const turn = yaw + m.turn(t) * o * (1 + 0.4 * vary[2]), side = m.side(t) * o * (1 + 0.5 * vary[1]);
       const set = (part, pitch, yaw, roll) => { part.pitch = mix(part.pitch, pitch, begins); part.yaw = mix(part.yaw, yaw, begins); part.roll = mix(part.roll, roll, begins); };
       set(p.pelvis, m.pelvis(t), turn, side); set(p.chest, m.chest(t) + 0.05 * vary[2], turn * 0.55, side * 0.7);
-      p.eyes.x = p.eyes.y = p.eyes.z = 0;
+      const still = 1 - soft(t / 0.16); p.eyes.x *= still; p.eyes.y *= still; p.eyes.z *= still;
       const long = (upper + lower) * 0.995, py = p.pelvis.yaw;
       for (const [s, q] of b.sides) {
         const f = p[s], own = m[o > 0 ? s : s === 'R' ? 'L' : 'R'], a = own[0](t) * o * (1 + 0.5 * vary[1]) - turn, e = own[1](t) + 0.12 * vary[2] * q * soft(t / 0.4), l = own[2](t) * long;
         const hx = b.hips.x + q * thigh * cos(py), hz = b.hips.z - q * thigh * sin(py), hy = b.hips.y + drop * cos(p.pelvis.pitch);
-        const x = mix(from[s].x, hx + sin(a) * sin(e) * l, begins), z = mix(from[s].z, hz - cos(a) * sin(e) * l, begins), y = max(LOW, mix(from[s].y, hy - cos(e) * l, begins));
+        const x = mix(from[s].x, hx + sin(a) * sin(e) * l, swings), z = mix(from[s].z, hz - cos(a) * sin(e) * l, swings), y = max(LOW, mix(from[s].y, hy - cos(e) * l, swings));
         const on = soft((t - m.plant[(q > 0) === (o > 0) ? 1 : 0]) / m.swing), [px, pz] = FEET[name][s], c = cos(yaw), si = sin(yaw), ends = clamp((b.tumble.fall.time - t) / 0.3, 0, 1);
         const gx = px * c + pz * si, gz = pz * c - px * si;
         Object.assign(f, { x: mix(x, gx, on), z: mix(z, gz, on), y: mix(y - ankle, 0, on), pitch: 0, roll: 0, yaw: yaw * (on > 0.5 ? 1 : 0.8) - q * 0.15, down: on > 0.95 ? 1 : 0, slack: 0.5, pivot: on, limb: begins * (1 - on), flex: 0.1, turns: 0, kneel: 0, out: 0.14 + (m.knee < 0 ? 1.1 * sin(Math.PI * on) : 0), up: m.knee < 0 ? mix(-begins, 0.35 * ends, soft(on * 2.5)) : (1 - on) * begins + 0.35 * on * ends });
