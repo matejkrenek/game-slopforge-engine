@@ -6,7 +6,7 @@
 //   blood.now = 12.5; blood.rewind(9); ... blood.resume();          now = any number that grows, each new mark gets it. Between rewind() and resume() only marks from before are there, and what comes meanwhile goes away again, for a replay
 import * as THREE from 'three';
 import { createParticles3d } from './particles.js';
-import { rough } from './surfaces.js';
+import { later, rough } from './surfaces.js';
 import { crosses, packBoxes } from './boxes.js';
 import { quicken } from './triangles.js';
 
@@ -15,7 +15,7 @@ const MIST = [0.17, 0.006, 0.005], FINE = [0.13, 0.004, 0.003];   // light, as i
 const DROPS = 220, CASTS = 6, SPENT = 1.5, CLOSE = 3.2, BLEEDS = 7, POOLS = 2;   // drops in the air, looks for a surface in one frame, ms after which the next one waits, m behind the wound where a wall still gets the spray, s, pools under one figure
 const CELL = 128, CELLS = 4;
 
-// Heights of 4 x 4 shapes: drops that fell from above, drops that came aside with a tail (to +Y), fine spatter, pools. What is over a level is wet, so a pool grows by lowering it
+// Drawn in small steps, until then there is nothing wet in it. Heights of 4 x 4 shapes: drops that fell from above, drops that came aside with a tail (to +Y), fine spatter, pools. What is over a level is wet, so a pool grows by lowering it
 let picture = null;
 function shapes() {
   if (picture) return picture;
@@ -30,12 +30,13 @@ function shapes() {
     cells[i + 8] = (x, y) => over(spray, x, y);
     cells[i + 12] = (x, y, r) => max(0, 1 - r * (0.42 + 1.5 * wide(x * 0.2 + 0.2 + i * 0.21, y * 0.2 + 0.3 + i * 0.13)));
   }
-  for (let j = 0; j < all; j++) for (let i = 0; i < all; i++) {
+  const row = j => { for (let i = 0; i < all; i++) {
     const x = (i % CELL + 0.5) / CELL * 2 - 1, y = (j % CELL + 0.5) / CELL * 2 - 1, r = hypot(x, y), away = max(abs(x), abs(y));
     data[j * all + i] = max(0, min(1, cells[(j / CELL | 0) * CELLS + (i / CELL | 0)](x, y, r, Math.atan2(y, x) / (PI * 2) + 0.5))) * min(1, (1 - away) / 0.06) * 255;
-  }
+  } };
   picture = new THREE.DataTexture(data, all, all, THREE.RedFormat);
   picture.magFilter = THREE.LinearFilter; picture.minFilter = THREE.LinearMipmapLinearFilter; picture.generateMipmaps = true; picture.anisotropy = 4; picture.needsUpdate = true;
+  later(function* () { for (let j = 0; j < all; j++) { row(j); yield; } picture.needsUpdate = true; }());
   return picture;
 }
 const FALLEN = 0, ASIDE = 4, SPRAY = 8, POOL = 12;

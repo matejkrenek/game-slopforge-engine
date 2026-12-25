@@ -51,7 +51,7 @@ export function createStage3d(host, options = {}) {
   const quality = () => graphics.quality ?? options.quality ?? 'auto', level = () => quality() === 'auto' ? 'high' : quality();
   const scene = new THREE.Scene(), person = createPerson(options.person), picture = createPicture(canvas, { ...options.look, quality: level(), details: graphics.details() });
   scene.add(person.hand);
-  const first = { ...picture.look }, places = new Set();
+  const first = { ...picture.look }, places = new Set(), gone = new Set();   // gone = places that are not on the graphics card now, see forget()
   let W = 640, H = HEIGHT, saved = [], moods = {}, screens = [], mood = null, song = false, quiet = () => {}, used = null, clicked = false, drag = null, watch = null, last = live[0], locked = false, free = false, released = -1e9, asking = 0, built = null, turn = 0, done = false, here = null, busy = 0, lookedAt = null;   // lookedAt = the place whose values the picture has
   const input = createInput(paper, { get w() { return W; }, get h() { return H; }, toWorld: (x, y) => ({ x, y }) }, { ...options, actions: { aim: ['Mouse2', 'Pad6'], run: ['ShiftLeft', 'ShiftRight', 'Pad10'], leanLeft: ['KeyQ'], leanRight: ['KeyE'], crouch: ['KeyC'], jump: ['Space'], lie: ['KeyZ'], dodge: ['CapsLock', 'Mouse3', 'Mouse4', 'Pad5'], ...options.actions } });
   const senses = createSenses();
@@ -305,11 +305,21 @@ export function createStage3d(host, options = {}) {
     elsewhere: null,
     async prepare(place) {
       await readyForLight(picture);
-      place.scene.environment = darkness(picture.renderer);
-      await picture.compile(place.scene, person.camera, place.scene);
-      await picture.upload(place.scene.children);
+      const { scene: its, surroundings } = place;
+      gone.delete(place);
+      its.environment = surroundings?.texture ?? darkness(picture.renderer);
+      if (!surroundings) await picture.compile(its, person.camera, its);
+      await picture.upload(its.children, true);
+      await picture.shapes(its);
+      if (surroundings) return;   // it only came back after forget()
       await lightGradually(picture.renderer, place.scene, place.light);
       place.surroundings = place.scene.userData.surroundings; places.add(place);
+    },
+    // Such a place takes no room on the graphics card until the next prepare(), which is then much quicker
+    forget(place) {
+      if (stage.elsewhere?.place === place) stage.elsewhere = null;
+      gone.add(place);
+      picture.release(place.scene, [scene, ...[...places].filter(p => !gone.has(p) && p !== here).map(p => p.scene)]);
     },
     // A sound at a place in the world: play('id', { at: [x, y, z] or a Vector3, vol, rate }), without `at` it is everywhere. It is louder when near and comes from its side
     play(id, { at, ...o } = {}) {
