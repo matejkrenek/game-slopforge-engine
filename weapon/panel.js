@@ -5,16 +5,21 @@
 // moves = { list: [{ id, name, group }], play: async id => run } more to play, each with sounds of its own in run.sounds: [{ t, name, values, options }]. onOpen(id of the move or null) = something else was chosen
 import { icon } from '../lib/library.js';
 import { EVENTS } from './events.js';
-import { feelOf } from './pistol.js';
+import { feelIn } from './make.js';
 import { record } from './record.js';
 import { LASTING, lastingValues, soundName, soundValues } from './sound.js';
 
 const SPEEDS = [[1, 'Real speed'], [0.2, '5× slower'], [0.05, '20× slower'], [0.01, '100× slower']];
 // Lines on the timeline: name, colour, value 0 to 1 from the state
-const LINES = [
+const PISTOL = [
   ['Slide', '#4ea1ff', (s, spec) => Math.max(0, s.slide.x) / spec.slide.travel],
   ['Trigger', '#ffb84e', (s, spec) => s.trigger.x / spec.trigger.travel],
   ['Striker', '#7ed957', (s, spec) => s.striker.x / spec.striker.stroke]
+];
+const REVOLVER = [
+  ['Hammer', '#4ea1ff', s => s.hammer.x],
+  ['Trigger', '#ffb84e', (s, spec) => s.trigger.x / spec.trigger.travel],
+  ['Cylinder', '#7ed957', s => s.crane.x]
 ];
 const TITLES = { 'trigger-touch': 'Finger on the trigger' };
 const MOVE = 'move:';   // before the id of a move in the list
@@ -126,7 +131,7 @@ export function createWeaponPanel(root, { spec, show, sound = null, speed = 0.05
   function voice(from, to, dt) {
     for (const e of run.events) if (e.t > from && e.t <= to || from === 0 && e.t === 0) sound.play(soundName(spec, e.name, e), soundValues(e, spec), { delay: (e.t - from) / (to - from || 1) * dt });
     for (const s of run.sounds ?? []) if (s.t > from && s.t <= to || from === 0 && s.t === 0) sound.play(s.name, s.values, { ...s.options, delay: (s.t - from) / (to - from || 1) * dt });
-    const values = lastingValues(feelOf(spec, run.state(to)));
+    const values = lastingValues(feelIn(spec, run.state(to)));
     for (const id of LASTING) (loops[id] ??= sound.loop(soundName(spec, id))).set(values[id]);
   }
   function silence() { for (const l of Object.values(loops)) l.stop(); loops = {}; }
@@ -153,12 +158,12 @@ export function createWeaponPanel(root, { spec, show, sound = null, speed = 0.05
     for (const e of run.events) c.fillRect(Math.round(e.t / run.length * w), 0, 1, h);
     c.lineWidth = 1.5;
     c.font = '12px Inter, system-ui, sans-serif';
-    LINES.forEach(([name, color, value], i) => {
+    (spec.cylinder ? REVOLVER : PISTOL).forEach(([name, color, value], i) => {
       c.strokeStyle = c.fillStyle = color;
       c.beginPath();
       run.frames.forEach((s, n) => c.lineTo(n / (run.frames.length - 1) * w, h - 6 - Math.min(1, value(s, spec)) * (h - 28)));
       c.stroke();
-      c.fillText(name, 8 + i * 60, 13);
+      c.fillText(name, 8 + i * 64, 13);
     });
   }
   open(spec.demos[0].id);
