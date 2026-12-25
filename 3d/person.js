@@ -433,7 +433,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     if (flat.spinning) { const { time, way } = LYING.spin, o = Math.sign(flat.spin), q = 1 - exp(-dt * 20); vx += (o * c * way / time - vx) * q; vz += (-o * s * way / time - vz) * q; return; }
     if (v > 1.3) { if (!air) { const k = max(0, 1 - LYING.brake * flat.k * dt / v); vx *= k; vz *= k; } return; }
     if (air) return;
-    const share = pace * (flat.on ? soft((flat.k - 0.5) / 0.5) : 0) + speed * 0.6 * (flat.on ? 0 : 1 - lay), ahead = flat.room < 0.55 ? min(0.8, (0.55 - flat.room) * 5) : 0, q = 1 - exp(-dt * 9);
+    const share = pace * (flat.on ? soft((flat.k - 0.5) / 0.5) : 0) + speed * 0.6 * (flat.on ? 0 : 1 - lay), ahead = flat.room < 0.78 ? min(0.8, (0.78 - flat.room) * 5) : 0, q = 1 - exp(-dt * 9);
     vx += (x * share - s * ahead - vx) * q; vz += (z * share - c * ahead - vz) * q;
   }
   // --- Rolls and flips
