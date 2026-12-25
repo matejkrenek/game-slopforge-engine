@@ -123,7 +123,7 @@ export function createWeaponsView(root, setSub) {
       foot.hidden = false;
       panel = createWeaponPanel(foot, {
         spec: weapon.mechanics, ...shots ? { sound: Object.create(sfx, { play: { value: playShot } }), speed: 1, tail: 2.5 } : {},
-        ...weapon.moves && hands ? { moves: { list: weapon.moves.list, play: async id => (await Promise.all([weapon.moves.play(id), hands.load()]))[0] }, onOpen: opened } : {},
+        ...weapon.moves && hands ? { moves: { list: weapon.moves.list, play: async id => (await Promise.all([weapon.moves.play(id, Object.fromEntries(Object.entries(fitted).map(([slot, f]) => [slot, f.option]))), hands.load()]))[0] }, onOpen: opened } : {},
         show(p, now) { pose = p; moment = now; hands?.follow(now.run.wear ? now.run : null, now.time); hands?.live(now.state); place(); shots?.burn(now.run, now.time, now); keepInView(); }
       });
     }
@@ -231,6 +231,7 @@ export function createWeaponsView(root, setSub) {
       coat?.add(object, { on: option.parent && nodes[option.parent], at: option.at });
     }
     hidden = Object.values(fitted).flatMap(f => f.option.hide ?? []);
+    hands?.replace(Object.values(fitted).flatMap(f => f.option.grips ?? []));
     muffle();
     place(); drawSide();
     if (camera.fov === FOV) { fit(); look(); }   // what sticks out is in the picture too, not when looking out of the eyes

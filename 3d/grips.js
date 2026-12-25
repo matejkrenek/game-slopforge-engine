@@ -41,7 +41,7 @@ export function fingerOf(f, values = {}, on = 1) {
 export const turnOf = (turn, q = new THREE.Quaternion()) => q.setFromEuler(new THREE.Euler(turn[0] * RAD, turn[1] * RAD, turn[2] * RAD, 'YXZ'));
 
 export function createHands(arms, grips, nodeOf) {
-  const all = new Map(grips.map(g => [g.id, g])), inverse = new THREE.Matrix4(), m = new THREE.Matrix4(), one = new THREE.Vector3(1, 1, 1), scale = new THREE.Vector3(), axis = new THREE.Vector3(), turnBy = new THREE.Quaternion(), axisTurn = new THREE.Quaternion(), middle = new THREE.Quaternion(), rootTurn = new THREE.Quaternion();
+  const all = new Map(grips.map(g => [g.id, g])), over = new Map(), known = id => over.get(id) ?? all.get(id), inverse = new THREE.Matrix4(), m = new THREE.Matrix4(), one = new THREE.Vector3(1, 1, 1), scale = new THREE.Vector3(), axis = new THREE.Vector3(), turnBy = new THREE.Quaternion(), axisTurn = new THREE.Quaternion(), middle = new THREE.Quaternion(), rootTurn = new THREE.Quaternion();
   const sides = Object.fromEntries(['right', 'left'].map(side => [side, { arm: arms[side], grip: null, from: null, k: 1, time: 0.25 }]));
   let on = 0, values = {}, clock = 0;
   // Where a grip puts the hand now, in the space of the arms
@@ -81,16 +81,19 @@ export function createHands(arms, grips, nodeOf) {
     for (const f of FINGERS) { const more = fingers[f].map((g, i) => g.step(to.fingers[f]?.[i] ?? 0, dt)); out.fingers[f] = f === 'index' && hands.finger ? pose.fingers[f] : more.map((x, i) => x + (pose.fingers[f][i] ?? 0)); }
     return out;
   }
+  const refresh = () => { for (const s of Object.values(sides)) if (s.grip) s.grip = known(s.grip.id) ?? s.grip; };
   const hands = {
     arms, grips: all, sides, finger: false,
     life: 1,                                // how much fingers move on their own, 0 = still, and hands are where they should be at once
     fingerTime: 0.07,                       // how long the finger takes to the trigger, s
     get onTrigger() { return on; },
     // A new grip, or another shape of one that a hand may be holding right now
-    add(grip) { all.set(grip.id, grip); for (const s of Object.values(sides)) if (s.grip?.id === grip.id) s.grip = grip; },
+    add(grip) { all.set(grip.id, grip); refresh(); },
+    // Grips that take the place of those with the same id as long as something is on the weapon, such as another hold of the left hand on a grip under the handguard. A list of all of them, [] = none
+    replace(list) { over.clear(); for (const grip of list) over.set(grip.id, grip); refresh(); },
     // null = the arm is not seen. time = 0 at once, free = true lets the part go, so that it does not take the hand along when it flies away
     hold(side, id, { time = 0.28, free = false } = {}) {
-      const s = sides[side], next = id === null ? null : all.get(id);
+      const s = sides[side], next = id === null ? null : known(id);
       if (next === undefined) throw new Error(`There is no grip "${id}", there are: ${[...all.keys()].join(', ')}`);
       if (next === s.grip) return;
       // From where it is now, even in the middle of another way. It is kept in the coordinates of the part it leaves
