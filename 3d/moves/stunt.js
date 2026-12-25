@@ -1,12 +1,14 @@
 // Rolls and flips of stunts.js by the whole body: how much of one there is, where its middle is and how it goes around. What the trunk and the legs do in it is in its own file, pose(p, b, s) of the kind.
 // b.stunt = the state of 3d/stunts.js as seen from the figure. When it ends, what is left of it fades into the moves under it
+import { wholeOf } from '../stunts.js';
+import { createCrash } from './crash.js';
 import { soft } from './gait.js';
 
 const { PI, min, round } = Math, wrap = a => a - round(a / (2 * PI)) * 2 * PI, IN = 0.07, OUT = 0.16;
 
 export const stunt = () => {
   let now = null, n = 0, w = 0;
-  const turn = { pitch: 0, yaw: 0, roll: 0 }, last = {};
+  const crash = createCrash(), turn = { pitch: 0, yaw: 0, roll: 0 }, last = {};
   return {
     clear() { now = null; w = n = 0; },
     weight(b) {
@@ -17,10 +19,10 @@ export const stunt = () => {
     },
     pose(p, b) {
       const s = now, { kind } = s, W = p.whole;
-      kind.pose(p, b, s);
-      turn.pitch = turn.yaw = turn.roll = 0; kind.whole(s, turn);
+      if (s.fails && s.off) crash(p, b, s); else kind.pose(p, b, s);
+      wholeOf(s, turn);
       W.pitch = wrap(turn.pitch); W.yaw = wrap(turn.yaw); W.roll = wrap(turn.roll); W.axis = s.yaw;
-      W.x = W.z = 0; W.y = s.middle; W.own = b.stunt && !kind.placed ? s.loose : 0; W.rest = kind.rest?.(s) ?? 0;
+      W.x = W.z = 0; W.y = s.middle; W.own = b.stunt && !kind.placed ? s.loose : 0; W.rest = !s.fails ? kind.rest?.(s) ?? 0 : s.landed < 0 ? 0 : s.fails === 'over' ? soft(s.landed / 0.1) : soft(s.landed / s.downs * 2 - 1);
     }
   };
 };
