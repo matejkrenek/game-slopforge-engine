@@ -394,7 +394,7 @@ export function createWeaponsView(root, setSub) {
   function drawList() {
     if (!weapon) return;
     const box = el('div', { className: 'w-list' });
-    const things = f => WEAPONS.filter(w => w.folder === f).map(w => pale(row(w.name, w === weapon, () => open(w.id), ...hideButton('weapons', w)), 'weapons', w.id));
+    const things = f => WEAPONS.filter(w => w.folder === f).map(w => { const { table, id } = w.row ?? { table: 'weapons', id: w.id }; return pale(row(w.name, w === weapon, () => open(w.id), ...hideButton(table, { id, name: w.name })), table, id); });
     if (WEAPONS.length > 1) {
       box.append(...FOLDERS.map(folder), ...things(undefined), el('hr'));
       if (weapon.groups) box.append(el('h2', { className: 'w-of', textContent: 'Parts: ' + weapon.name }));

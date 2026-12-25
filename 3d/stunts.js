@@ -1,11 +1,12 @@
-// Rolls and flips. Only numbers, no three.js, runs in Node. person.js moves the person and the eyes by them, moves/stunt.js the body of somebody seen from the outside.
-//   person.roll(move)  the second press of the dodge: a roll that way;  person.flip(move)  the second press of the jump: a flip that way;  person.stunt('roll-front', { move })  exactly this one, false = not now
+// Rolls, flips and jumps off a wall. Only numbers, no three.js, runs in Node. person.js moves the person and the eyes by them, moves/stunt.js the body of somebody seen from the outside.
+//   person.roll(move)  the second press of the dodge: a roll that way;  person.flip(move)  the second press of the jump: a flip that way;  person.wallJump(move)  the same key in the air beside a wall;  person.stunt('roll-front', { move })  exactly this one, false = not now
 //   person.stunting = null or the state below;  person.tucked = 1 the weapon is at the chest and cannot shoot;  person.around = false the view of the player stays level
 //
 // Every move has one file in moves/ with `kinds`, a list of its variants. A kind =
-//   id, name, of: 'roll' | 'flip', way: 'ahead' | 'back' | 'aside', odds: how often it comes among those of the same `of` and `way`, never twice in a row, fits(q): whether it may come now, q = { speed: m/s that way, high: m it falls or 0, low: it begins in a crouch or a slide }
+//   id, name, of: 'roll' | 'flip' | 'wall', way: 'ahead' | 'back' | 'aside', odds: how often it comes among those of the same `of` and `way`, never twice in a row, fits(q): whether it may come now, q = { speed: m/s that way, high: m it falls or 0, low: it begins in a crouch or a slide }
 //   roll: time: s, free: s from when another move may break it off, down: s when the back is on the ground (onStuntDown), hold: [from, to] s in which the body goes by its middle instead of under the eyes
 //   flip: off: s on the ground before the feet leave it (left out when it comes out of a jump), leap: m/s up, ends: s after the landing until it is over, free: s after the landing from when another move may break it off. How long it flies follows from the ground under it
+//   wall: what it needs is at the top of moves/wall-jump.js, fits(q) gets { along: m/s along the wall, into: m/s at it, room: m of wall ahead }. `free` is s after the feet left the wall, flips: true = it goes around like a flip after that
 //   go: m/s it goes at least, most: m/s at most, pace(s): times that speed now, aims: true = aiming goes on
 //   whole(s, to): how the whole body is turned around its middle, to.pitch (minus = forwards), to.roll (minus = to the right), to.yaw, rad, all of it: a forward roll ends at -2 PI. The view of the player goes with it, view(s, to) = otherwise
 //   middle(s): m of the middle of the body over the feet, 1 stands. reach(s): m from there to the eyes, 0.62 stands, 0.4 curled up. The eyes come from these two and `whole`, eyes(s, to) may change them, to = { x, y, z } from the feet, seen from its front
@@ -19,6 +20,7 @@
 // The state s = { kind, id, n, seed, vary: [-1 to 1, three times] = how this one differs from the others, side: 1 or -1 which side it goes to or over, t: s since the beginning, clock: null or the s that the three parts of `over` take, real: s since the beginning with a clock, plan: its way over a thing, speed: m/s, high,
 //   x, z: where it goes in the world, yaw: where its front looks in the world (in b.stunt both seen from the figure),
 //   off: the feet have left the ground, air: s since then, left: s until they are down again, u: 0 to 1 share of the flight, landed: s since the landing or -1, over: m over the ground, middle, loose: how much it goes by its middle,
+//   nx, nz: the way out of the wall, tx, tz: along it where the body goes, both as x, z above, gap: m from the wall to the middle of the body, along, rise: m it went along it and up since the beginning, slide: m/s along it in that moment, wall: its box, only for a jump off a wall. There `off` = the feet have left the wall
 //   fails: '' or how a flip goes wrong: 'under' = it does not come around, 'over' = it goes around too far, lands: on what it comes down then, 'back' | 'belly' | 'side', axis: rad from its front to where the head points when it lies there, falls: m/s down, downs: s from when the feet would stand until the body hits the ground }
 // Every flip can go wrong, a kind needs nothing for it. moves/crash.js is the body in it, lie.js what comes after
 import { clamp, soft } from './moves/gait.js';
@@ -27,8 +29,9 @@ import { kinds as rollBack } from './moves/roll-back.js';
 import { kinds as frontflip } from './moves/frontflip.js';
 import { kinds as sideflip } from './moves/sideflip.js';
 import { kinds as backflip } from './moves/backflip.js';
+import { kinds as wallJump } from './moves/wall-jump.js';
 
-export const STUNTS = Object.fromEntries([...rollFront, ...rollBack, ...frontflip, ...sideflip, ...backflip].map(k => [k.id, k]));
+export const STUNTS = Object.fromEntries([...rollFront, ...rollBack, ...frontflip, ...sideflip, ...backflip, ...wallJump].map(k => [k.id, k]));
 const G = 9.81, STANDS = 1, REACH = 0.62, FACE = 0.09;   // m of the middle, from there to the eyes and how far they are in front of it
 
 // Which way of the controls it is. Rolls to a side are rolls ahead by somebody who turns that way
@@ -84,9 +87,9 @@ export function stepStunt(s, dt, flying, vy, over) {
   const { kind } = s;
   if (s.clock) { s.real += dt; s.t = timeOf(s); } else s.t += dt;
   s.over = over;
-  if (kind.of === 'flip') {
+  if (kind.of !== 'roll') {
     if (s.off && s.landed < 0) { if (flying) s.falls = Math.max(0, -vy); s.air += dt; s.left = flightOf(vy, over); s.u = Math.max(s.u, s.air / (s.air + s.left)); if (!flying) { s.landed = s.left = 0; s.u = 1; } } else if (s.landed >= 0) s.landed += dt;
-    s.loose = s.off && (s.landed < 0 || s.fails) ? soft(s.air / 0.1) * (s.fails ? 1 : soft(s.left / 0.12)) : 0;
+    s.loose = (kind.of === 'flip' || kind.flips) && s.off && (s.landed < 0 || s.fails) ? soft(s.air / 0.1) * (s.fails ? 1 : soft(s.left / 0.12)) : 0;
   } else { const [from, to] = kind.hold; s.loose = soft((s.t - from) / 0.1) * soft((to - s.t) / 0.1); s.u = clamp(s.t / kind.time, 0, 1); }
   s.middle = kind.middle?.(s) ?? STANDS;
   if (s.fails && s.landed >= 0) {   // nothing stops it: it falls on, or goes over its feet
@@ -94,9 +97,9 @@ export function stepStunt(s, dt, flying, vy, over) {
     s.middle = s.fails === 'under' ? Math.max(FLAT, STANDS - s.falls * s.landed - G * s.landed ** 2 / 2) : FLAT + (STANDS - FLAT) * Math.max(0, Math.cos((turnOf(s) - 1) * 2 * Math.PI));
     return s.landed < s.downs;
   }
-  return kind.of === 'flip' ? s.landed < kind.ends : s.t < kind.time;
+  return kind.of !== 'roll' ? s.landed < kind.ends : s.t < kind.time;
 }
-export const stuntFree = ({ kind, t, landed, clock, fails, off }) => fails && off ? false : clock && t < kind.over.at[2] ? false : kind.of === 'flip' ? landed >= (kind.free ?? 0.08) : t >= kind.free;
+export const stuntFree = ({ kind, t, landed, clock, fails, off, air }) => kind.of === 'wall' && !kind.flips ? off && air >= kind.free : fails && off ? false : clock && t < kind.over.at[2] ? false : kind.of !== 'roll' ? landed >= (kind.free ?? 0.08) : t >= kind.free;
 // Where the eyes are from the feet, seen from the front of the body (x right, z back), and how the head is turned: { x, y, z, pitch, yaw, roll }. tall = height of the eyes of somebody who stands
 export function eyesOf(s, to, tall = 1.62) {
   const { kind } = s, k = tall / 1.62, r = kind.reach?.(s) ?? REACH;
