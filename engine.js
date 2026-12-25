@@ -96,6 +96,7 @@ export { STUNTS } from './3d/stunts.js';
 export { KICKS, SHOVES, swell, whomStrikes } from './3d/strikes.js';
 export { VAULT, findVault, handOn } from './3d/vault.js';
 export { createFirearm } from './3d/firearm.js';
+export { HUMAN, leg, limit, over, strain } from './3d/joints.js';
 export { createArms, FINGERS } from './3d/arms.js';
 export { createHands, openGrips } from './3d/grips.js';
 export { openSkin } from './3d/skins.js';

@@ -18,6 +18,7 @@ import * as THREE from 'three';
 import { dye, loadSpots } from './dye.js';
 import { createEyes } from './eyes.js';
 import { createContact } from './contact.js';
+import { strain } from './joints.js';
 import { closeRims } from './lid.js';
 import { loadModel } from './models.js';
 import { createPerson } from './person.js';
@@ -241,6 +242,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
   let limp = false, arms = null, dressed = false, step = 0;
   // The body is solid for its arms and its weapon. The shape is taken from the clothes when they are worn for the first time and after every change
   const contact = createContact(), shown = new THREE.Matrix4(), unshown = new THREE.Matrix4(), moved = new THREE.Matrix4(), S = new THREE.Vector3(), E = new THREE.Vector3(), W = new THREE.Vector3(), apart = new THREE.Vector3(), load = { of: null, corners: [], points: [] };
+  contact.strain = (s, shoulder, elbow, wrist) => Math.max(0, strain(s, shoulder, elbow, wrist, one.turns.chest) - 0.05);   // see joints.js. The last 3 degrees are left to the holds as they are
   const legs = { busy: false, was: [0, 1, 2].map(() => ({ p: new THREE.Vector3(), q: new THREE.Quaternion() })), points: SIDES.flatMap(() => [0.05, 0.05, 0.05, 0.042, 0.042, 0.045]).map(r => ({ r, from: new THREE.Vector3(), at: new THREE.Vector3() })) };
   one.onStand = () => {
     if (!dressed) { dressed = true; contact.measure([...worn.values()].map(it => it.mesh), rig.SOLID, rig.sleeves); }

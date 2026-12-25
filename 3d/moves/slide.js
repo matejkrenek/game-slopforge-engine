@@ -8,7 +8,7 @@ import { clamp, cycle, mix } from './gait.js';
 
 const { sin, cos, min, max, sqrt, atan2, exp, abs, sign, round, PI } = Math, wrap = a => a - round(a / (2 * PI)) * 2 * PI;
 const KNEE = 0.07, INSTEP = 0.125, TIPTOE = 0.19;     // m over the ground: a knee that lies on it, the ankle over a stretched foot and over bent toes
-const HIP = 0.11, APART = 0.3, HEELS = 0.1;           // m from the middle to a hip, rad a thigh and a shin go to the side
+const HIP = 0.11, APART = 0.3, HEELS = -0.12;          // m from the middle to a hip, rad a thigh and a shin go to the side
 const BACK = 0.95, CHEST = 0.59, SLOW = 0.1;          // rad the hips and the chest lean back, how much less at the end
 const TURN = 1.15;                                    // rad the hips turn from where the eyes look
 const DOWN = { first: 0.2, second: 0.27, late: 0.055, body: 0.24 }, UP = { first: 0.3, second: 0.36, late: 0.13, body: 0.34 };   // s the two legs and the trunk take, and how much later the second leg begins
