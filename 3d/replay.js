@@ -6,6 +6,7 @@
 //   replay.play(from); replay.view('me' | 'foe' | null); replay.move(dt);        in frames in which the game itself stands. null = from the outside, then somebody has to give the stage a camera, see cameraman.js
 //     replay.look(camera, held) puts a camera where the eyes of the one from view() were, returns { scoped, glass } for stage.eyes
 //   replay.end();        everything is as it was before play()
+//   const clip = replay.cut(from, to, { every: 1 });        puts these moments aside, each or every second one, in as little memory as they need, and the recording begins again. replay.use(clip) = everything above works with it, null = with what is being recorded. replay.free(clip) = nobody wants it any more
 // Memory is taken once, so recording costs about as much as going through the objects 60 times a second.
 import * as THREE from 'three';
 
@@ -22,14 +23,14 @@ function copied(a) {
 
 // rate = moments kept in a second, seconds = how many of them
 export function createReplay({ fighters, roots, loose = () => [], rate = 60, seconds = 10 }) {
-  const most = Math.ceil(rate * seconds), ring = [], names = Object.keys(fighters), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(), other = new THREE.Quaternion(), taps = [];
-  let first = 0, count = 0, time = 0, clock = 0, acts = [], waiting = [], playing = false, at = 0, next = 0, viewed = null, live = null, shown = null, dressed = '';
-  const layers = new Map(), seen = new Map(), parents = new Map();   // how things were before the replay
-  const nth = i => ring[(first + i) % most];
-  const fresh = () => ({ t: 0, real: 0, nodes: [], flags: new Uint8Array(256), ups: new Int16Array(256), data: new Float32Array(256 * SIZE), n: 0, eyes: new Float32Array(names.length * EYE), glass: names.map(() => null), scoped: names.map(() => 0), points: new Float32Array(names.length * POINTS.length * 3), loose: null });
+  const most = Math.ceil(rate * seconds), own = { ring: [], first: 0, count: 0, size: most, acts: [] }, names = Object.keys(fighters), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(), other = new THREE.Quaternion(), taps = [];
+  let tape = own, large = 256, time = 0, clock = 0, waiting = [], playing = false, at = 0, next = 0, viewed = null, live = null, shown = null, dressed = '';
+  const strewn = new Set(), layers = new Map(), seen = new Map(), parents = new Map();   // how things were before the replay
+  const nth = i => tape.ring[(tape.first + i) % tape.size];
+  const fresh = () => ({ t: 0, real: 0, nodes: [], flags: new Uint8Array(large), ups: new Int16Array(large), data: new Float32Array(large * SIZE), n: 0, eyes: new Float32Array(names.length * EYE), glass: names.map(() => null), scoped: names.map(() => 0), points: new Float32Array(names.length * POINTS.length * 3), loose: null });
 
   function put(m, o, up = -1) {
-    if (m.n === m.flags.length) { const f = new Uint8Array(m.n * 2), u = new Int16Array(m.n * 2), d = new Float32Array(m.n * 2 * SIZE); f.set(m.flags); u.set(m.ups); d.set(m.data); m.flags = f; m.ups = u; m.data = d; }
+    if (m.n === m.flags.length) { const f = new Uint8Array(m.n * 2), u = new Int16Array(m.n * 2), d = new Float32Array(m.n * 2 * SIZE); f.set(m.flags); u.set(m.ups); d.set(m.data); m.flags = f; m.ups = u; m.data = d; large = Math.max(large, m.n * 2); }
     const i = m.n++, { data } = m;
     let k = i * SIZE, { position: a, quaternion: b, scale: c } = o;
     if (!o.matrixAutoUpdate) { o.matrix.decompose(p, q, s); a = p; b = q; c = s; }
@@ -53,13 +54,19 @@ export function createReplay({ fighters, roots, loose = () => [], rate = 60, sec
       POINTS.forEach((part, j) => figure.one.parts[part].toArray(m.points, (i * POINTS.length + j) * 3));
     });
     const list = loose();
-    m.loose = list.length ? list.map(o => ({ o, p: o.position.clone(), q: o.quaternion.clone() })) : null;
+    m.loose = list.length ? list.map(o => ({ o, up: o.parent, p: o.position.clone(), q: o.quaternion.clone() })) : null;
     return m;
+  }
+
+  // Without the memory it does not need. What is the same as in the one before is shared with it
+  function packed(m, was) {
+    const same = was && alike(was, m);
+    return { ...m, nodes: same ? was.nodes : m.nodes.slice(), flags: same ? was.flags : m.flags.slice(0, m.n), ups: same ? was.ups : m.ups.slice(0, m.n), data: m.data.slice(0, m.n * SIZE), eyes: m.eyes.slice(), points: m.points.slice(), glass: [...m.glass], scoped: [...m.scoped] };
   }
 
   // The moments around t and how far it is between them
   function near(t) {
-    let lo = 0, hi = count - 1;
+    let lo = 0, hi = tape.count - 1;
     if (t <= nth(0).t) return [nth(0), nth(0), 0];
     if (t >= nth(hi).t) return [nth(hi), nth(hi), 0];
     while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (nth(mid).t <= t) lo = mid; else hi = mid; }
@@ -97,7 +104,9 @@ export function createReplay({ fighters, roots, loose = () => [], rate = 60, sec
     for (const o of roots()) o.updateMatrixWorld(true);
   }
   function scatter(m) {
-    for (const o of loose()) {
+    for (const { o, up } of m.loose ?? []) if (!o.parent && up) { remember(o); up.add(o); }   // it was tidied away since then
+    for (const o of new Set([...loose(), ...m.loose?.map(l => l.o) ?? [], ...strewn])) {
+      strewn.add(o);
       remember(o);
       const it = m.loose?.find(l => l.o === o);
       o.visible = !!it;
@@ -108,15 +117,15 @@ export function createReplay({ fighters, roots, loose = () => [], rate = 60, sec
   const replay = {
     get on() { return playing; }, get at() { return at; },
     get time() { return time; },                                  // of the recording, s: now
-    get since() { return count ? nth(0).t : time; },              // the oldest moment that is still there
-    get until() { return count ? nth(count - 1).t : time; },
+    get since() { return tape.count ? nth(0).t : time; },              // the oldest moment that is still there
+    get until() { return tape.count ? nth(tape.count - 1).t : time; },
     // may(...args) = false: this call is not remembered.
     tap(object, name, { may = () => true } = {}) {
       const run = object[name];
       if (typeof run !== 'function') throw new Error(`There is no "${name}" to be remembered`);
       const mine = object[name] = function (...args) {
         if (playing) return undefined;
-        if (count && may(...args)) waiting.push({ t: 0, run, object, args: args.map(copied) });
+        if (own.count && may(...args)) waiting.push({ t: 0, run, object, args: args.map(copied) });
         return run.apply(object, args);
       };
       taps.push(() => { if (object[name] === mine) object[name] = run; });
@@ -124,23 +133,37 @@ export function createReplay({ fighters, roots, loose = () => [], rate = 60, sec
     // dt = of the world that is recorded, real = how long it really took
     record(dt, real = dt) {
       if (playing) return;
+      tape = own;
       time += dt; clock += real;
       for (const a of waiting) a.t = time;
-      if (waiting.length) { acts.push(...waiting); waiting = []; }
-      if (count && time - nth(count - 1).t < 1 / rate - 1e-4) return;
-      if (count === most) first = (first + 1) % most; else count++;
-      const i = (first + count - 1) % most;
-      take(ring[i] ??= fresh());
-      while (acts.length && acts[0].t < nth(0).t) acts.shift();
+      if (waiting.length) { own.acts.push(...waiting); waiting = []; }
+      if (own.count && time - nth(own.count - 1).t < 1 / rate - 1e-4) return;
+      if (own.count === most) own.first = (own.first + 1) % most; else own.count++;
+      const i = (own.first + own.count - 1) % most;
+      take(own.ring[i] ??= fresh());
+      while (own.acts.length && own.acts[0].t < nth(0).t) own.acts.shift();
     },
-    clear() { if (playing) replay.end(); first = count = 0; acts = []; waiting = []; },
+    clear() { if (playing) replay.end(); tape = own; own.first = own.count = 0; own.acts = []; waiting = []; },
+    cut(from = replay.since, to = replay.until, { every = 1 } = {}) {
+      if (playing) replay.end();
+      tape = own;
+      const near = 1.5 / rate, inside = [], { acts } = own;
+      for (let i = 0; i < own.count; i++) { const m = nth(i); if (m.t >= from - near && m.t <= to + near) inside.push(m); }
+      const ring = [];
+      // Where something came or went both moments stay, there is nothing between them
+      inside.forEach((m, i) => { if (i % every === 0 || i === inside.length - 1 || !alike(m, inside[i - 1]) || !alike(m, inside[i + 1])) ring.push(packed(m, ring.at(-1))); });
+      replay.clear();
+      return { ring, first: 0, count: ring.length, size: ring.length, acts: acts.filter(a => a.t >= from && a.t <= to) };
+    },
+    use(clip = null) { if (playing) replay.end(); tape = clip ?? own; },
+    free(clip) { if (tape === clip) replay.use(); clip.ring = []; clip.count = 0; clip.acts = []; },
     // The moment that was `real` s before the moment t for who was there, however slowly the world went meanwhile
-    before(t, real) { const [a, b, k] = near(t), to = a.real + (b.real - a.real) * k - real; for (let i = count - 1; i > 0; i--) if (nth(i).t <= t && nth(i).real <= to) return nth(i).t; return replay.since; },
+    before(t, real) { const [a, b, k] = near(t), to = a.real + (b.real - a.real) * k - real; for (let i = tape.count - 1; i > 0; i--) if (nth(i).t <= t && nth(i).real <= to) return nth(i).t; return replay.since; },
     // How much the eyes of somebody are rolled aside at most, rad: a view through them that goes around is not nice to look at
     rolled(name, from, to) {
       const n = names.indexOf(name) * EYE + 3;
       let most = 0;
-      for (let i = 0; i < count; i++) { const m = nth(i); if (m.t >= from && m.t <= to) { p.set(0, 1, 0).applyQuaternion(q.fromArray(m.eyes, n)); s.set(1, 0, 0).applyQuaternion(q); most = max(most, Math.abs(Math.atan2(s.y, p.y))); } }
+      for (let i = 0; i < tape.count; i++) { const m = nth(i); if (m.t >= from && m.t <= to) { p.set(0, 1, 0).applyQuaternion(q.fromArray(m.eyes, n)); s.set(1, 0, 0).applyQuaternion(q); most = max(most, Math.abs(Math.atan2(s.y, p.y))); } }
       return most;
     },
     // Where somebody was: [[x, y, z], ...], one for each `step` s. part = 'chest' or 'head'
@@ -150,10 +173,10 @@ export function createReplay({ fighters, roots, loose = () => [], rate = 60, sec
       return list;
     },
     play(from = replay.since) {
-      if (playing || !count) return false;
+      if (playing || !tape.count) return false;
       live = take(fresh()); live.nodes.forEach(remember);
       playing = true; shown = null; viewed = null;
-      at = max(replay.since, min(replay.until, from)); next = acts.findIndex(a => a.t > at); if (next < 0) next = acts.length;
+      at = max(replay.since, min(replay.until, from)); next = tape.acts.findIndex(a => a.t > at); if (next < 0) next = tape.acts.length;
       replay.move(0);
       return true;
     },
@@ -165,7 +188,7 @@ export function createReplay({ fighters, roots, loose = () => [], rate = 60, sec
       at = min(replay.until, at + dt);
       const [a, b, k] = near(at);
       apply(a, b, k); scatter(a);
-      for (; next < acts.length && acts[next].t <= at; next++) { const { run, object, args } = acts[next]; try { run.apply(object, args); } catch (e) { console.error(e); } }
+      for (const { acts } = tape; next < acts.length && acts[next].t <= at; next++) { const { run, object, args } = acts[next]; try { run.apply(object, args); } catch (e) { console.error(e); } }
       return at < replay.until;
     },
     look(camera, held = null) {
@@ -184,7 +207,7 @@ export function createReplay({ fighters, roots, loose = () => [], rate = 60, sec
       for (const { o, p, q } of live.loose ?? []) { o.position.copy(p); o.quaternion.copy(q); }
       for (const [o, was] of seen) o.visible = was;
       for (const [o, mask] of layers) o.layers.mask = mask;
-      for (const map of [seen, parents, layers]) map.clear();
+      for (const map of [seen, parents, layers, strewn]) map.clear();
       live = shown = null;
     },
     dispose() { replay.end(); for (const off of taps) off(); }
