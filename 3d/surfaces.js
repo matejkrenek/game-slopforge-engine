@@ -2,6 +2,7 @@
 // const wall = makeSurface({ metres: 2, seed: 'wall', paint(p) { p.color = ...; p.height = ...; p.rough = ...; } })
 import * as THREE from 'three';
 import { hash } from '../world/helpers.js';
+import { closeUp, makeGrain } from './close.js';
 
 // Soft noise 0 to 1 that repeats after `cells` in both directions. x, y are 0 to 1 over the picture
 export function tiled(seed, cells, rows = cells) {
@@ -54,8 +55,8 @@ export async function gradually(make, { spend = 7, calm = breath } = {}) {
 
 // metres = size of the picture in the world, geometry then has its uv in metres (see box). size = pixels.
 // paint(p, x, y) fills p for each pixel: color [r, g, b] 0 to 1 as seen on the screen, height in metres, rough 0 to 1, metal 0 to 1.
-// The rest goes to MeshPhysicalMaterial
-export function makeSurface({ metres = 1, size = 512, paint, sharp = 8, ...more }) {
+// close = how much fine grain is seen from near (see close.js), things smaller than a metre have none unless asked, along = way of it, [0.12, 1] = fibres of wood along u. The rest goes to MeshPhysicalMaterial
+export function makeSurface({ metres = 1, size = 512, paint, sharp = 8, close = metres >= 1 ? 1 : 0, along, ...more }) {
   const n = size * size, color = new Uint8ClampedArray(n * 4), mix = new Uint8ClampedArray(n * 4), bump = new Uint8ClampedArray(n * 4);
   const texture = (data, srgb) => {
     const t = new THREE.DataTexture(new Uint8Array(data.buffer), size, size);
@@ -67,6 +68,7 @@ export function makeSurface({ metres = 1, size = 512, paint, sharp = 8, ...more 
     return t;
   };
   const map = texture(color, true), normalMap = texture(bump), roughnessMap = texture(mix), material = new THREE.MeshPhysicalMaterial({ map, normalMap, roughnessMap, roughness: 1, metalness: 0, ...more });
+  if (close) { closeUp(material, metres, close, along); const grain = makeGrain((seed, cells, octaves, gain) => rough(seed, cells, cells, octaves, gain)); if (waiting) waiting.push(grain); else for (const _ of grain); }
   // Stops after every row, so that it can be done in pieces
   function* work() {
     const height = new Float32Array(n), p = {};
