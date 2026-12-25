@@ -20,6 +20,7 @@ const reach = ({ server, relay }) => {
   const config = { ...REACH, ...server?.config };
   return relay ? { ...config, iceServers: [...config.iceServers ?? [], ...[relay].flat()] } : config;
 };
+const PLACES = 6, STAY = 10, SHORT = 8, AVOID = 30, PASS = 3;   // of findRoom: places where players meet, s a host waits at any but the first before looking at the others again, s for one connection, s a place that did not answer is left out, s after which a full room gives its place to others
 const FULL = 4096;            // bytes that may wait in the fast channel. More would only make everything after them late
 const AGAIN = [0, 8, 24];     // ms after which an urgent message goes once more by the fast channel. Not all at once, they would be lost together
 const EVENTS = new Set(['join', 'leave', 'close']);   // of the room itself, no message can pretend to be one
@@ -137,6 +138,9 @@ export async function createRoom(options) {
 export async function joinRoom(code, options) {
   const wanted = invitation(code);
   if (!wanted) throw new RoomError('missing');
+  return enter(wanted, options);
+}
+async function enter(wanted, options, tries = TRIES) {
   const peer = await meet(undefined, options);
   try {
     // The same tab that comes again, such as after a reload, takes its old place
@@ -145,7 +149,7 @@ export async function joinRoom(code, options) {
     try { key = sessionStorage.getItem(slot) ?? key; sessionStorage.setItem(slot, key); } catch {}
     return await new Promise((done, fail) => {
       const conn = peer.connect(idOf(options.game, wanted), { reliable: true, metadata: { version: String(options.version ?? ''), name: nameOf(options.name), key } });
-      const stop = (c, cause) => { calm(); fail(new RoomError(c, cause)); }, calm = patience(TRIES, () => stop('blocked'));
+      const stop = (c, cause) => { calm(); fail(new RoomError(c, cause)); }, calm = patience(tries, () => stop('blocked'));
       peer.on('error', e => stop(e.type === 'peer-unavailable' ? 'missing' : e.type === 'webrtc' ? 'blocked' : 'server', e));
       conn.on('error', e => stop('blocked', e));
       conn.on('close', () => stop('blocked'));
@@ -159,6 +163,54 @@ export async function joinRoom(code, options) {
       });
     });
   } catch (e) { peer.destroy(); throw e; }
+}
+
+// Somebody who looks for a player of the same game and version at the same moment, without any code. The options of createRoom, and signal of an AbortController that ends it.
+// Resolves with a room in which there already are two, so listen to `join` only for more of them. Who made it is chance: see room.hosting. It looks until it finds, only when the server does not answer at all it throws
+// There are a few places with names everybody knows. Whoever finds one free waits there as the host, whoever finds it taken goes in. Once a room is full it leaves its place to the next two
+export async function findRoom({ signal, ...options }) {
+  const avoid = [], name = place => `find-${String(options.version ?? '').replace(/[^a-z0-9]+/gi, '')}-${place}`;
+  const rest = seconds => new Promise(done => setTimeout(done, seconds * 1000));
+  const wanted = () => { if (signal?.aborted) throw new RoomError('closed'); };
+  let known = false, wait = 1;   // the server has answered, s before it is asked again after it did not
+  for (let place = 0; ; place++) {
+    if (place === PLACES) { place = 0; await rest(1 + Math.random()); }
+    wanted();
+    if (avoid[place] > now()) continue;
+    let peer;
+    try { peer = await meet(idOf(options.game, name(place)), options); } catch (e) {
+      wanted();
+      if (e.cause?.type !== 'unavailable-id') {
+        if (!known) throw e;
+        await rest(wait); wait = Math.min(wait * 2, 30); place = -1;
+        continue;
+      }
+    }
+    known = true; wait = 1;
+    if (!peer) {
+      let room;
+      try { room = await enter(name(place), options, SHORT); } catch (e) { if (e.code !== 'full') avoid[place] = now() + AVOID; continue; }
+      if (signal?.aborted) room.leave();
+      wanted();
+      return room;
+    }
+    if (signal?.aborted) peer.destroy();
+    wanted();
+    const room = createSession({ ...options, passing: true }, peer, name(place), null);
+    if (await company(room, peer, place ? STAY + 5 * Math.random() : Infinity, signal)) return room;
+    room.leave();
+    wanted();
+    await rest(1);   // until the server knows that the place is free
+    place = -1;
+  }
+}
+// Whether somebody comes in time
+function company(room, peer, seconds, signal) {
+  return new Promise(done => {
+    const end = came => { calm(); off(); peer.off('disconnected', lost); signal?.removeEventListener('abort', lost); done(came); };
+    const lost = () => end(false), calm = patience(seconds, lost), off = room.on('join', () => end(true));
+    peer.on('disconnected', lost); signal?.addEventListener('abort', lost);   // without the server nobody can come
+  });
 }
 
 // `welcome` = what the host said to a guest: { wire, you, players, data }. null = we are the host
@@ -234,6 +286,7 @@ function createSession(options, peer, code, welcome) {
       players.set(id, p); wires.set(id, wire);
       wire.send('/welcome', { you: id, players: list(), data: room.data });
       tell('join', p);
+      if (options.passing && players.size >= max) setTimeout(() => { if (!peer.destroyed) peer.disconnect(); }, PASS * 1000);   // players who are here do not need the server
     });
   }
 
@@ -261,7 +314,7 @@ function createSession(options, peer, code, welcome) {
     peer.on('connection', welcomeGuest);
     peer.on('open', () => { wait = 1; });
     // Players who already play do not need the server, but without it the link would stop working
-    peer.on('disconnected', () => { if (closed) return; setTimeout(() => { if (!closed && !peer.destroyed && peer.disconnected) peer.reconnect(); }, wait * 1000); wait = Math.min(wait * 2, 30); });
+    peer.on('disconnected', () => { if (closed || options.passing && (players.size < 2 || players.size >= max)) return; setTimeout(() => { if (!closed && !peer.destroyed && peer.disconnected) peer.reconnect(); }, wait * 1000); wait = Math.min(wait * 2, 30); });
     return room;
   }
   for (let i = 0; i < 5; i++) setTimeout(() => { if (!closed) ask(); }, i * 60);   // the clock is right soon after coming
