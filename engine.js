@@ -91,6 +91,7 @@ export { createPicture } from './3d/picture.js';
 export { DETAILS, graphics, QUALITY } from './3d/quality.js';
 export { createPerson } from './3d/person.js';
 export { FALLS, fallAt, fallOf } from './3d/falls.js';
+export { LYING, rollOf, sideOf } from './3d/lie.js';
 export { STUNTS } from './3d/stunts.js';
 export { KICKS, SHOVES, swell, whomStrikes } from './3d/strikes.js';
 export { VAULT, findVault, handOn } from './3d/vault.js';

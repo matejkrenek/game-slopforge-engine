@@ -20,7 +20,7 @@ export const stunt = () => {
       kind.pose(p, b, s);
       turn.pitch = turn.yaw = turn.roll = 0; kind.whole(s, turn);
       W.pitch = wrap(turn.pitch); W.yaw = wrap(turn.yaw); W.roll = wrap(turn.roll); W.axis = s.yaw;
-      W.x = W.z = 0; W.y = s.middle; W.own = b.stunt ? s.loose : 0; W.rest = kind.rest?.(s) ?? 0;
+      W.x = W.z = 0; W.y = s.middle; W.own = b.stunt && !kind.placed ? s.loose : 0; W.rest = kind.rest?.(s) ?? 0;
     }
   };
 };
