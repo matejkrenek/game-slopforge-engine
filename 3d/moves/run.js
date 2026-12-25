@@ -1,4 +1,4 @@
-// Running and sprinting as a trained soldier does it with a weapon in both hands: long quick steps, the body leans from the ankles, hips turn and drop over the leg that carries them, the chest turns against them,
+// Running and sprinting as a trained soldier does it with a weapon in both hands: long quick steps, the body leans from the ankles, hips turn and drop only a little (more looks like a duck), the chest turns against them,
 // the head stays calm and the weapon is close to the chest. Joint angles are those of people at 5 to 6 m/s: the knee gives way to 40 degrees under the weight, folds to 108 behind the body and comes high in front,
 // the foot lands under a bent knee and is already on its way back. To the sides the hips turn where it goes and the chest keeps looking ahead, backwards the steps are short and on the balls of the feet
 import { clamp, cycle, loop, mix, soft } from './gait.js';
@@ -30,9 +30,9 @@ export const run = () => {
       const way = hypot(x, z) > 0.1 ? (back ? atan2(x, z) : atan2(-x, -z)) : 0, turned = clamp(way * 0.62, -0.95, 0.95), sharp = 1 - 0.45 * rear;
       const full = clamp((b.speed - 2.4) / 3, 0, 1), middle = 0.8, beat = cos(phase - middle), bounce = cos(2 * (phase - middle)), swing = cos(phase + 0.35);   // middle = the phase when a foot is right under the body
       const lean = mix(-0.13, -0.24, full) * mix(1, 0.25, rear) * mix(1, 0.6, min(1, abs(way)));
-      p.eyes.x = beat * 0.014; p.eyes.y = -0.045 - bounce * mix(0.018, 0.034, full); p.eyes.z = lean * 0.7;
-      p.pelvis.pitch = lean - 0.02 - bounce * 0.025; p.pelvis.yaw = turned + swing * 0.19 * sharp; p.pelvis.roll = beat * 0.075;
-      p.chest.pitch = lean - 0.07 - bounce * 0.035 + b.pitch * 0.25; p.chest.yaw = turned * 0.22 - cos(phase + 0.1) * 0.15 * sharp; p.chest.roll = -beat * 0.04;
+      p.eyes.x = beat * 0.006; p.eyes.y = -0.045 - bounce * mix(0.018, 0.034, full); p.eyes.z = lean * 0.7;
+      p.pelvis.pitch = lean - 0.02 - bounce * 0.025; p.pelvis.yaw = turned + swing * 0.08 * sharp; p.pelvis.roll = beat * 0.03;
+      p.chest.pitch = lean - 0.07 - bounce * 0.035 + b.pitch * 0.25; p.chest.yaw = turned * 0.22 - cos(phase + 0.1) * 0.085 * sharp; p.chest.roll = -beat * 0.016;
       p.head.pitch = bounce * 0.02; p.head.roll = beat * 0.015;
       // The weapon goes with the chest, a little later. Lowered in a hurry it is closer to the body, a rifle with its muzzle down
       const free = 1 - b.aim, near = b.carry * free, long = clamp(b.grip - 0.155, 0, 0.26), late = cos(phase - 0.35);
@@ -49,8 +49,8 @@ export const run = () => {
         // The narrower the quicker, one foot nearly in front of the other
         const wide = o * mix(0.1, 0.055, full), s = sin(way), c = cos(way);
         f.x = wide * c + x * far; f.z = hips - wide * s + z * far; f.y = high;
-        f.pitch = pitch; f.roll = down ? 0 : o * 0.1 * sin(PI * k); f.yaw = wrap(way) * 0.92 - o * 0.07;
-        f.out = 0.06; f.down = down ? 1 : 0; f.slack = 0.16;
+        f.pitch = pitch; f.roll = down ? 0 : o * 0.1 * sin(PI * k); f.yaw = wrap(way) * 0.92 - o * 0.03;
+        f.out = 0.03; f.down = down ? 1 : 0; f.slack = 0.16;
       }
     }
   };
