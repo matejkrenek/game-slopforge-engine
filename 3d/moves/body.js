@@ -158,8 +158,8 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
     if (!eyed) {   // it lies on what is the lowest, and nothing of it goes into the ground
       let deep = Infinity;
       for (const [n, x, y, z, r] of ROUND) deep = min(deep, v.set(x, y, z).applyQuaternion(Q[n]).add(P[n]).y - r);
-      deep += b.over;
-      const up = deep < 0 ? -deep * W.own : -deep * W.rest * W.own;
+      const { clock, over } = b.stunt ?? {}, real = deep + (clock ? over / one.scale : b.over);   // over a thing it lies where the feet of the person are, and only the ground itself holds it up
+      const up = real < 0 ? -real * W.own : -(clock ? deep : real) * W.rest * W.own;
       for (const n in P) P[n].y += up;
       wanted.y += up;
     }

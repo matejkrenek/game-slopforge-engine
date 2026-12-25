@@ -2,6 +2,7 @@
 // Nobody drew the way of the body here. A roll says how the trunk turns and folds, how the legs go and when the feet stand, and bake() finds the rest as the ground does it: the lowest part of the back lies on it and does not slip there,
 // so the hips rise over the shoulders and the body travels as far as its own back is long. The eyes, the way of the person and the legs all come from that one motion, so `placed`: the trunk goes around by itself, see stunts.js.
 //   ROLLS.back = { name, odds, fits, rate: times quicker than the times below, time: s, free, aims: [from, to] s in which the weapon is up,
+//     goes: `over` of stunts.js, s as below,
 //     pelvis, chest: rad back from upright, 2 PI = all the way around, nod = the chin to the chest, turn: rad the hips and the shoulders turn to its side, side: rad they fall to it, tip: rad the head is held away from it,
 //     high: m the legs hold the hips over the ground, 0 = they do not, go: m/s back while they do, R, L: [s, rad of the thigh ahead from the hip, rad of the knee, rad to the side], lift: s the foot leaves the ground, plant: s it is there again, feet: where it stands at the end from under the hips, [x, z] }
 // They are written for a roll over the right shoulder, over the left one it is all in the mirror
@@ -15,7 +16,7 @@ const BACK = [['pelvis', -0.09, -0.02, 0.0, 0.115], ['pelvis', 0.09, -0.02, 0.0,
 const ROLLS = {
   // Over one shoulder, the head goes out of the way. One leg stays folded under, the other one swings over and pulls the body after it, up through one knee
   'roll-back': {
-    name: 'Roll back over the shoulder', odds: 3, rate: 1.18, free: 1.12,
+    name: 'Roll back over the shoulder', odds: 3, goes: { at: [0.34, 0.7, 0.88], near: -0.05, past: -0.1 }, rate: 1.18, free: 1.12,
     time: 1.3,
     pelvis: [[0, 0], [0.12, 0.02], [0.28, 0.25], [0.42, 1.0], [0.56, 2.15], [0.7, 3.5], [0.82, 4.6], [0.94, 5.35], [1.08, 5.85], [1.3, TAU]],
     chest: [[0, -0.08], [0.12, -0.38], [0.28, -0.42], [0.42, 0.2], [0.56, 1.25], [0.7, 2.5], [0.82, 3.75], [0.94, 4.85], [1.08, 5.65], [1.3, TAU - 0.08]],
@@ -28,7 +29,7 @@ const ROLLS = {
   },
   // Straight over the back, small as a ball: knees to the chest, both hands push beside the ears, down on both feet at once
   'roll-back-tuck': {
-    name: 'Roll back in a ball', odds: 2, rate: 1.16, free: 1.06,
+    name: 'Roll back in a ball', odds: 2, goes: { at: [0.32, 0.64, 0.83], near: -0.05, past: -0.1 }, rate: 1.16, free: 1.06,
     time: 1.25,
     pelvis: [[0, 0], [0.12, 0.1], [0.28, 0.35], [0.4, 1.05], [0.52, 2.15], [0.64, 3.35], [0.76, 4.5], [0.88, 5.3], [1.02, 5.85], [1.25, TAU]],
     chest: [[0, -0.08], [0.12, -0.45], [0.28, -0.55], [0.4, 0.1], [0.52, 1.15], [0.64, 2.3], [0.76, 3.55], [0.88, 4.7], [1.02, 5.55], [1.25, TAU - 0.08]],
@@ -41,7 +42,7 @@ const ROLLS = {
   },
   // Down on the back with the weapon on the target between the knees, a moment there, and only then over the shoulder
   'roll-back-guard': {
-    name: 'Roll back, weapon up on the ground', odds: 1.2, fits: q => q.speed < 4, rate: 1.1, free: 1.54, aims: [0.42, 0.88],
+    name: 'Roll back, weapon up on the ground', odds: 1.2, fits: q => q.speed < 4 && !q.over, rate: 1.1, free: 1.54, aims: [0.42, 0.88],
     time: 1.75,
     pelvis: [[0, 0], [0.12, 0.02], [0.28, 0.3], [0.42, 0.95], [0.54, 1.3], [0.72, 1.38], [0.84, 1.3], [0.98, 2.3], [1.12, 3.6], [1.24, 4.65], [1.36, 5.35], [1.5, 5.85], [1.75, TAU]],
     chest: [[0, -0.08], [0.12, -0.35], [0.28, -0.35], [0.42, 0.25], [0.54, 0.72], [0.72, 0.78], [0.84, 0.72], [0.98, 1.35], [1.12, 2.55], [1.24, 3.8], [1.36, 4.85], [1.5, 5.65], [1.75, TAU - 0.08]],
@@ -54,7 +55,7 @@ const ROLLS = {
   },
   // With speed: both legs whip over, the hands push off and he comes over them onto his feet without a crouch, ready to run on
   'roll-back-spring': {
-    name: 'Roll back off the hands', odds: 2, fits: q => q.speed > 1.8 || q.high > 1, rate: 1.12, free: 0.92,
+    name: 'Roll back off the hands', odds: 2, fits: q => (q.speed > 1.8 || q.high > 1) && !q.over, rate: 1.12, free: 0.92,
     time: 1.1,
     pelvis: [[0, 0], [0.1, 0.1], [0.24, 0.5], [0.36, 1.35], [0.47, 2.5], [0.57, 3.5], [0.67, 4.15], [0.78, 4.8], [0.9, 5.5], [1.1, TAU]],
     chest: [[0, -0.08], [0.1, -0.35], [0.24, -0.3], [0.36, 0.5], [0.47, 1.65], [0.57, 2.75], [0.67, 3.55], [0.78, 4.45], [0.9, 5.35], [1.1, TAU - 0.08]],
@@ -131,15 +132,17 @@ function sample({ kind: { id }, t }) {
 const HOLDS = [0, 0.02, -0.5], MUZZLE = [0, 0.1, -0.68], SOFT = 0.06;   // m from the middle of the shoulders to the hands and to the end of a pistol
 const OFF = 0.12, chest = { pitch: 0, yaw: 0, roll: 0 }, head = { ...chest }, HEEL = 1;   // s a foot takes from standing into the air, rad the heel is up when it lands on the ball
 export const kinds = Object.entries(ROLLS).map(([id, roll]) => {
-  const { rate, name, odds, fits, aims } = roll, first = Math.min(roll.lift.R, roll.lift.L), down = roll.high.find(([, y]) => !y)[0], up = Math.min(roll.plant.R, roll.plant.L), go = 1.5;
+  const { rate, name, odds, fits, aims, goes } = roll, first = Math.min(roll.lift.R, roll.lift.L), down = roll.high.find(([, y]) => !y)[0], up = Math.min(roll.plant.R, roll.plant.L), go = 1.5;
+  // Down behind a thing the feet reach for the ground first, the hips are that much higher
+  const reaches = s => s.clock ? 0.3 * soft((s.t * rate - goes.at[1] + 0.06) / 0.2) * soft((time - s.t * rate) / 0.3) : 0, { time } = roll;
   return {
-    id, name, odds, fits, of: 'roll', way: 'back', placed: true, aims: !!aims, time: roll.time / rate, free: roll.free / rate, down: down / rate, hold: [first / rate, up / rate], go, most: 4.5,
+    id, name, odds, fits, of: 'roll', way: 'back', placed: true, over: goes && { ...goes, at: goes.at.map(t => t / rate) }, aims: !!aims, time: roll.time / rate, free: roll.free / rate, down: down / rate, hold: [first / rate, up / rate], go, most: 4.5,
     pace(s) { const v = sample(s).speed * rate / s.speed; return mix(1, v, soft(s.t / 0.16)); },   // it begins as quickly as the person came
     whole(s, to) { to.pitch = sample(s).whole; }, view(s, to) { to.pitch = sample(s).view; },
-    eyes(s, to) { const o = sample(s); to.x = o.ex * s.side; to.y = o.ey; to.z = o.ez; },
+    eyes(s, to) { const o = sample(s); to.x = o.ex * s.side; to.y = o.ey + reaches(s); to.z = o.ez; },
     tuck(s) { const t = s.t * rate, k = soft(t / 0.16) * soft((up + 0.12 - t) / 0.12); return aims ? k * (1 - soft((t - aims[0] + 0.1) / 0.1) * soft((aims[1] - t) / 0.08)) : k; },
     pose(p, b, s) {
-      const o = sample(s), t = s.t * rate, { time } = roll, q = s.side, k = soft(t / 0.1) * soft((time - t) / 0.18), { ankle } = b.size, more = 1 + 0.15 * s.vary[1];
+      const o = sample(s), t = s.t * rate, q = s.side, k = soft(t / 0.1) * soft((time - t) / 0.18), { ankle } = b.size, more = 1 + 0.15 * s.vary[1];
       const front = s.yaw, over = o.cp > PI ? TAU : 0, c = cos(front), n = sin(front);
       // p is as the moves under this one left it, near its beginning and its end that is mixed in, so all the angles are the shorter way from upright there
       const put = (part, pitch, yaw, roll) => { part.pitch = mix(part.pitch, pitch - over, k); part.yaw = mix(part.yaw, front + yaw * q * more, k); part.roll = mix(part.roll, roll * q * more, k); };
@@ -152,7 +155,7 @@ export const kinds = Object.entries(ROLLS).map(([id, roll]) => {
       h.pitch = ((o.cp - over) * (1 - rises) + 0.27) * held; h.yaw = p.chest.yaw * held; h.roll = p.chest.roll * held * (1 - rises);
       chest.pitch = p.chest.pitch; chest.yaw = p.chest.yaw; chest.roll = p.chest.roll; head.pitch = o.hp - over; head.yaw = p.head.yaw; head.roll = p.head.roll;
       const hang = armsOf(chest, head), close = 0.13 * soft(t / 0.2) * soft((time - 0.15 - t) / 0.2), off = turned([hang[0] - still[0], hang[1] - still[1], hang[2] - still[2] + close], h);
-      const deep = 0.08 - (o.ey + hang[1] + Math.min(turned(HOLDS, h)[1], turned(MUZZLE, h)[1]) + turned([0, 0, close], h)[1]), lift = deep > SOFT ? deep : deep > -SOFT ? (deep + SOFT) ** 2 / 4 / SOFT : 0;   // neither the hands nor the weapon go into the ground
+      const deep = 0.08 - (o.ey + reaches(s) + hang[1] + Math.min(turned(HOLDS, h)[1], turned(MUZZLE, h)[1]) + turned([0, 0, close], h)[1]), lift = deep > SOFT ? deep : deep > -SOFT ? (deep + SOFT) ** 2 / 4 / SOFT : 0;   // neither the hands nor the weapon go into the ground
       h.x = off[0] * held; h.y = (off[1] + lift) * held; h.z = off[2] * held;   // with the weapon up it is before the eyes as the person has it
       if (s.legs?.n !== s.n) s.legs = { n: s.n, ...roll.lift };   // stays with this figure
       for (const [side, a] of b.sides) {
@@ -161,7 +164,7 @@ export const kinds = Object.entries(ROLLS).map(([id, roll]) => {
         const lift = soft((t - s.legs[own]) / OFF), plant = roll.plant[own], ends = soft((time - t) / 0.18);
         f.slack = 0.7;   // the feet stay where they stand while the body leaves them and comes over them again
         if (lift <= 0) { f.down = 1; continue; }
-        const w = lift * ends, x = o[own + 'x'] * q, y = o[own + 'y'], z = o[own + 'z'], wx = x * c + z * n, wz = z * c - x * n, stands = t >= plant, on = soft((t - plant + 0.12) / 0.12);
+        const w = lift * ends, x = o[own + 'x'] * q, y = o[own + 'y'] + (b.own ? reaches(s) * (1 - soft((t - roll.plant[own] + 0.12) / 0.12)) : 0), z = o[own + 'z'], wx = x * c + z * n, wz = z * c - x * n, stands = t >= plant, on = soft((t - plant + 0.12) / 0.12);
         f.x = mix(f.x, wx, w); f.z = mix(f.z, wz, w); f.y = mix(f.y, y - ankle, w);
         // The knee is bent to the front of the leg, wherever that looks when the body is upside down
         const hx = b.hips.x + a * SIZE.thigh * cos(p.pelvis.yaw), dz = (wz - b.hips.z) * c + (wx - hx) * n, dy = y - b.hips.y, far = hypot(dy, dz) || 1, room = b.own ? w * (1 - on) * max(0, Math.min(0.2, 0.8 - far)) : 0, rise = -dz / far * w, ahead = mix(1, -dy / far, w);
