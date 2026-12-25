@@ -66,7 +66,7 @@ function bake(roll) {
   return { data, n };
 }
 
-const HOLDS = [0, 0.02, -0.5], MUZZLE = [0, 0.1, -0.68], SOFT = 0.06;   // m from the middle of the shoulders to the hands and to the end of a pistol
+const HOLDS = [0, 0.02, -0.5], MUZZLE = [0, 0.1, -0.68], LONG = [0, 0.08, -0.98], SOFT = 0.06;   // m from the middle of the shoulders to the hands, to the end of a pistol and to that of a long weapon
 const OFF = 0.12, HEEL = 1;   // s a foot takes from standing into the air, rad the heel is up when it lands on the ball
 const now = {}, chest = { pitch: 0, yaw: 0, roll: 0 }, head = { ...chest };
 export function tumble(roll) {
@@ -91,8 +91,11 @@ export function tumble(roll) {
     const level = aims ? soft((t - aims[0] + 0.12) / 0.14) * soft((aims[1] + 0.06 - t) / 0.12) : 0, h = p.hands, held = k * (1 - level), rises = soft((abs(o.cp) - 3.6) / (ahead ? 1.8 : 2.4)), calm = soft((settled - t) / 0.16);   // on the way up the weapon comes back to the target sooner than the chest does
     h.pitch = ((o.cp - over + 0.27) * (1 - rises) + o.up * calm) * held; h.yaw = p.chest.yaw * held; h.roll = p.chest.roll * held * (1 - rises);
     chest.pitch = p.chest.pitch; chest.yaw = p.chest.yaw; chest.roll = p.chest.roll; head.pitch = o.hp - over; head.yaw = p.head.yaw; head.roll = p.head.roll;
-    const close = o.close * calm, raise = o.raise * calm, hang = armsOf(chest, head), off = turned([hang[0] - still[0], hang[1] - still[1] + raise, hang[2] - still[2] + close], h);
-    const deep = 0.08 - (ey + hang[1] + min(turned(HOLDS, h)[1], turned(MUZZLE, h)[1]) + turned([0, raise, close], h)[1]), lift = deep > SOFT ? deep : deep > -SOFT ? (deep + SOFT) ** 2 / 4 / SOFT : 0;   // neither the hands nor the weapon go into the ground
+    const close = o.close * calm, raise = o.raise * calm, hang = armsOf(chest, head), under = ([x, y, z]) => 0.08 - ey - hang[1] - turned([x, y + raise, z + close], h)[1], softly = deep => deep > SOFT ? deep : deep > -SOFT ? (deep + SOFT) ** 2 / 4 / SOFT : 0;
+    // Neither the hands nor the weapon go into the ground. A long one looks away from it first, so that the arms do not have to lift all of it
+    const long = b.rifle && ahead;   // back they would go through the chest for it
+    if (long) { const flat = cos(h.pitch); h.pitch += Math.sign(flat) * soft(abs(flat) / 0.5) * min(0.7, softly(under(LONG))) * held; }
+    const lift = softly(max(under(HOLDS), under(long ? LONG : MUZZLE))), off = turned([hang[0] - still[0], hang[1] - still[1] + raise, hang[2] - still[2] + close], h);
     h.x = off[0] * held; h.y = (off[1] + lift) * held; h.z = off[2] * held;
     if (s.legs?.n !== s.n) s.legs = { n: s.n, ...roll.lift };   // stays with this figure
     for (const [side, a] of b.sides) {

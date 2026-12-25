@@ -4,7 +4,7 @@ import { spring } from '../spring.js';
 import { clamp, cycle, mix, soft } from './gait.js';
 
 const { abs, sin, PI } = Math, LANDS = 0.62, PUSH = 0.3, OVER = 0.16;   // share of the time when the leg ahead lands and until which the other one pushes, s it takes to pass over into steps
-const UNDER = 0.28;   // where in its step the leg that landed is at the end, the body is over it: so the other one goes past it next and they never go through each other
+const UNDER = 0.15;   // where in its step the leg that landed is at the end: the other one is still behind it and goes past it in that step, not through it
 
 export const dodge = () => {
   const tilt = spring(240, 22), bow = spring(240, 22);   // how far the trunk hangs behind, to the right and ahead
@@ -46,7 +46,7 @@ export const dodge = () => {
           far = mix(0, 0.62, soft(u)) - 0.55 * v; high = sin(PI * u) * 0.1; down = k >= LANDS ? 1 : 0; pitch = -z * 0.25 * sin(PI * u);
         } else {       // pushes off its inner edge until it is stretched, then it is pulled after the body
           const u = clamp(k / PUSH, 0, 1), v = soft(clamp((k - PUSH) / (1 - PUSH), 0, 1));
-          far = mix(-0.62 * u, whole ? -0.12 * abs(x) + 0.08 * abs(z) : 0.08, v); aft = whole * abs(x) * 0.13 * v; high = sin(PI * v) * 0.14; down = k < PUSH ? 1 : 0; pitch = -0.75 * u * (1 - v);
+          far = mix(-0.62 * u, whole ? -0.36 * abs(x) + 0.08 * abs(z) : 0.08, v); aft = -whole * abs(x) * 0.08 * v; high = sin(PI * v) * 0.14; down = k < PUSH ? 1 : 0; pitch = -0.75 * u * (1 - v);
         }
         f.x = mix(f.x, o * wide * (1 - abs(x) * 0.3) + x * far, m); f.z = mix(f.z, 0.05 + aft + z * far, m); f.y = mix(f.y, high, m);
         f.pitch = mix(f.pitch, pitch, m); f.yaw = mix(f.yaw, turned - o * 0.15, m); f.roll = mix(f.roll, first ? 0 : x * o < 0 ? -o * 0.2 * sin(PI * k) : 0, m);
