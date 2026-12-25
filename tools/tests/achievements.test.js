@@ -49,3 +49,8 @@ test('tools finish and forget', () => {
   all.forget(); assert.deepEqual(all.finished, []); assert.equal(heard, 2);
   assert.throws(() => createAchievements([LIST[0], LIST[0]], { save: saves() }));
 });
+test('what it pays may change until it is paid', () => {
+  const item = { id: 'a', on: 'kill', pays: 10 }, all = createAchievements([item], { save: saves() });
+  all.tell('kill'); item.pays = 30;
+  assert.equal(all.list[0].pays, 30); assert.equal(all.claim('a'), 30);
+});
