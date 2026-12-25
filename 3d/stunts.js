@@ -11,6 +11,7 @@
 //   middle(s): m of the middle of the body over the feet, 1 stands. reach(s): m from there to the eyes, 0.62 stands, 0.4 curled up. The eyes come from these two and `whole`, eyes(s, to) may change them, to = { x, y, z } from the feet, seen from its front
 //   rest(s): 1 = the lowest part of the body lies on the ground, whatever `middle` says, for a roll
 //   tuck(s): 0 to 1 the weapon at the chest
+//   placed: true = pose() gives the trunk, the head and the feet as they really are, all the way around, and the body hangs under the eyes, so `eyes` has to be exact. `whole` is then only for the view, `hold` for how low it is
 //   pose(p, b, s): the posture as if the body stood upright, `whole` turns all of it with the head, the legs and the weapon. acrobat.js has hang() for legs and trunk() for the rest. p comes as the moves under this one left it, so feet with lift 0 go on running or standing
 // The state s = { kind, id, n, seed, vary: [-1 to 1, three times] = how this one differs from the others, side: 1 or -1 which side it goes to or over, t: s since the beginning, speed: m/s, high,
 //   x, z: where it goes in the world, yaw: where its front looks in the world (in b.stunt both seen from the figure),
