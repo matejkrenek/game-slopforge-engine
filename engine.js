@@ -129,6 +129,7 @@ export { createDouble, createFigure } from './3d/figure.js';
 export { TAKE_STEP, createTake } from './3d/take.js';
 // Figures on joints that walk, strike and fall, and the way for a crowd of them
 export { PARTS, createPuppets } from './3d/puppet.js';
+export { UNDER, createCrowd } from './3d/crowd.js';
 export { createRagdoll } from './3d/ragdoll.js';
 export { createBlood } from './3d/blood.js';
 export { dispose as disposeLight, lighten, lighter } from './3d/lighten.js';
