@@ -4,7 +4,7 @@
 // Rims smaller than SMALL stay, such as slits of pockets. main = the bone that moves most of the rim, up = where the hole looks in the rest pose, a unit vector. round = how high the middle is over the rim, a share of its radius: 0 flat, 0.6 as a shoulder
 import * as THREE from 'three';
 
-const lids = new WeakMap(), NOTHING = new THREE.BufferGeometry(), SMALL = 0.04, RINGS = [[0.55, 0.8], [0, 1]];   // m, how far from the middle a ring is, how high
+const lids = new WeakMap(), NOTHING = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 3)), SMALL = 0.04, RINGS = [[0.55, 0.8], [0, 1]];   // m, how far from the middle a ring is, how high
 
 export function closeRims(mesh, how) {
   let lid = mesh.children.find(o => o.userData.lid);
