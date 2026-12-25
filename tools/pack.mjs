@@ -1,12 +1,13 @@
 // Lists the files to publish like files.mjs, with the whole engine joined into one script and one stylesheet and pictures of models inside of them: node tools/pack.mjs <folder of the game>
 // For games with more files than an artifact can hold (512). The code is only joined, names and comments of modules stay. What modules load by themselves is laid next to the script.
-// A picture goes into its model when no other model and no code asks for it, and geometry of models gets smaller (3d/slim.js). Files in the project stay as they are
+// A picture goes into its model when no other model and no code asks for it and there are too many files, and geometry of models gets smaller (3d/slim.js). Files in the project stay as they are
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { pageFiles } from './list.mjs';
 import { slim } from './slim-model.mjs';
 
+const MOST = 490, { max } = Math;   // files of one artifact, some of the 512 stay free for a change that comes in more uploads
 const root = resolve(process.argv[2] ?? '.'), engine = join(root, 'engine'), out = join(root, 'node_modules', '.engine');   // inside the project, publishing takes no files from the folder for temporary ones
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
@@ -35,7 +36,9 @@ for (const [as, from] of extra) copyFileSync(from, join(out, as));
 const TYPES = { '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg' }, models = files.filter(f => !f.as.startsWith('engine/') && f.as.endsWith('.gltf.json')).map(f => ({ ...f, gltf: JSON.parse(readFileSync(f.path, 'utf8')) }));
 const users = new Map(), code = files.filter(f => /\.(js|css|html)$/.test(f.as)).map(f => readFileSync(f.path, 'utf8')).join('\n'), pictureOf = (f, { uri }) => uri && !uri.startsWith('data:') ? join(dirname(f.path), decodeURIComponent(uri)) : null;
 for (const f of models) for (const path of new Set((f.gltf.images ?? []).map(i => pictureOf(f, i)))) if (path) users.set(path, (users.get(path) ?? 0) + 1);
-const inside = new Set(files.filter(f => users.get(f.path) === 1 && TYPES[extname(f.path)] && !code.includes(basename(f.path))).map(f => f.path)), packed = new Map();
+// Base64 makes a picture a third bigger, so only as many go in as the number of files needs, the smallest first. The rest stay beside their models
+const able = files.filter(f => users.get(f.path) === 1 && TYPES[extname(f.path)] && !code.includes(basename(f.path))).map(f => ({ path: f.path, size: statSync(f.path).size })).sort((a, b) => a.size - b.size || (a.path < b.path ? -1 : 1));
+const over = files.filter(f => !f.as.startsWith('engine/') || own.has(f)).length + 2 + extra.size - MOST, inside = new Set(able.slice(0, max(0, over)).map(f => f.path)), packed = new Map();
 for (const f of models) {
   const { gltf } = f, images = gltf.images?.map(i => { const path = pictureOf(f, i); return inside.has(path) ? { ...i, uri: `data:${TYPES[extname(path)]};base64,${readFileSync(path).toString('base64')}` } : i; });
   const path = join(out, 'packed', f.as), smaller = slim(gltf, { deflate: true }) ?? gltf;
