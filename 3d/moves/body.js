@@ -146,7 +146,7 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
       const ease = exp(-dt * 14);
       f.ox *= ease; f.oz *= ease; f.oyaw *= ease;
       x += f.ox; z += f.oz; yaw += f.oyaw;
-      if (b.moving > 0 && !b.own && !b.flying) { const by = pass(side, f, other, x, z, tx, tz, yaw, one, lifted); f.by = lifted ? by : f.by + (by - f.by) * (1 - b.haste * exp(-dt * 40)); x += f.by * passed.x; z += f.by * passed.z; }
+      if (b.moving > 0 && !b.own && !b.flying) { const by = pass(side, f, other, x, z, tx, tz, yaw, one, lifted); f.by = lifted ? by : f.by + (by - f.by) * (1 - b.haste * exp(-dt * 40)); x += f.by * p.pivot * passed.x; z += f.by * p.pivot * passed.z; }   // a leg that kicks or falls has a way of its own
     }
     // A leg is only so quick, also when the move under it changes at once
     if (!fresh) {
