@@ -136,7 +136,7 @@ export function createStage3d(host, options = {}) {
     }
     if (pressed('crouch')) person.duck();
     if (pressed('lie')) { person.lie(); input.off('run'); }   // it would only get up again
-    if (pressed('jump')) person.flip(input.move) || person.jump();
+    if (pressed('jump')) person.wallJump(input.move) || person.flip(input.move) || person.jump();
     if (pressed('dodge')) person.roll(input.move) || person.dodge(input.move);
   }
 
