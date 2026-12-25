@@ -6,9 +6,10 @@ import * as THREE from 'three';
 const LARGE = 0.12;   // radius against the distance from which a thing hides enough to be worth it
 
 export function createDepth(renderer) {
-  // A little further than the thing really is, so that the same pixel computed by another shader is never behind itself
+  // A little further than the thing really is, so that the same pixel computed by another shader is never behind itself. A face right across the view has no slope, there only the units help:
+  // they have to be more than what rounding makes, or the face is black
   const make = side => new THREE.ShaderMaterial({
-    side, colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2, toneMapped: false,
+    side, colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 24, toneMapped: false,
     vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: 'void main() {}'
   });
   const materials = { [THREE.FrontSide]: make(THREE.FrontSide), [THREE.BackSide]: make(THREE.BackSide), [THREE.DoubleSide]: make(THREE.DoubleSide) };
