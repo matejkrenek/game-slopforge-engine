@@ -117,6 +117,14 @@ function bonesOf(arm, name, hand, angles) {
 }
 const p = new THREE.Vector3();
 const nearest = (points, m, solid) => { let d = Infinity; for (const a of points ?? []) d = min(d, solid.distance(p.copy(a).applyMatrix4(m))); return d; };
+// Mean distance of the closest `share` of the points, what is inside counts as touching
+function gapOf(points, m, solid, share) {
+  if (!share || !points?.length) return nearest(points, m, solid);
+  const list = points.map(a => max(0, solid.distance(p.copy(a).applyMatrix4(m)))).sort((a, b) => a - b), n = ceil(list.length * share);
+  let sum = 0;
+  for (let i = 0; i < n; i++) sum += list[i];
+  return sum / n;
+}
 const fingerDepth = (arm, name, hand, angles, solid, from = 0) => { const skin = skinOf(arm), ms = bonesOf(arm, name, hand, angles); let d = Infinity; for (let k = from; k < 3; k++) d = min(d, nearest(skin[name + (k + 1)], ms[k], solid)); return d; };
 
 // Closes fingers from open until they touch. pose = { at, turn, fingers } in the space of the solid; its spread and roll stay, its curls say how far a joint may go
@@ -141,8 +149,9 @@ export function closeFingers(arm, solid, pose, { only = FINGERS, press = 0.0008,
 const RANGE = { thumb: [[-25, 40], [-2, 50], [-4, 65], [-30, 30], [-25, 25]], index: [[-18, 72], [-2, 92], [-2, 58], [-20, 20], [0, 0]], middle: [[-14, 74], [-2, 92], [-2, 58], [-6, 6], [0, 0]], ring: [[-14, 76], [-2, 92], [-2, 58], [-7, 7], [0, 0]], little: [[-14, 80], [-2, 92], [-2, 58], [-9, 9], [0, 0]] };
 // Makes a pose sit: nothing goes into the thing, the pads of the fingers and the palm touch it, joints stay in the range of a real hand, neighbours lie side by side, and all stays near the pose it started from.
 // touch = { bone: how much its pad should touch }, points = [[bone, [x, y, z] in the resting hand, [x, y, z] in the space of the solid, weight]] places that should meet, all in metres
+// cover = share of each of those pads that should lie on the thing, 0 = one point is enough. A palm that only touches with its edge looks as if it held nothing, 0.4 presses it on
 // loose = how far from the start it may go: { at: metres, turn: degrees, curl: degrees, spread: degrees }, fixed = fingers that are left as they are, tries = how long it looks, about 0.6 ms each
-export function fitHand(arm, solid, pose, { touch = {}, points = [], loose = {}, press = 0.001, fixed = [], tries = 3000, seed = 1 } = {}) {
+export function fitHand(arm, solid, pose, { touch = {}, points = [], loose = {}, press = 0.001, cover = 0, fixed = [], tries = 3000, seed = 1 } = {}) {
   const L = { at: 0.012, turn: 10, curl: 18, spread: 6, ...loose }, skin = skinOf(arm), moved = FINGERS.filter(f => !fixed.includes(f));
   const start = Object.fromEntries(FINGERS.map(f => [f, [0, 1, 2, 3, 4].map(i => pose.fingers[f]?.[i] ?? 0)]));
   // Wrist in mm and degrees, then curls and spread of every finger
@@ -162,7 +171,7 @@ export function fitHand(arm, solid, pose, { touch = {}, points = [], loose = {},
     let c = 0;
     for (const v of x) c += v * v * 0.6;
     for (const [bone, list] of Object.entries(skin)) if (!fixed.includes(bone.slice(0, -1))) for (const a of list) { const d = solid.distance(p.copy(a).applyMatrix4(ms[bone])) + press; if (d < 0) c += (d * 1000) ** 2 * 1.5 - d * 400; }
-    for (const [bone, weight] of Object.entries(touch)) { const d = max(0, nearest(pads[bone], ms[bone], solid) + press * 0.5) * 1000; c += d * d * 0.35 * weight; }
+    for (const [bone, weight] of Object.entries(touch)) { const d = max(0, gapOf(pads[bone], ms[bone], solid, cover) + press * 0.5) * 1000; c += d * d * 0.35 * weight; }
     for (const t of targets) c += (p.copy(t.at).applyMatrix4(ms[t.bone]).distanceTo(t.to) * 1000) ** 2 * 0.02 * t.weight;
     for (const f of moved) {
       const a = now.fingers[f];
