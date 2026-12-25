@@ -124,8 +124,8 @@ function flapShape() {
 }
 
 // mesh = the one thing it is for, null = the world. most = the oldest one is closed when there are more
-export function createHoles({ mesh = null, most = mesh ? 160 : 260 } = {}) {
-  const heads = plain(new Float32Array(HEADS * HEADS), HEADS, HEADS, THREE.RedFormat), room = WIDE * 64, links = plain(new Float32Array(room * 2), WIDE, room / WIDE, THREE.RGFormat);
+export function createHoles({ mesh = null, most = mesh ? 160 : 500 } = {}) {
+  const heads = plain(new Float32Array(HEADS * HEADS), HEADS, HEADS, THREE.RedFormat), room = WIDE * (mesh ? 64 : 128), links = plain(new Float32Array(room * 2), WIDE, room / WIDE, THREE.RGFormat);
   const rows = Math.ceil(most * 3 / WIDE), list = plain(new Float32Array(WIDE * rows * 4), WIDE, rows, THREE.RGBAFormat);
   const uniforms = { holeHeads: { value: heads }, holeLinks: { value: links }, holeList: { value: list } }, holes = [], copies = new Map(), depths = new Map(), worn = new Map();
   const flaps = new THREE.InstancedMesh(flapShape(), new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.9 }), most * MOST_FLAPS);
@@ -168,6 +168,7 @@ export function createHoles({ mesh = null, most = mesh ? 160 : 260 } = {}) {
     }
     for (o.makeScale(0, 0, 0); n < last; n++) flaps.setMatrixAt(n, o);
     flaps.count = holes.length * MOST_FLAPS;
+    flaps.instanceMatrix.addUpdateRange(i * MOST_FLAPS * 16, MOST_FLAPS * 16); flaps.instanceColor.addUpdateRange(i * MOST_FLAPS * 3, MOST_FLAPS * 3);
     flaps.instanceMatrix.needsUpdate = flaps.instanceColor.needsUpdate = true;
   }
 

@@ -25,7 +25,8 @@ function copied(a) {
 export function createReplay({ fighters, roots, loose = () => [], rate = 60, seconds = 10 }) {
   const most = Math.ceil(rate * seconds), own = { ring: [], first: 0, count: 0, size: most, acts: [] }, names = Object.keys(fighters), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(), other = new THREE.Quaternion(), taps = [];
   let tape = own, large = 256, time = 0, clock = 0, waiting = [], playing = false, at = 0, next = 0, viewed = null, live = null, shown = null, dressed = '';
-  const strewn = new Set(), layers = new Map(), seen = new Map(), parents = new Map();   // how things were before the replay
+  let scattered = [];
+  const lain = new WeakMap(), strewn = new Set(), layers = new Map(), seen = new Map(), parents = new Map();   // how things were before the replay
   const nth = i => tape.ring[(tape.first + i) % tape.size];
   const fresh = () => ({ t: 0, real: 0, nodes: [], flags: new Uint8Array(large), ups: new Int16Array(large), data: new Float32Array(large * SIZE), n: 0, eyes: new Float32Array(names.length * EYE), glass: names.map(() => null), scoped: names.map(() => 0), points: new Float32Array(names.length * POINTS.length * 3), loose: null });
 
@@ -54,7 +55,10 @@ export function createReplay({ fighters, roots, loose = () => [], rate = 60, sec
       POINTS.forEach((part, j) => figure.one.parts[part].toArray(m.points, (i * POINTS.length + j) * 3));
     });
     const list = loose();
-    m.loose = list.length ? list.map(o => ({ o, up: o.parent, p: o.position.clone(), q: o.quaternion.clone() })) : null;
+    // What lies still is the same thing in every moment, so a floor full of magazines takes no memory
+    const now = list.map(o => { const l = lain.get(o); if (l && l.up === o.parent && l.p.equals(o.position) && l.q.equals(o.quaternion)) return l; const it = { o, up: o.parent, p: o.position.clone(), q: o.quaternion.clone() }; lain.set(o, it); return it; });
+    if (now.length !== scattered.length || now.some((l, i) => l !== scattered[i])) scattered = now;
+    m.loose = scattered.length ? scattered : null;
     return m;
   }
 
