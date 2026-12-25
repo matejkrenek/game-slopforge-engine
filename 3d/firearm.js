@@ -128,11 +128,12 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     send('bullet-hit', point, hit.late, { surface, speed: hit.speed * 1000, force: Math.min(1, hit.speed / 332) });
   }
 
-  // Who has a part of the own body in the line of sight shoots it: the bullet goes just where the sights are, from the eye when the muzzle is already past it. Nobody hits themselves in any other way,
-  // whatever the legs do under the weapon, and not in a fall, a flip, a vault or on the way to the ground, when legs fly through the picture. null = there is nothing of it
-  function itself(sight, muzzle) {
-    if (person.tumble || person.stunting || person.vault || person.thrown || person.lying && person.lying.k < 1) return null;
-    const eye = v.copy(sight.from).addScaledVector(sight.way, -w.copy(sight.from).sub(person.camera.position).dot(sight.way) + EYES).clone(), hit = bullets.itself(eye, sight.way, SELF);
+  // Who has a part of the own body under the sights shoots it: the bullet goes just there, from the eyes when the muzzle is already past it. Nobody hits themselves in any other way,
+  // whatever the legs do under the weapon, and not in a fall, a flip, a vault, on the way to the ground or over onto the back, when legs fly through the picture. null = there is nothing of it
+  const rolls = lying => !!lying && (lying.k < 1 || lying.spin !== 0 || lying.side === 'back' && Math.abs(Math.sin(lying.roll)) > 0.3);
+  function underSights(sight, muzzle) {
+    if (!firearm.itself || person.tumble || person.stunting || person.vault || person.thrown || rolls(person.lying)) return null;
+    const eye = v.copy(sight.from).addScaledVector(sight.way, EYES - w.copy(sight.from).sub(person.camera.position).dot(sight.way)).clone(), hit = firearm.itself.find(eye, sight.way, SELF);
     return hit && { eye, point: hit.point, past: w.copy(hit.point).sub(muzzle).dot(sight.way) < NEAR };
   }
   const HANDLED = {
@@ -140,14 +141,14 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     'bullet-exit'(e, late) {
       const muzzle = person.seen(exit()), speed = e.speed * MM * (can?.speed ?? 1);
       sight ??= person.sightLine();
-      const own = itself(sight, muzzle), past = own?.past;
-      const way = !own ? aimed(muzzle, sight, { speed, zero: shooting.zero, drag: shooting.drag }) : past ? sight.way.clone() : own.point.clone().sub(muzzle).normalize();
+      const own = underSights(sight, muzzle), itself = own && { far: SELF, ...firearm.itself };
+      const way = !own ? aimed(muzzle, sight, { speed, zero: shooting.zero, drag: shooting.drag }) : own.past ? sight.way.clone() : own.point.clone().sub(muzzle).normalize();
       if (can?.sag && !own) way.applyAxisAngle(v.set(1, 0, 0).applyQuaternion(person.camera.quaternion), -can.sag);
       // Something so close that the muzzle is already in it is hit too: the bullet starts at the eye
       const eye = muzzle.clone().addScaledVector(way, -way.dot(v.copy(muzzle).sub(person.camera.position)));
-      const from = past ? own.eye : bullets.between(eye, muzzle) ? eye : muzzle, self = !!own, pellets = shooting.pellets, narrow = can?.spread ?? 1;
-      if (pellets) for (const off of scatter(pellets.count, pellets.spread * narrow)) gunfire.streak(muzzle, bullets.fire(from, way, speed * rnd(0.03), { off, late, self }).way);
-      else bullets.fire(from, way, speed, { spread: (shooting.spread + (shooting.loose ?? 0) * (1 - person.aim)) * narrow, late, self });
+      const from = own?.past ? own.eye : bullets.between(eye, muzzle) ? eye : muzzle, pellets = shooting.pellets, narrow = can?.spread ?? 1;
+      if (pellets) for (const off of scatter(pellets.count, pellets.spread * narrow)) gunfire.streak(muzzle, bullets.fire(from, way, speed * rnd(0.03), { off, late, itself }).way);
+      else bullets.fire(from, way, speed, { spread: (shooting.spread + (shooting.loose ?? 0) * (1 - person.aim)) * narrow, late, itself });
       gunfire.shot(muzzle, sight.way, shooting.fire ?? 1, shot ?? undefined);
       hot = 1;
     },
@@ -209,12 +210,13 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     // A magazine on its way to the weapon: { magazine: from weapon.magazine(), at: [x, y, z] metres from the place where it goes in, turn: [x, y, z] radians }, null = none.
     // The hand that holds it goes with it. Once it is in the weapon `at` still moves it, so end at zero
     carried: null,
+    // The body of the one who shoots, null = nobody can hit themselves: { find: figure.meet of the own body, through = share of the speed left behind it, onHit({ part, point, normal, way, speed }) }. Only what is right under the sights is hit
+    itself: null,
     instead: {},   // { part: node }: hands hold this node by the grips of that part, for example another magazine that lies on the table
     extra: {},     // more numbers that fingers can follow, see `by` in grips.js
     // One of them goes to a value in `time` s, from wherever it is and at whatever speed
     ease(name, to, time = 0.2) { const g = eased[name] ??= glide(time); if (g.x === null) g.set(firearm.extra[name] ?? 0); g.time = time; g.to = to; },
-    // What bullets hit: object = a mesh, surface = name from marks.js and gunfire.js, through = share of the speed left behind it, onHit(hit), marks = the most marks that stay on it (300), 0 = nothing is seen or heard there, only onHit is called,
-    // self = a part of the body of the one who shoots, hit only when it is in the line of sight
+    // What bullets hit: object = a mesh, surface = name from marks.js and gunfire.js, through = share of the speed left behind it, onHit(hit), marks = the most marks that stay on it (300), 0 = nothing is seen or heard there, only onHit is called
     target(object, surface, { marks: n, ...options } = {}) {
       if (n) limits.set(object, n);
       if (n === 0) { clean.add(object); return bullets.target(object, surface, options); }

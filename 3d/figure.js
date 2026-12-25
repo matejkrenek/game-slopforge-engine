@@ -8,7 +8,7 @@
 //   figure.wear('mask', url, '#334') puts on another piece instead of the mesh `mask`, see wear() below
 //   figure.onHit = ({ part, at, normal, way, power, deadly, limp, blunt }) => ... after every blow, also into one who lies there (limp). blunt = no bullet but a kick or a push, given to hit() and fall(): it hurts and does not bleed. at, normal = Vector3 in the world on the parts that bullets hit, null = nobody knows; deadly = he falls because of it
 // The player can have the same body: createFigure(stage, { own: true, ... }). Who looks down sees it from the neck to the shoes, without the arms, those are the ones of first person. Its whole shadow falls into the world with those of the real arms
-//   and the weapon, and figure.targets are where bullets of others hit the player. It never moves the arms of first person: figure.pose(dt, gun.hands.arms); gun.update(dt); figure.draw(dt); show(false) hides it with its shadow
+//   and the weapon, figure.meet(from, way, far) is where a line meets what is seen of it, and figure.targets are where bullets of others hit the player. It never moves the arms of first person: figure.pose(dt, gun.hands.arms); gun.update(dt); figure.draw(dt); show(false) hides it with its shadow
 // model = a skinned body without hands on a skeleton with the usual names of HumanIK and Mixamo: Hips > Spine > Spine1 > Spine2 > Neck > Head, Spine2 > RightShoulder > RightArm > RightForeArm > RightForeArmRoll > RightHand,
 //   Hips > RightUpLeg > RightLeg > RightFoot > RightToeBase and the same with Left. It may stand in any pose with its front to -Z, bones may have any axes. Those that are missing are left out, only Hips, Spine2, Head and the limbs must be there.
 //   RightForeArmRoll is the lower half of the forearm, it turns with the hand. Bones of the arms have the axes of those in the model of the arms (arms.js): +Y to the end, +Z the back of the hand.
@@ -22,6 +22,7 @@ import { createGirdle } from './girdle.js';
 import { limit, strain } from './joints.js';
 import { closeRims } from './lid.js';
 import { loadModel } from './models.js';
+import { createPierce } from './pierce.js';
 import { createPerson } from './person.js';
 import { keyOf, openPiece } from './pieces.js';
 import { SHADE } from './picture.js';
@@ -219,6 +220,9 @@ function withoutArms(geometry, skeleton) {
   return out;
 }
 
+// The part of the puppet that a bone belongs to
+const partOf = name => { const s = name.startsWith('Right') ? '_R' : '_L'; return /(Foot|ToeBase)$/.test(name) ? 'foot' + s : /UpLeg/.test(name) ? 'thigh' + s : /Leg/.test(name) ? 'shin' + s : name === 'Hips' ? 'pelvis' : 'chest'; };
+
 // Who looks down looks right into the holes that are left there, and into the waist of the trousers, so the body is full. Only a hem and a cuff stay open, they look down
 const LID = { wants: ({ main, up }) => !/(Leg|Foot|ToeBase)$/.test(main.name) && up.y > -0.8 };
 
@@ -244,6 +248,8 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
     seen.position.copy(mesh.position); seen.quaternion.copy(mesh.quaternion); seen.scale.copy(mesh.scale);
     closeRims(seen, LID);
   }
+  const pierce = own ? createPierce(() => [...worn.values()].map(it => it.seen)) : null, drawn = new THREE.Vector3(), since = new THREE.Vector3();   // drawn = where it stood when its bones were set
+  if (own) for (const it of worn.values()) pierce.ready(it.seen.geometry);
   const eyes = own ? null : createEyes(rig.bones, person);
   scene.add(body.root);
   const stains = own ? null : createStains(body.root);
@@ -485,7 +491,15 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
       eyes?.update(dt, limp || !posture.arms ? null : seen());
       rig.set(one, arms, limp, own, limp ? null : outOf);
       if (posture.stunt && arms && !limp) keep();
-      if (own) glance();
+      if (own) { glance(); pierce.moved(); drawn.copy(one.position); }
+    },
+    // Where a line meets what the player sees of the own body: { part, point, normal, distance } or null. See `itself` in firearm.js
+    meet(from, way, far) {
+      if (!pierce || limp) return null;
+      since.subVectors(one.position, drawn);
+      const hit = pierce.find(from.clone().sub(since), way, far);
+      if (hit) { hit.point.add(since); hit.part = partOf(hit.bone); }
+      return hit;
     },
     hit(part, way, power = 1, { at = null, normal = null, blunt = false } = {}) { one.hit(part, way, power, at); if (!limp) eyes?.flinch(1); figure.onHit?.({ part, at, normal, way, power, deadly: false, limp, blunt }); },
     fall(how = {}) {
@@ -517,7 +531,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
     const { material: mat } = it.mesh, was = mat.side + PICTURES.map(k => +!!mat[k]).join('');   // it stays, blood and colours are drawn in it
     if (it.mesh.geometry !== geometry) dressed = false;
     it.mesh.geometry = geometry;
-    if (it.seen) { it.seen.geometry = withoutArms(geometry, it.mesh.skeleton); closeRims(it.seen, LID); }
+    if (it.seen) { it.seen.geometry = withoutArms(geometry, it.mesh.skeleton); closeRims(it.seen, LID); pierce.ready(it.seen.geometry); }
     for (const k of [...PICTURES, 'roughness', 'metalness', 'side']) mat[k] = material[k];
     if (mat.emissiveMap) mat.emissiveMap = material.map;
     if (was !== mat.side + PICTURES.map(k => +!!mat[k]).join('')) mat.needsUpdate = true;   // only then it is another program

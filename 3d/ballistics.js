@@ -16,23 +16,28 @@ export function aimed(from, sight, { speed, zero = 10, drag = 0 }) {
 
 // drag = share of the speed lost per metre, look = object shown in place of a bullet when the time is slow enough to see it
 export function createBallistics({ drag = 0.0029, reach = 200, onHit = () => {}, look = null, parent = null, random = Math.random } = {}) {
-  const targets = [], self = [], live = [], info = new Map(), spare = [];
+  const targets = [], live = [], info = new Map(), spare = [];
   const bullets = {
     live,
-    // through = share of the speed left behind it, 0 = it stops the bullet. self = it is a part of the one who shoots: only bullets fired with `self` hit it
-    target(object, surface, { through = 0, onHit: own = null, self: mine = false } = {}) { quicken(object); (mine ? self : targets).push(object); info.set(object, { surface, through, onHit: own }); return object; },
-    forget(objects) { const gone = new Set(objects); for (const o of gone) info.delete(o); for (const list of [targets, self]) list.splice(0, Infinity, ...list.filter(o => !gone.has(o))); },   // they are no targets any more
+    // through = share of the speed left behind it, 0 = it stops the bullet
+    target(object, surface, { through = 0, onHit: own = null } = {}) { quicken(object); targets.push(object); info.set(object, { surface, through, onHit: own }); return object; },
+    forget(objects) { const gone = new Set(objects); for (const o of gone) info.delete(o); targets.splice(0, Infinity, ...targets.filter(o => !gone.has(o))); },   // they are no targets any more
     set look(o) { look = o; },
     // The first thing on the way from one place to another, null = nothing
     between(from, to) { step.subVectors(to, from); const long = step.length(); return long > 1e-6 ? first(from, step, long) : null; },
-    // The first part of the one who shoots on the way, null = none, or something else is in front of it
-    itself(from, way, far) { if (!self.length) return null; const hit = first(from, way, far, true); return hit && self.includes(hit.object) ? hit : null; },
     // way = unit vector, spread = radians of chance, off = [right, up] radians aside for certain, see scatter, late = how long ago it left the barrel, s
-    fire(from, way, speed, { spread = 0, off = null, late = 0, self: mine = false } = {}) {
+    // itself = the body of the one who shoots is in the way: { find(from, way, far) => { point, normal, distance, ... } or null, far, through, onHit(hit) }, asked once, before it flies on
+    fire(from, way, speed, { spread = 0, off = null, late = 0, itself = null } = {}) {
       const v = way.clone();
       if (off) { const right = v.clone().cross(UP).normalize(), up = right.clone().cross(v); v.addScaledVector(right, off[0]).addScaledVector(up, off[1]).normalize(); }
       if (spread) { const r = spread * Math.sqrt(-2 * Math.log(1 - random())), a = random() * Math.PI * 2, side = new THREE.Vector3(0, 1, 0).cross(v).normalize(), up = v.clone().cross(side); v.addScaledVector(side, Math.cos(a) * r).addScaledVector(up, Math.sin(a) * r).normalize(); }
-      const b = { position: from.clone(), velocity: v.multiplyScalar(speed), gone: 0, age: 0, object: null, self: mine, way: v.clone().divideScalar(speed) };
+      const b = { position: from.clone(), velocity: v.multiplyScalar(speed), gone: 0, age: 0, object: null, way: v.clone().divideScalar(speed) };
+      const own = itself?.find(from, b.way, itself.far);
+      if (own && !first(from, b.way, own.distance)) {
+        itself.onHit({ ...own, way: b.way.clone(), speed, late });
+        if (!itself.through) return b;
+        b.velocity.multiplyScalar(itself.through); b.position.copy(own.point).addScaledVector(b.way, 0.001);
+      }
       live.push(b);
       move(b, late, 0);
       if (b.dead) live.splice(live.indexOf(b), 1);
@@ -49,7 +54,7 @@ export function createBallistics({ drag = 0.0029, reach = 200, onHit = () => {},
     while (dt > 1e-9 && !b.dead) {
       const speed = b.velocity.length(), h = Math.min(dt, 1 / speed);   // at most a metre at once, so that the path bends
       step.copy(b.velocity).multiplyScalar(h);
-      const long = step.length(), hit = first(b.position, step, long, b.self);
+      const long = step.length(), hit = first(b.position, step, long);
       if (hit) {
         const t = h * hit.distance / long, { surface, through, onHit: own } = info.get(hit.object), normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
         if (normal.dot(step) > 0) normal.negate();
@@ -78,11 +83,10 @@ export function createBallistics({ drag = 0.0029, reach = 200, onHit = () => {},
     b.object.position.copy(b.position);
     b.object.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), step.copy(b.velocity).normalize());
   }
-  function first(from, way, far, mine = false) {
+  function first(from, way, far) {
     ray.set(from, way.clone().normalize());
     ray.near = 0; ray.far = far;
-    const hits = ray.intersectObjects(targets, false);
-    return (mine ? ray.intersectObjects(self, false, hits) : hits)[0] ?? null;   // sorted by three.js
+    return ray.intersectObjects(targets, false)[0] ?? null;
   }
   return bullets;
 }
