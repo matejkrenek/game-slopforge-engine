@@ -293,6 +293,8 @@ export function createShadows(renderer) {
     hand(mask, own, camera) { mode = 'hand'; layers = mask; held = own; then = null; near = camera; maps.needsUpdate = true; },
     // All maps whole again in the next picture, for tests
     forget() { for (const lamp of lamps.values()) { lamp.map = null; lamp.standing = -1; lamp.sign = null; } },
+    // Gives the memory of all maps back, the next picture makes them again
+    rest() { for (const [light, { still }] of lamps) { still?.dispose(); light.shadow.map?.dispose(); light.shadow.map = null; } lamps.clear(); },
     // Rougher shapes for the maps, work in small steps
     *shapes(meshes) { for (const o of meshes) if (o.castShadow) yield* roughen(o); },
     // Materials that will be needed for these meshes, see ready.js

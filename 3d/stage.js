@@ -355,6 +355,7 @@ export function createStage3d(host, options = {}) {
       if (mine !== turn) return stage;   // stopped while loading
       layout();
       apply();
+      picture.wake();
       resize();
       uiSounds.prepare(screens);
       loop.start();
@@ -363,7 +364,7 @@ export function createStage3d(host, options = {}) {
       return stage;
     },
     // Leaves the picture as it is, start() goes on
-    stop() { turn++; clearTimeout(asking); loop.stop(); senses.reset(); if (locked) document.exitPointerLock(); input.clear(); sfx.stop(); uiSounds.stop(); quiet(); music.stop(); song = false; },
+    stop() { turn++; clearTimeout(asking); loop.stop(); picture.rest(); senses.reset(); if (locked) document.exitPointerLock(); input.clear(); sfx.stop(); uiSounds.stop(); quiet(); music.stop(); song = false; },
     resize,
     dispose() {
       stage.stop(); off.abort(); calm(); deaf(); watcher.disconnect();
