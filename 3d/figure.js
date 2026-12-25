@@ -256,7 +256,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
   body.root.traverse(o => {
     if (!o.isSkinnedMesh) return;
     o.frustumCulled = false; o.material = o.material.clone();
-    if (own) { o.layers.set(SHADE); o.castShadow = true; litInside(o.material); }
+    if (own) { o.layers.set(SHADE); o.castShadow = o.receiveShadow = true; litInside(o.material); }
     painted.set(o.name, o.material);
     if (lift[o.name] && !own) { o.material.emissiveMap = o.material.map; o.material.emissive.copy(o.material.color); o.material.emissiveIntensity = lift[o.name]; }   // the shade under a cap would swallow the eyes
     worn.set(o.name, { mesh: o, first: { geometry: o.geometry, material: { ...o.material } }, key: '', wanted: 0, there: false, color: [], going: Promise.resolve(true), piece: null });
@@ -264,14 +264,14 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
   // The player sees the own clothes as other meshes than those that cast the shadow: the shadow has its head and arms, and it never falls on the hands of first person
   if (own) for (const it of worn.values()) {
     const { mesh } = it, seen = it.seen = new THREE.SkinnedMesh(ofOwn(mesh.geometry, mesh.skeleton, false), mesh.material);
-    seen.name = mesh.name + ' seen'; seen.frustumCulled = false; seen.receiveShadow = true;
+    seen.name = mesh.name + ' seen'; seen.frustumCulled = false; seen.receiveShadow = seen.userData.inside = true;   // inside = only for these eyes, see replay.js
     seen.bind(mesh.skeleton, mesh.bindMatrix);
     mesh.parent.add(seen);
     seen.position.copy(mesh.position); seen.quaternion.copy(mesh.quaternion); seen.scale.copy(mesh.scale);
     closeRims(seen, LID);
     // The hands and the weapon are drawn over the world. When the eyes are in the head the same clothes stand before them with no colour, only as something that is in the way: a hand comes out of its sleeve
     const veil = it.veil = new THREE.SkinnedMesh(seen.geometry, VEIL);
-    veil.name = mesh.name + ' veil'; veil.frustumCulled = veil.visible = false; veil.renderOrder = -1; veil.layers.set(HELD);
+    veil.name = mesh.name + ' veil'; veil.frustumCulled = veil.visible = false; veil.userData.inside = true; veil.renderOrder = -1; veil.layers.set(HELD);
     veil.bind(mesh.skeleton, mesh.bindMatrix);
     mesh.parent.add(veil);
     veil.position.copy(mesh.position); veil.quaternion.copy(mesh.quaternion); veil.scale.copy(mesh.scale);
@@ -489,7 +489,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
       }
       puppets.update(dt);
       if (room.on) for (const [s] of SIDES) room.turned[s].copy(one.turns['foot_' + s]);
-      if (own && arms) for (const [, side] of SIDES) for (const o of arms[side].meshes) if (o.name === 'sleeve') o.userData.inner = true;   // it casts on the hands, into the world the sleeve of the body does
+      if (own && arms) for (const [, side] of SIDES) for (const o of arms[side].meshes) if (o.name === 'sleeve') o.userData.inner = o.userData.inside = true;   // it casts on the hands, into the world the sleeve of the body does
       if (!arms || limp || alone()) return;
       arms.root.updateWorldMatrix(true, false);
       m.copy(arms.root.matrixWorld);
@@ -514,7 +514,7 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
     draw(dt = 0) {
       if (arms) {
         arms.root.updateWorldMatrix(true, false);
-        if (limp && !own) lie(dt);
+        if (limp) lie(dt);
         for (const [s, side] of SIDES) {
           const arm = arms[side], r = reach[s], to = shown.copy(arms.root.matrixWorld);
           if (own) person.unmoved(to);
