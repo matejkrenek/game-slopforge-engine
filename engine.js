@@ -112,6 +112,7 @@ export { createArms, FINGERS } from './3d/arms.js';
 export { createHands, openGrips } from './3d/grips.js';
 export { openSkin } from './3d/skins.js';
 export { closeFingers, createSolid, depthOf, fitHand } from './3d/touch.js';
+export { createAfterkick, helpOf, holdOf } from './3d/afterkick.js';
 export { createRecoil } from './3d/recoil.js';
 export { createMuzzleDevice, soundSpeed } from './3d/muzzle-device.js';
 export { createSenses, SENSES } from './3d/senses.js';

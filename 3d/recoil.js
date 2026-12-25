@@ -23,14 +23,14 @@ export function createRecoil(spec, { random = Math.random } = {}) {
     pace: 1,   // how fast the springs go: less = something heavy that rises as high but slowly, and comes back slowly
     get turn() { return read('wrist'); }, get push() { return read('arms'); }, get head() { return read('head'); },
     // late = how long ago it happened, s
-    // less = { rise, shove } shares of the kick that are left for turning the weapon and for moving it and the head, see muzzle-device.js
+    // less = { rise, side, shove } shares of the kick that are left for turning the weapon up, aside (as rise when it is not said) and for moving it and the head, see muzzle-device.js and helpOf() in afterkick.js
     kick(name, force = 1, late = 0, less = null) {
       const k = kicks[name], { vary = 0.15 } = spec;
       if (!k) return;
       fit();
       const power = force * (1 + vary * chance());
       for (const j of JOINTS) joints[j].forEach((s, i) => {
-        const v = ((k[j]?.[i] ?? 0) * power + (k.loose?.[j]?.[i] ?? 0) * force * chance()) * (less ? j === 'wrist' ? less.rise : less.shove : 1);
+        const v = ((k[j]?.[i] ?? 0) * power + (k.loose?.[j]?.[i] ?? 0) * force * chance()) * (less ? j === 'wrist' ? i ? less.side ?? less.rise : less.rise : less.shove : 1);
         const own = spring(spec[j].hard, spec[j].damp);   // springs add up, so what this kick did since then is computed alone
         own.v = v; own.step(late * this.pace);
         s.x += own.x; s.v += own.v;
