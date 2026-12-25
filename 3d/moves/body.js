@@ -147,8 +147,8 @@ export function createBody({ at, hip, upper, lower, ankle, eyes }) {
 
   // The whole body around its middle, or the one of the player around the eyes when the view goes around too. placed = the same as a matrix
   function around(P, Q, one) {
-    const W = pose.whole, { stunt } = one.posture, eyed = b.own && stunt?.seen;
-    whirl.setFromAxisAngle(UP, W.axis).multiply(q.setFromEuler(e.set(W.pitch, W.yaw, W.roll, 'YXZ'))).multiply(q.setFromAxisAngle(UP, -W.axis));
+    const W = pose.whole, { stunt } = one.posture, eyed = b.own && stunt?.seen, k = eyed ? 1 : W.own;   // as much as it goes by its middle: feet that still stand do not turn with it
+    whirl.setFromAxisAngle(UP, W.axis).multiply(q.setFromEuler(e.set(W.pitch * k, W.yaw * k, W.roll * k, 'YXZ'))).multiply(q.setFromAxisAngle(UP, -W.axis));
     if (eyed) { v.copy(one.posture.eyes).sub(one.position).applyQuaternion(root).divideScalar(one.scale); wanted.copy(v); pivot.copy(v).add(slip); } else {
       pivot.set(0, 0, 0);
       for (const [n, much, y] of HEAVY) pivot.addScaledVector(v.set(0, y, 0).applyQuaternion(Q[n]).add(P[n]), much);
