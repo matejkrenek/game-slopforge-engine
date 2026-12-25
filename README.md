@@ -109,7 +109,7 @@ Neither is signed, so Windows warns about an unknown publisher until enough peop
 `main.mjs` is the program, `preload.cjs` gives the page `window.desktop`, which the engine offers as `desktop` (null in a browser): `desktop.quit()`, the whole screen (used by `fullscreen`) and files for `storage/`, so saved games are plain JSON files with a backup (`files.mjs`). `tools/offline.mjs` lays libraries from the CDN and fonts from Google next to the page, so the app never needs the internet. `--smoke=<picture>` starts the app, waits until the game is loaded (at most two minutes), takes a picture 10 seconds later and ends with 0 when there was no error.
 
 ## Folders
-- `lib/`: `kit` building blocks, `shapes` shared shapes, `forge` armor tools, `bake` joins gear parts into one mesh, `types` model types and slots, `item` item preview, `gear` who wears what, `ik` second hand on two-handed weapons, `viewer` 3D canvas, `fx` particles, trails and dust, `pixel` the pixel art look, `impact` hits, `editor` animation editor, `timeline`, `library` list with folders, `download` files made in the page, `sheet` large pictures of sprites, `clip` custom animations, `store` saving, `views` the bar of views, `dev` the developer mode, `app` the Models view
+- `lib/`: `kit` building blocks, `shapes` shared shapes, `forge` armor tools, `bake` joins gear parts into one mesh, `types` model types and slots, `item` item preview, `gear` who wears what, `ik` second hand on two-handed weapons, `viewer` 3D canvas, `fx` particles, trails and dust, `pixel` the pixel art look, `impact` hits, `editor` animation editor, `timeline`, `library` list with folders, `download` files made in the page, `sheet` large pictures of sprites, `clip` custom animations, `store` saving, `views` the bar of views, `dev` the developer mode, `achievements` achievements of a game, `app` the Models view
 - `models/`, `sound/`, `world/`, `cutscenes/`, `story/`, `ui/`: one view each, plus what games use from it
 - `2d/`: everything for 2D games, see below
 - `weapon/`: weapons as machines, see below
@@ -517,6 +517,20 @@ save.clear();              // back to the beginning
 - What belongs to one computer, such as the quality of the picture, should stay in `localStorage`, so that Steam Cloud does not carry it to another
 
 Under it is `storage` with `read(name)`, `write(name, text)` and `remove(name)`: `FileStorage` in an app, `LocalStorage` on a page. Another place is a class that extends `SaveStorage` with `get`, `set` and `delete`, and a condition in `storage/index.js`. `openStore` uses the same storage. Tests: `npm test`.
+
+## Achievements
+`createAchievements(list)` (`lib/achievements.js`) counts what the player did and remembers it by `openSave('achievements')`. A game describes them as data and only says what happens in it:
+```js
+const all = createAchievements([
+  { id: 'boot', name: 'Get the boot', note: 'Kill somebody with a kick', pays: 50, on: 'kill', when: kill => kill.kick },
+  { id: 'arsenal', name: 'Full arsenal', note: 'Kill with five different weapons', goal: 5, pays: 200, on: 'kill', each: kill => kill.weapon },
+  { id: 'wave', name: 'Wave ten', note: 'Clear the tenth wave', goal: 10, pays: 100, on: 'wave', best: wave => wave.n }
+], { onDone: item => {} });
+all.tell('kill', { weapon: 'glock-19' });   // those that were just finished
+all.list;                                   // each with now, done and claimed, for a screen
+all.claim('boot');                          // what it pays, only once
+```
+What it looks like, sounds like and what the pay is belongs to the game. The example is `achievements/` in `game-makeitquick-slop`. A platform with achievements of its own, such as Steam, is told in `onDone`, and gets `all.finished` on every start for those that were finished without it. Use the same ids there.
 
 ## Saved edits
 Collections of the artifact database: `anims` (custom animations and folders), `icons`, `sounds` (also `kind: 'music'`), `adaptive` (adaptive sounds), `cues` (pairing, `ui` = UI sounds), `ui` (one record per screen, `theme`), `worlds`, `cutscenes`, `sprites` and `effects` (2D), `tables` (rows of the Database view), `scripts` (one record per file, one for the folders) and `dialogues` (one record per root of the tree). An edited default has the same id as the default and wins over it, so ids must not change.

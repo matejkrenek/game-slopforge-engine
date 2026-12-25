@@ -15,6 +15,7 @@ export { storage } from './storage/index.js';
 export { SaveStorage } from './storage/storage.js';
 export { LocalStorage } from './storage/local.js';
 export { FileStorage } from './storage/file.js';
+export { createAchievements } from './lib/achievements.js';
 export { row } from './lib/library.js';
 export { onTable, openTables, rowOf, rowsOf, tableStatus } from './lib/tables.js';
 export { tuned } from './lib/tuning.js';
