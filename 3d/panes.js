@@ -2,18 +2,19 @@
 //   const panes = createPanes(scene, { walls: person.walls });
 //   panes.add({ mesh, from, count, size: [2, 2.4, 0.012], frame, target, wall })      from, count = its corners in a merged mesh, frame = Matrix4 of its middle, target = what bullets hit, wall = the box that stops people
 //   gun.target(target, 'glass', { through: 0.96, mark: panes.hit });   panes.meet([person, ...], dt) in every frame before they move;   panes.update(dt) after it;   panes.clear() = all of them whole again
-//   panes.burst(id, bite) breaks one, with its pieces and sound. panes.set([ids]) = just these are broken, without a sound, such as at the beginning of a replay
+//   panes.burst(id, bite) breaks one, with its pieces and sound. A broken pane and its pieces stay until clear()
+//   panes.now = 12.5; panes.rewind(9); ... panes.resume();      now = any number that grows. Between rewind() and resume() only what broke before is broken, and what breaks then is whole again after it, for a replay
 //   panes.onBreak = bite => send(bite);   panes.apply(bite)      the same in the game of somebody else. panes.onBurst = ({ id, point, area }) => sound
 import * as THREE from 'three';
 import { throughPane } from './pane.js';
 
 const { min, max, abs, sqrt, random, PI, floor, round } = Math, G = 9.81;
-const MOST = 1400, PIECES = 34, LEAST = 60, WHOLE = 230;   // pieces lying around at once, how many of a square metre, of one pane at least and at most
+const MOST = 4000, PIECES = 34, LEAST = 60, WHOLE = 230;   // pieces lying around at once, how many of a square metre, of one pane at least and at most
 const AWAY = -100;                                         // m, where the box of a broken pane waits, under everything
 
 export function createPanes(scene, { walls = [] } = {}) {
   const list = [], ids = new Map(), pieces = [], o = new THREE.Object3D(), v = new THREE.Vector3(), w = new THREE.Vector3(), n = new THREE.Vector3(), turn = new THREE.Quaternion();
-  let mesh = null, next = 0, moving = false;
+  let mesh = null, next = 0, moving = false, kept = null;
 
   function ready() {
     if (mesh) return;
@@ -27,8 +28,8 @@ export function createPanes(scene, { walls = [] } = {}) {
   }
   // What a piece comes to lie on: the highest thing under it
   function under(x, y, z) { let h = 0; for (const { min: a, max: b } of walls) if (b.y > h && b.y <= y && x > a.x && x < b.x && z > a.z && z < b.z) h = b.y; return h; }
-  function vanish(p) {
-    p.broken = true;
+  function vanish(p, when = panes.now) {
+    p.broken = true; p.when = when;
     p.box ??= p.wall.clone();
     p.wall.min.y = AWAY - 1; p.wall.max.y = AWAY;
     p.target.layers.disableAll();
@@ -45,13 +46,13 @@ export function createPanes(scene, { walls = [] } = {}) {
     const flat = c <= a, many = floor(max(LEAST, min(WHOLE, (flat ? a : c) * b * PIECES)));
     turn.setFromRotationMatrix(frame);
     for (let i = 0; i < many; i++) {
-      const q = pieces[next] ??= { at: new THREE.Vector3(), v: new THREE.Vector3(), turn: new THREE.Quaternion(), axis: new THREE.Vector3(), spin: 0, size: 0, low: 0, still: false, hops: 0 };
+      const q = pieces[next] = { at: new THREE.Vector3(), v: new THREE.Vector3(), turn: new THREE.Quaternion(), axis: new THREE.Vector3(), spin: 0, size: 0, low: 0, still: false, hops: 0, born: panes.now };
       next = (next + 1) % MOST;
       q.at.set((random() - 0.5) * a, (random() - 0.5) * b, (random() - 0.5) * c).applyMatrix4(frame);
       const far = v.set(...p).distanceTo(q.at), near = Math.exp(-far * 1.7), push = strong * near * (0.4 + 0.8 * random());
       q.v.set(way[0], way[1] * 0.4, way[2]).multiplyScalar(push + 0.25 * random()).add(w.set(random() - 0.5, random() * 0.5, random() - 0.5).multiplyScalar(0.7 + 1.6 * near));
       q.wait = min(0.09, far * 0.028);   // the cracks run through it from there
-      q.size = 0.012 + 0.03 * random() ** 2.2; q.still = false; q.hops = 0;
+      q.size = 0.012 + 0.03 * random() ** 2.2;
       q.axis.set(random() - 0.5, random() - 0.5, random() - 0.5).normalize(); q.spin = (random() - 0.5) * 24;
       q.turn.setFromAxisAngle(w.set(random() - 0.5, random() - 0.5, random() - 0.5).normalize(), random() * 6);
       // It lands about here
@@ -61,10 +62,19 @@ export function createPanes(scene, { walls = [] } = {}) {
     mesh.count = min(MOST, pieces.length);
     moving = true;
   }
+  // Only what changed goes to the graphics card
+  function changed(from, to) { mesh.instanceMatrix.addUpdateRange(from * 16, (to - from) * 16); mesh.instanceMatrix.needsUpdate = true; }
+  // Other pieces than now, all at once
+  function lay(all, at) {
+    pieces.splice(0, Infinity, ...all); next = at; moving = true;
+    if (!mesh) return;
+    mesh.count = pieces.length;
+    if (pieces.length) { pieces.forEach(place); changed(0, pieces.length); }
+  }
   const place = (q, i) => { o.position.copy(q.at); o.quaternion.copy(q.turn); o.scale.setScalar(q.size); o.updateMatrix(); mesh.setMatrixAt(i, o.matrix); };
 
   const panes = {
-    list, onBreak: null, onBurst: null,
+    list, now: 0, onBreak: null, onBurst: null,
     counts: () => true,      // counts(gun or person) = false: what it breaks is told by somebody else, apply() does it
     get mesh() { return mesh; },
     get broken() { return list.flatMap((p, i) => p.broken ? [i] : []); },
@@ -100,14 +110,28 @@ export function createPanes(scene, { walls = [] } = {}) {
     },
     // { i: number of the pane, p: place, w: way, k: m/s }
     apply(bite) { panes.burst(bite.i, bite); },
-    set(broken) { for (const [i, p] of list.entries()) { mend(p); if (broken.includes(i)) vanish(p); } pieces.length = next = 0; if (mesh) mesh.count = 0; moving = false; },
-    clear() { panes.set([]); },
+    rewind(t) {
+      panes.resume();
+      kept = { pieces: [...pieces], next, broken: list.map(p => p.broken ? p.when : null) };
+      for (const p of list) if (p.when > t) mend(p);
+      const old = [...pieces.slice(next), ...pieces.slice(0, next)].filter(q => q.born <= t);   // the oldest one first, it is the first to go
+      lay(old, old.length % MOST);
+    },
+    resume() {
+      if (!kept) return;
+      const { pieces: all, next: at, broken } = kept;
+      kept = null;
+      list.forEach((p, i) => { mend(p); if (broken[i] !== null) vanish(p, broken[i]); });
+      lay(all, at);
+    },
+    clear() { kept = null; list.forEach(mend); lay([], 0); },
     update(dt) {
       if (!moving || !dt) return;
       moving = false;
+      let from = MOST, to = 0;
       pieces.forEach((q, i) => {
         if (q.still) return;
-        moving = true;
+        moving = true; from = min(from, i); to = i + 1;
         if ((q.wait -= dt) > 0) { place(q, i); return; }
         q.v.y -= G * dt; q.v.multiplyScalar(1 - 0.25 * dt);
         q.at.addScaledVector(q.v, dt);
@@ -118,7 +142,7 @@ export function createPanes(scene, { walls = [] } = {}) {
         }
         place(q, i);
       });
-      mesh.instanceMatrix.needsUpdate = true;
+      if (to) changed(from, to);
     }
   };
   const short = l => l.map(x => round(x * 1e3) / 1e3);
