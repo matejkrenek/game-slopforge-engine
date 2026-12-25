@@ -186,9 +186,10 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
       m4.compose(v, b.quaternion, size.setScalar(larger ** soft));
       m4.multiply(SHIFT);
       const i = n[b.kind][held]++;
-      for (const m of piles[b.kind][held]) m.setMatrixAt(i, m4);
+      // Those that lie there are not sent to the graphics card again, and their shadow is drawn only once
+      for (const m of piles[b.kind][held]) { const { array } = m.instanceMatrix, at = i * 16; for (let k = 0; k < 16; k++) if (array[at + k] !== Math.fround(m4.elements[k])) { m.setMatrixAt(i, m4); m.instanceMatrix.needsUpdate = true; break; } }
     }
-    for (const kind in piles) piles[kind].forEach((set, i) => { for (const m of set) { m.count = n[kind][i]; m.instanceMatrix.needsUpdate = true; } });
+    for (const kind in piles) piles[kind].forEach((set, i) => { for (const m of set) m.count = n[kind][i]; });
   }
   const SHIFT = new THREE.Matrix4().makeTranslation(0, 0, C.length / 2);
 

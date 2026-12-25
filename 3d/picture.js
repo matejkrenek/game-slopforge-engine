@@ -372,7 +372,8 @@ export function createPicture(canvas, { quality = 'high', details, lighting = fa
       // three.js asks every mesh with bones for its middle, to sort by, and that goes through all of its points
       for (const o of meshes) if (o.isSkinnedMesh && !o.frustumCulled && !o.boundingSphere) await ready.piece(() => o.computeBoundingSphere());
       const from = whole ?? scene, to = targets?.world ?? null;
-      await ready.programs(pairs, camera, from, to);
+      const shapes = (async () => { for (const work = shadows.shapes(meshes); ;) { let step; await ready.piece(() => { step = work.next(); }); if (step.done) return; } })();
+      await Promise.all([ready.programs(pairs, camera, from, to), shapes]);
       if (passed || !to) return;
       passed = true;
       await ready.programs([[shadows.sheet, shadows.sheet.material], ...[far, ao, blur, join, down, up, ...air.materials].map(m => [full, m])], flat, sheet, to);
