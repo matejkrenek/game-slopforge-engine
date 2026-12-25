@@ -134,6 +134,20 @@ float lines(vec2 p, float gap, float px) {
   vec2 all_ = max(line * smoothstep(0.24, 0.30, along), mark);   // free in the middle
   return max(all_.x, all_.y);
 }
+// Another one: a chevron in the middle, three smaller ones below it for far targets, marks to both sides and on the left a curve that a standing person fits under at its distance. One part is 4 mrad
+uniform float reticle;   // 0 = the cross, 1 = chevrons
+float stroke(vec2 p, vec2 a, vec2 b) { vec2 d = b - a; return length(p - a - d * clamp(dot(p - a, d) / dot(d, d), 0.0, 1.0)); }
+float chevrons(vec2 p, float gap, float px) {
+  p /= gap; px /= gap;
+  vec2 q = vec2(abs(p.x), p.y);
+  float d = stroke(q, vec2(0.0), vec2(0.95, -1.35)) - px * 0.6, n = clamp(floor(q.x + 0.5), 2.0, 10.0);
+  for (int i = 0; i < 3; i++) d = min(d, stroke(q, vec2(0.0, -3.2 - 2.3 * float(i)), vec2(0.6, -4.05 - 2.3 * float(i))));
+  d = min(d, stroke(q, vec2(n, 0.0), vec2(n, mod(n, 5.0) < 0.5 ? -1.0 : -0.5)));
+  float x = clamp(p.x, -10.0, -2.6), away = x + 11.4, high = 7.6 / away, m = clamp(floor((x + 10.0) / 1.7 + 0.5), 0.0, 4.0) * 1.7 - 10.0, top = 7.6 / (m + 11.4) - 10.2;
+  d = min(d, max(abs(p.y + 10.2 - high) / sqrt(1.0 + high * high / (away * away)), abs(p.x - x)));
+  d = min(min(d, stroke(p, vec2(-10.0, -10.2), vec2(-2.6, -10.2))), stroke(p, vec2(m, top), vec2(m, top + 0.45)));
+  return 1.0 - smoothstep(px * 0.55, px * 1.55, d);
+}
 void main() {
   vec2 q = vUv - 0.5, uv = vUv, lens = vec2(q.x * aspect, q.y);
   if (scope.x >= 0.5 && dot(lens, lens) > LENS * LENS * 1.03) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }   // the inside of the tube
@@ -187,8 +201,9 @@ void main() {
   gl_FragColor.rgb += n * (grain * (1.0 - gl_FragColor.g) + 1.0 / 255.0);
   if (scope.x >= 0.5) {
     float px = fwidth(vUv.y), r = length(lens);
-    gl_FragColor.rgb *= 1.0 - lines(lens, 0.0025 / scope.y, px);   // 0.0025: marks lie 5 mrad apart, half a metre at a hundred
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.95, 0.10, 0.06), (1.0 - smoothstep(1.4, 2.4, r / px)) * smoothstep(0.2, 0.8, eye));   // the shining point in the middle
+    if (reticle > 0.5) gl_FragColor.rgb *= 1.0 - chevrons(lens, 0.002 / scope.y, px);
+    else gl_FragColor.rgb *= 1.0 - lines(lens, 0.0025 / scope.y, px);   // 0.0025: marks lie 5 mrad apart, half a metre at a hundred
+    if (reticle < 0.5) gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.95, 0.10, 0.06), (1.0 - smoothstep(1.4, 2.4, r / px)) * smoothstep(0.2, 0.8, eye));   // the shining point in the middle
     gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.035, 0.038, 0.045) * (0.6 + 0.4 * lens.y / LENS), smoothstep(LENS - 2.0 * px, LENS, r));   // the rim of the tube
   }
 }`;
@@ -220,7 +235,7 @@ export function createPicture(canvas, { quality = 'high', details, lighting = fa
   const far = shader(FAR, { worldDepth: null, heldDepth: null, worldLens: lens(), heldLens: lens() }), ao = shader(AO, { distances: null, worldLens: lens(), heldLens: lens(), dot_: vec(), reach: new THREE.Vector2(...look.aoReach) }, { defines: { SAMPLES: 16 } });
   const blur = shader(BLUR, { map: null, way: vec() }), join = shader(JOIN, { world: null, held: null, corners: white, ao: look.ao, air: white, distances: white, airy: 0 });
   const down = shader(DOWN, { map: null, dot_: vec(), first: 0 }), up = shader(UP, { map: null, dot_: vec(), power: 1 }, { blending: THREE.AdditiveBlending, transparent: true });
-  const final = shader(FINAL, { map: null, glow: null, bloom: look.bloom, vignette: look.vignette, grain: look.grain, sharpen: look.sharpen, time: 0, aspect: 1, daze: 0, rush: 0, dark: 0, shake: new THREE.Vector4(0, 0, 0, 1), scope: new THREE.Vector4(0, 1, 0, 0) }, { toneMapped: true });
+  const final = shader(FINAL, { map: null, glow: null, bloom: look.bloom, vignette: look.vignette, grain: look.grain, sharpen: look.sharpen, time: 0, aspect: 1, daze: 0, rush: 0, dark: 0, shake: new THREE.Vector4(0, 0, 0, 1), scope: new THREE.Vector4(0, 1, 0, 0), reticle: 0 }, { toneMapped: true });
 
   const valuesOf = (id, details) => id === 'custom' ? mix(details) : QUALITY[id];
   let level = valuesOf(quality) ? quality : 'high', q = valuesOf(level, details), W = 0, H = 0, targets = null, size = [0, 0, 1], frame = 0, blank = null, resting = null;   // blank = the empty picture of the hand, while nothing is in it, resting = what programs are prepared for while there are no targets, see rest()
@@ -279,7 +294,7 @@ export function createPicture(canvas, { quality = 'high', details, lighting = fa
     shadows, renderer, look, canvas,
     shade: false,  // the player has a body: it casts a shadow into the world, and the arms and the thing in the hand with it
     shock: null,   // what shakes the finished picture: { x, y, roll, zoom, daze, dark }, see senses.js. rush = edges smeared by speed, 0 = not at all, 1 = as much as the most daze, may be more
-    scope: null,   // the eye is in a scope: { open, angle, shadow: [right, up] }, see `glass` in person.js
+    scope: null,   // the eye is in a scope: { open, angle, shadow: [right, up], reticle: 'cross' or 'chevrons' }, see `glass` in person.js
     get quality() { return level; },
     get size() { return { w: W, h: H }; },
     // A level of quality.js, or 'custom' and its details
@@ -359,8 +374,8 @@ export function createPicture(canvas, { quality = 'high', details, lighting = fa
       renderer.autoClear = true;
       const { x = 0, y = 0, roll = 0, zoom = 1, daze = 0, rush = 0, dark = 0 } = picture.shock ?? {};
       final.uniforms.shake.value.set(x, y, roll, zoom);
-      const { open = 0, angle = 1, shadow = NO_SHADOW } = picture.scope ?? {};
-      final.uniforms.scope.value.set(open, angle, ...shadow);
+      const { open = 0, angle = 1, shadow = NO_SHADOW, reticle } = picture.scope ?? {};
+      final.uniforms.scope.value.set(open, angle, ...shadow); final.uniforms.reticle.value = reticle === 'chevrons' ? 1 : 0;
       pass(final, null, { aspect: W / H, daze, rush, dark, map: joined.texture, glow: glow[0].texture, bloom: look.bloom / glow.length * 2, vignette: look.vignette, grain: look.grain, sharpen: look.sharpen, time: frame++ % 64 / 64 });
     },
     // Prepares all materials ahead, so that nothing hitches when it is first seen: how it looks, its shadow and what draws the finished picture. Best before the thing is in the scene, see stage.bring()

@@ -233,7 +233,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     // More of it or less in a scope: by = 1 or -1. true = it changed
     magnify(by) { const most = (pose?.scope?.zooms.length ?? 1) - 1, was = min(power, most); power = max(0, min(most, was + by)); return power !== was; },
     // For picture.scope, null = the eye is not in it. angle = tangent of half of the angle of view, shadow = [right, up] where the dark edge comes from when the eye is not right behind it
-    get glass() { const open = person.scoped; return open ? { open, angle: Math.tan(camera.fov * PI / 360), shadow } : null; },
+    get glass() { const open = person.scoped; return open ? { open, angle: Math.tan(camera.fov * PI / 360), shadow, reticle: pose.scope.reticle } : null; },
     get speed() { return Math.hypot(vx, vz); },
     leaning: 0,                         // where the player wants to lean: -1 left, 0 straight, 1 right. Hurrying straightens the body
     get lean() { return lean; },        // how far it is now, a wall at the side stops it
@@ -283,7 +283,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     // Puts a thing to the hand, null = empty. The thing points to -Z, up is +Y.
     // hip = where it is from the eyes, turn = its angles there, sight = the point of its rear sight, relief = distance of the sight from the eye while aiming, length = how far it reaches in front of its origin, wrist = the point around which a kick turns it,
     // heavy = 1 as usual, more = it stays behind the eyes more and comes up to them later. steady = share of the sway that is left
-    // scope = { zooms: [how many times closer it shows things, more of them = the player can choose, see magnify] }, `sight` is then the middle of its rear lens and `relief` how far the eye is behind it
+    // scope = { zooms: [how many times closer it shows things, more of them = the player can choose, see magnify], reticle: 'cross' (as it is) or 'chevrons' }, `sight` is then the middle of its rear lens and `relief` how far the eye is behind it
     // butt = the middle of the end of the stock. Whoever is seen from the outside has it at the shoulder, at the hip and aimed, whatever `hip` and `relief` the player has: those are only for a good look from the inside
     // blade = how far the body stands sideways behind it, the left shoulder ahead, so that the left hand reaches the front of a long thing with a bent arm, rad
     // walk, run, slide, vault, work = how it is carried on the way, in a slide, over a thing and while hands work on it: { at: [right, up, back] added to hip, turn: [up, left, roll] added to turn, swing: how much steps move it }
