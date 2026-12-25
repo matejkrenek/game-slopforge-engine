@@ -108,7 +108,7 @@ function bake(roll) {
   out.forEach((o, i) => {
     const { t, turns: { pelvis, chest, head }, eyes, hips } = o, row = i * WIDE, set = (k, v) => { data[row + K[k]] = v; }, whole = mix(pelvis.pitch, chest.pitch + 0.08, 0.6);
     set('way', way[i] - from); set('speed', (way[Math.min(n, i + 1)] - way[max(0, i - 1)]) * RATE / 2);
-    set('whole', whole); set('view', aims ? whole * soft((t - aims[1]) / (roll.free - aims[1])) : whole);
+    set('whole', whole); set('view', aims ? whole * soft((t - aims[1] + 0.02) / 0.2) : whole);
     set('ex', eyes[0]); set('ey', eyes[1]); set('ez', eyes[2] - way[i]);
     for (const [k, part] of [['p', pelvis], ['c', chest], ['h', head]]) { set(k + 'p', part.pitch); set(k + 'y', part.yaw); set(k + 'r', part.roll); }
     for (const [s, q] of [['R', 1], ['L', -1]]) {
@@ -164,7 +164,8 @@ export const kinds = Object.entries(ROLLS).map(([id, roll]) => {
         const w = lift * ends, x = o[own + 'x'] * q, y = o[own + 'y'], z = o[own + 'z'], wx = x * c + z * n, wz = z * c - x * n, stands = t >= plant, on = soft((t - plant + 0.12) / 0.12);
         f.x = mix(f.x, wx, w); f.z = mix(f.z, wz, w); f.y = mix(f.y, y - ankle, w);
         // The knee is bent to the front of the leg, wherever that looks when the body is upside down
-        const hx = b.hips.x + a * SIZE.thigh * cos(p.pelvis.yaw), dz = (wz - b.hips.z) * c + (wx - hx) * n, dy = y - b.hips.y, far = hypot(dy, dz) || 1, rise = -dz / far * w, ahead = mix(1, -dy / far, w);
+        const hx = b.hips.x + a * SIZE.thigh * cos(p.pelvis.yaw), dz = (wz - b.hips.z) * c + (wx - hx) * n, dy = y - b.hips.y, far = hypot(dy, dz) || 1, room = b.own ? w * (1 - on) * max(0, Math.min(0.2, 0.8 - far)) : 0, rise = -dz / far * w, ahead = mix(1, -dy / far, w);
+        if (b.own) { const apart = 0.13 * a * w * (1 - on); f.y = max(0, f.y + dy / far * room); f.x += dz / far * room * n + apart * c; f.z += dz / far * room * c - apart * n; }   // own knees are not held right before the eyes
         f.yaw = mix(f.yaw, front - a * 0.12, w); f.up = rise / max(0.02, abs(ahead)); f.out = mix(f.out, o[own + 'b'], w) + (ahead < 0 ? PI : 0);
         f.pivot = mix(1, on, w); f.limb = w * (1 - on); f.flex = mix(-0.45, 0.35, soft((t - plant + 0.35) / 0.2)); f.pitch = mix(f.pitch, -HEEL * on * (1 - soft((t - plant) / 0.24)), w); f.roll *= 1 - w; f.kneel *= 1 - w; f.turns = 0;
         f.down = stands ? 1 : 0;
