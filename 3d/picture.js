@@ -122,7 +122,7 @@ void main() {
 const FINAL = `
 varying vec2 vUv;
 uniform sampler2D map, glow;
-uniform float bloom, vignette, grain, time, aspect, daze, rush, dark, sharpen;
+uniform float bloom, vignette, grain, time, aspect, daze, rush, dark, sharpen, grade;
 uniform vec4 film;   // how much of the colours of an old film, another number for each of its frames, pixels of the screen for one of its grains, how much of the grain
 uniform vec4 shake;   // right, up in shares of the height, roll, zoom
 uniform vec4 scope;   // how far the eye is in a scope, tangent of half of the angle of view, where its shadow is, see glass in person.js
@@ -201,6 +201,14 @@ void main() {
   #include <colorspace_fragment>
   float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy + fract(time * 7.13) * 61.0, vec2(0.06711056, 0.00583715)))) - 0.5;
   gl_FragColor.rgb += n * (grain * (1.0 - gl_FragColor.g) + 1.0 / 255.0);
+  if (grade > 0.0) {
+    // The look of a film made in a studio: pale, deep contrast, cold green shadows under warm light. Blacks are a little faded, as on a print
+    vec3 plain = clamp(gl_FragColor.rgb, 0.0, 1.0), d = mix(vec3(dot(plain, vec3(0.2126, 0.7152, 0.0722))), plain, 0.78);
+    d = mix(d, d * d * (3.0 - 2.0 * d), 0.45);
+    float l = dot(d, vec3(0.2126, 0.7152, 0.0722));
+    d += mix(vec3(-0.045, 0.02, 0.03), vec3(0.065, 0.012, -0.05), smoothstep(0.12, 0.7, l)) * smoothstep(0.0, 0.12, l);
+    gl_FragColor.rgb = mix(plain, d * 0.93 + vec3(0.012, 0.022, 0.02), grade);
+  }
   if (film.x + film.w > 0.0) {
     // Pale colours, green shadows and yellow light, then coarse grain that is seen the most in between. Black stays black enough to see who hides in it
     vec3 plain = clamp(gl_FragColor.rgb, 0.0, 1.0), d = mix(vec3(dot(plain, vec3(0.2126, 0.7152, 0.0722))), plain, 0.75);
@@ -223,11 +231,11 @@ void main() {
 
 const NO_SHADOW = [0, 0], FILM = 18;   // FILM = how many times in a second its grain is another one
 
-// look: exposure, bloom (0 to 1), ao (0 to 1), aoReach [metres in the world, in the hand], vignette, grain, tone (a tone mapping of three.js), sharpen (0 to 1, 0 unless said), aoSamples (fewer samples of corners than the quality says, set when the picture is made), air (what is seen in the air, see air.js, null = nothing), film (0 to 1, colours and grain of an old film, none unless said; the player may switch it off, `graphics.film`)
+// look: exposure, bloom (0 to 1), ao (0 to 1), aoReach [metres in the world, in the hand], vignette, grain, tone (a tone mapping of three.js), sharpen (0 to 1, 0 unless said), aoSamples (fewer samples of corners than the quality says, set when the picture is made), air (what is seen in the air, see air.js, null = nothing), film (0 to 1, colours and grain of an old film, none unless said; the player may switch it off, `graphics.film`), grade (0 to 1, the stronger colours and contrast of a film for a scene that is only looked at, it goes off with `film`)
 // lighting: true = the better model of light, see lighting.js, set when the picture is made
 export function createPicture(canvas, { quality = 'high', details, lighting = false, ...look } = {}) {
   if (lighting) betterLight();
-  look = { exposure: 1, bloom: 0.06, ao: 1, aoReach: [0.35, 0.02], vignette: 0.25, grain: 0.025, sharpen: 0, film: 0, air: null, tone: lighting ? THREE.CustomToneMapping : THREE.ACESFilmicToneMapping, ...look };
+  look = { exposure: 1, bloom: 0.06, ao: 1, aoReach: [0.35, 0.02], vignette: 0.25, grain: 0.025, sharpen: 0, film: 0, grade: 0, air: null, tone: lighting ? THREE.CustomToneMapping : THREE.ACESFilmicToneMapping, ...look };
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, depth: false, stencil: false, alpha: false, powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;   // the one whose softness follows light.shadow.radius
@@ -248,7 +256,7 @@ export function createPicture(canvas, { quality = 'high', details, lighting = fa
   const far = shader(FAR, { worldDepth: null, heldDepth: null, worldLens: lens(), heldLens: lens() }), ao = shader(AO, { distances: null, worldLens: lens(), heldLens: lens(), dot_: vec(), reach: new THREE.Vector2(...look.aoReach) }, { defines: { SAMPLES: 16 } });
   const blur = shader(BLUR, { map: null, way: vec() }), join = shader(JOIN, { world: null, held: null, corners: white, ao: look.ao, air: white, distances: white, airy: 0 });
   const down = shader(DOWN, { map: null, dot_: vec(), first: 0 }), up = shader(UP, { map: null, dot_: vec(), power: 1 }, { blending: THREE.AdditiveBlending, transparent: true });
-  const final = shader(FINAL, { map: null, glow: null, bloom: look.bloom, vignette: look.vignette, grain: look.grain, sharpen: look.sharpen, film: new THREE.Vector4(0, 0, 1, 0), time: 0, aspect: 1, daze: 0, rush: 0, dark: 0, shake: new THREE.Vector4(0, 0, 0, 1), scope: new THREE.Vector4(0, 1, 0, 0), reticle: 0 }, { toneMapped: true });
+  const final = shader(FINAL, { map: null, glow: null, bloom: look.bloom, vignette: look.vignette, grain: look.grain, sharpen: look.sharpen, grade: 0, film: new THREE.Vector4(0, 0, 1, 0), time: 0, aspect: 1, daze: 0, rush: 0, dark: 0, shake: new THREE.Vector4(0, 0, 0, 1), scope: new THREE.Vector4(0, 1, 0, 0), reticle: 0 }, { toneMapped: true });
 
   const valuesOf = (id, details) => id === 'custom' ? mix(details) : QUALITY[id];
   let level = valuesOf(quality) ? quality : 'high', q = valuesOf(level, details), W = 0, H = 0, targets = null, size = [0, 0, 1], lines = 0, frame = 0, blank = null, resting = null;   // blank = the empty picture of the hand, while nothing is in it, resting = what programs are prepared for while there are no targets, see rest()
@@ -417,7 +425,7 @@ export function createPicture(canvas, { quality = 'high', details, lighting = fa
       const { open = 0, angle = 1, shadow = NO_SHADOW, reticle } = picture.scope ?? {};
       final.uniforms.scope.value.set(open, angle, ...shadow); final.uniforms.reticle.value = reticle === 'chevrons' ? 1 : 0;
       final.uniforms.film.value.set(graphics.film ? look.film : 0, Math.floor(performance.now() / 1000 * FILM) % 64, Math.max(1, H / 900), look.film * graphics.grain);
-      pass(final, null, { aspect: W / H, daze, rush, dark, map: joined.texture, glow: glow[0].texture, bloom: look.bloom / glow.length * 2, vignette: look.vignette, grain: look.grain * graphics.grain, sharpen: look.sharpen, time: frame++ % 64 / 64 });
+      pass(final, null, { aspect: W / H, daze, rush, dark, map: joined.texture, glow: glow[0].texture, bloom: look.bloom / glow.length * 2, vignette: look.vignette, grain: look.grain * graphics.grain, sharpen: look.sharpen, grade: graphics.film ? look.grade : 0, time: frame++ % 64 / 64 });
     },
     // Prepares all materials ahead, so that nothing hitches when it is first seen: how it looks, its shadow and what draws the finished picture. Best before the thing is in the scene, see stage.bring()
     // whole = the scene with the lights, when only a part of it is new
