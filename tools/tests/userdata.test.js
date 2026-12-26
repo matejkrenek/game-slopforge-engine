@@ -3,9 +3,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 
+const SHARED = ['surroundings'];   // the light around a place, put in by surroundings.js and changed by the stage on purpose
+
 test('every name in scene.userData is written by one module', () => {
   const dir = new URL('../../3d/', import.meta.url), owners = {};
   for (const file of readdirSync(dir).filter(f => f.endsWith('.js'))) for (const [, name] of readFileSync(new URL(file, dir), 'utf8').matchAll(/\bscene\.userData\.(\w+)\s*(?:\?\?|\|\|)?=(?!=)/g)) (owners[name] ??= new Set()).add(file);
   assert.ok(owners.flashLamps && owners.lamps);
-  assert.deepEqual(Object.entries(owners).filter(([, files]) => files.size > 1).map(([name, files]) => `${name}: ${[...files]}`), []);
+  assert.deepEqual(Object.entries(owners).filter(([name, files]) => files.size > 1 && !SHARED.includes(name)).map(([name, files]) => `${name}: ${[...files]}`), []);
 });
