@@ -21,6 +21,7 @@ const reach = ({ server, relay }) => {
   return relay ? { ...config, iceServers: [...config.iceServers ?? [], ...[relay].flat()] } : config;
 };
 const PLACES = 6, STAY = 10, SHORT = 8, AVOID = 30, PASS = 3;   // of findRoom: places where players meet, s a host waits at any but the first before looking at the others again, s for one connection, s a place that did not answer is left out, s after which a full room gives its place to others
+const RESTS = [1, 3, 6, 10], LOWER = 10;   // s between two looks for rooms that already go on, s after which such a room tries a place nearer to the first one
 const FULL = 4096;            // bytes that may wait in the fast channel. More would only make everything after them late
 const HELD = 5000;            // messages that may wait for flow()
 const AGAIN = [0, 8, 24];     // ms after which an urgent message goes once more by the fast channel. Not all at once, they would be lost together
@@ -35,6 +36,7 @@ const ERRORS = {
   missing: 'There is no such room, or its host has left',
   blocked: 'The browsers can not reach each other, one of the networks does not allow it',
   full: 'The room is full',
+  private: 'Nobody else may come into the room',
   busy: 'The other player is just agreeing with somebody else',
   version: 'The other player has another version of the game',
   closed: 'The room is closed',
@@ -142,44 +144,49 @@ export async function joinRoom(code, options) {
   if (!wanted) throw new RoomError('missing');
   return enter(wanted, options);
 }
-// choice = of a search that looks at more places at once, see createChoice
-async function enter(wanted, options, tries = TRIES, choice = null) {
-  const peer = await meet(undefined, options);
+// choice = of a search that looks at more places at once, see createChoice. shared = { peer, signal } a way to the server that more questions go by, it is left open when nothing comes of this one
+async function enter(wanted, options, tries = TRIES, choice = null, shared = null) {
+  const peer = shared?.peer ?? await meet(undefined, options), id = idOf(options.game, wanted);
+  let bad = null, ended = null;
   try {
     // The same tab that comes again, such as after a reload, takes its old place
     const slot = 'room-' + wanted;
     let key = word(16);
     try { key = sessionStorage.getItem(slot) ?? key; sessionStorage.setItem(slot, key); } catch {}
     return await new Promise((done, fail) => {
-      const conn = peer.connect(idOf(options.game, wanted), { reliable: true, metadata: { version: String(options.version ?? ''), name: nameOf(options.name), key } });
-      let free = null;   // ends the question to the host
-      const stop = (c, cause) => { calm(); free?.(); fail(new RoomError(c, cause)); }, calm = patience(tries, () => stop('blocked'));
-      peer.on('error', e => stop(e.type === 'peer-unavailable' ? 'missing' : e.type === 'webrtc' ? 'blocked' : 'server', e));
+      const conn = peer.connect(id, { reliable: true, metadata: { version: String(options.version ?? ''), name: nameOf(options.name), key } });
+      let free = null, stopped = false;   // ends the question to the host
+      if (!conn) throw new RoomError('server');   // the way to it is closed
+      let session = null;
+      const stop = (c, cause) => { stopped = true; calm(); free?.(); if (shared && !session) conn.close(); fail(new RoomError(c, cause)); }, calm = patience(tries, () => stop('blocked'));
+      ended = () => stop('closed');
+      shared?.signal.addEventListener('abort', ended);
+      peer.on('error', bad = e => shared && e.type === 'peer-unavailable' && !String(e.message).endsWith(id) || stop(e.type === 'peer-unavailable' ? 'missing' : e.type === 'webrtc' ? 'blocked' : 'server', e));
       conn.on('error', e => stop('blocked', e));
       conn.on('close', () => stop('blocked'));
       conn.once('open', () => {
-        let session = null;
         const wire = createWire(conn, (type, data) => {
           if (session) return session.hear(type, data);
           if (type === '/no') { stop(ERRORS[data] ? data : 'closed'); wire.close(); }
           if (type === '/welcome') { calm(); choice?.take(peer); free?.(); session = createSession(options, peer, wanted, { wire, ...data }); done(session.room); }
         }, () => session ? session.end('lost') : stop('blocked'));
-        choice?.turn().then(end => { free = end; wire.send('/ask', choice.id); }, e => stop(e.code));
+        choice?.turn().then(end => { if (stopped) { end(); return; } free = end; wire.send('/ask', choice.id); }, e => stop(e.code));
       });
     });
-  } catch (e) { peer.destroy(); throw e; }
+  } catch (e) { if (shared) peer.off('error', bad); else peer.destroy(); throw e; } finally { shared?.signal.removeEventListener('abort', ended); }
 }
 
 // Somebody who looks for a player of the same game and version at the same moment, without any code. The options of createRoom, and signal of an AbortController that ends it.
 // Resolves with a room in which there already are two, so listen to `join` only for more of them. Who made it is chance: see room.hosting. It looks until it finds, only when the server does not answer at all it throws
 // There are a few places with names everybody knows. Whoever finds one free waits there as the host, whoever finds it taken goes in. Once a room is full it leaves its place to the next two
+// Rooms that already go on and have a free place are found too, see room.offer: they have places of their own, and all who look knock there now and then
 export const findRoom = async options => (await findAny([options], options)).room;
 // The same for more games at once, each with its own options: { room, at } = the first one that was found and which of the list it is. The others are given up
 export async function findAny(list, { signal } = {}) {
   const choice = createChoice(), over = new AbortController(), stop = () => over.abort();
   if (signal?.aborted) throw new RoomError('closed');
   signal?.addEventListener('abort', stop);
-  try { return await Promise.any(list.map(async (options, at) => ({ room: await look({ ...options, signal: over.signal }, choice), at }))); } catch (e) { throw e.errors?.[0] ?? e; } finally { signal?.removeEventListener('abort', stop); stop(); }
+  try { return await Promise.race([Promise.any(list.map(async (options, at) => ({ room: await look({ ...options, signal: over.signal }, choice), at }))), visit(list, choice, over.signal)]); } catch (e) { throw e.errors?.[0] ?? e; } finally { signal?.removeEventListener('abort', stop); stop(); }
 }
 // Two players may meet at more places at once and both have to take the same one. So a guest asks the host first and only at one place at a time, and a host who is asked while it asks elsewhere lets wait only those with a higher number than its own: nobody can then wait in a circle
 export function createChoice(id = word(16)) {
@@ -206,9 +213,32 @@ export function createChoice(id = word(16)) {
     }
   };
 }
+const placed = (kind, options, place) => `${kind}-${String(options.version ?? '').replace(/[^a-z0-9]+/gi, '')}-${place}`, rest = seconds => new Promise(done => setTimeout(done, seconds * 1000));
+// Rooms that go on. They keep to the first places, so where nobody is there is nobody behind it either. Resolves with the first one that lets this player in and never fails, whether there is a server look() says
+function visit(list, choice, signal) {
+  let way = null, won = false;   // one way to the server for all questions
+  const door = options => way = Promise.resolve(way).then(peer => peer && !peer.destroyed && !peer.disconnected ? peer : meet(undefined, options)).catch(() => null);
+  signal.addEventListener('abort', () => { way?.then(peer => { if (!won) peer?.destroy(); }); });
+  return new Promise(done => list.forEach(async (options, at) => {
+    const avoid = [], failed = [];
+    for (let turn = 0; !signal.aborted; turn++) {
+      for (let place = 0; place < PLACES && !signal.aborted; place++) {
+        if (avoid[place] > now()) continue;
+        const peer = await door(options);
+        if (!peer || signal.aborted) break;
+        try {
+          const room = await enter(placed('open', options, place), options, SHORT, choice, { peer, signal });
+          won = true;
+          if (signal.aborted) room.leave(); else done({ room, at });
+          return;
+        } catch (e) { if (e.code === 'missing') break; if (!['full', 'busy', 'private'].includes(e.code)) { avoid[place] = now() + (failed[place] ? AVOID : 4); failed[place] = true; } }   // the first time the place may only have been left at that moment
+      }
+      await rest(RESTS[Math.min(turn, RESTS.length - 1)]);
+    }
+  }));
+}
 async function look({ signal, ...options }, choice) {
-  const avoid = [], name = place => `find-${String(options.version ?? '').replace(/[^a-z0-9]+/gi, '')}-${place}`;
-  const rest = seconds => new Promise(done => setTimeout(done, seconds * 1000));
+  const avoid = [], name = place => placed('find', options, place);
   const wanted = () => { if (signal.aborted) throw new RoomError('closed'); };
   let known = false, wait = 1;   // the server has answered, s before it is asked again after it did not
   for (let place = 0; ; place++) {
@@ -258,6 +288,9 @@ function company(room, peer, seconds, signal) {
 function createSession(options, peer, code, welcome) {
   const hosting = !welcome, doubts = new Set(), wires = new Map(), players = new Map(), ears = new Map(), clock = createClock(), max = options.max ?? 2;
   let closed = false, next = 1, wait = 1, held = null;   // held = messages that wait for flow()
+  // For the host: { game, max } as others look for the room, null = they do not find it; the place where they do; it is just being looked for; when it may be tried again; more ways into the room; nobody may come
+  let offered = null, post = null, posting = false, later = 0, locked = false;
+  const ways = new Set();
   const player = (id, name, more) => ({ id, name, ping: 0, ...more });
   if (hosting) players.set('host', player('host', nameOf(options.name)));
   else { for (const p of welcome.players) players.set(p.id, player(p.id, p.name)); wires.set('host', welcome.wire); }
@@ -284,6 +317,18 @@ function createSession(options, peer, code, welcome) {
       return () => ears.get(event).delete(fn);
     },
     // Between hold() and flow() messages wait and then come in their order, for a game that still makes the place where the room is played. Who comes and leaves is known at once
+    // For the host: whoever looks for a game by findRoom finds this room as long as fewer than `max` are in it, also in the middle of a game. null = no more. One that came from findRoom is offered from the beginning
+    offer(as) { offered = as && { game: options.game, max, ...as }; tend(); },
+    // Nobody else may come, not even with the code
+    get locked() { return locked; }, set locked(yes) { locked = yes; tend(); },
+    // For the host: a code that brings friends, game = as they join it. A room of findRoom has none until it is asked for
+    async invite({ game = options.game, letters } = {}) {
+      if (!options.passing) return code;
+      for (let tries = 4; ; tries--) {
+        const own = word(letters);
+        try { const way = await meet(idOf(game, own), options); if (closed) { way.destroy(); throw new RoomError('closed'); } open(way); return own; } catch (e) { if (!tries || e.cause?.type !== 'unavailable-id') throw e; }
+      }
+    },
     hold() { held ??= []; },
     flow() { const all = held ?? []; held = null; for (const [type, data, p] of all) if (!closed) tell(type, data, p); },
     leave: () => end('')
@@ -313,8 +358,39 @@ function createSession(options, peer, code, welcome) {
     wire.close();
     for (const w of wires.values()) w.send('/leave', id);
     tell('leave', p);
+    tend();
   }
-  function welcomeGuest(conn) {
+  // Another way into the room. Without the server the players who came by it stay, only nobody else comes
+  function open(way, asks = false) {
+    ways.add(way);
+    way.removeAllListeners('error'); way.on('error', () => {});
+    way.on('connection', conn => welcomeGuest(conn, asks));
+    let wait = 1;
+    way.on('open', () => { wait = 1; });
+    if (!asks) way.on('disconnected', () => { setTimeout(() => { if (!closed && !way.destroyed && way.disconnected) way.reconnect(); }, wait * 1000); wait = Math.min(wait * 2, 30); });
+  }
+  // Keeps the room where others look for it, as long as it is offered and has a free place
+  async function tend() {
+    if (!hosting || closed || posting) return;
+    if (options.passing && !peer.disconnected && !peer.destroyed) { if (next === 1 || offered && !locked) return; peer.disconnect(); }   // the place of findRoom is enough while it has it
+    const game = offered && !locked && players.size < offered.max ? offered.game : null, leave = () => { if (!post) return; post.way.disconnect(); post = null; };
+    if (post && (post.game !== game || post.way.disconnected)) leave();
+    if (!game || now() < later || post && (!post.place || now() < post.lower)) return;
+    posting = true;
+    try {
+      for (let place = 0; place < (post?.place ?? PLACES); place++) {
+        let way;
+        try { way = await meet(idOf(game, placed('open', options, place)), options); } catch (e) { if (e.cause?.type === 'unavailable-id') continue; throw e; }
+        if (closed) { way.destroy(); return; }
+        open(way, true); leave();
+        post = { way, place, game };
+        break;
+      }
+      if (post) post.lower = now() + LOWER; else later = now() + LOWER;
+    } catch { later = now() + LOWER; } finally { posting = false; }
+  }
+  // asks = whoever comes by this way looks at more rooms at once and says when it is this one
+  function welcomeGuest(conn, asks = !!options.choice) {
     conn.on('error', () => {});
     conn.once('open', () => {
       if (closed) return conn.close();
@@ -323,7 +399,8 @@ function createSession(options, peer, code, welcome) {
       const wire = createWire(conn, (type, data) => { if (id) hear(type, data, id); else if (type === '/ask') agree?.(data); }, () => { doubts.delete(wire); if (id) drop(id); });
       const same = about.version === String(options.version ?? '');
       if (same) for (const p of players.values()) if (key && p.key === key) drop(p.id);
-      if (!same || players.size >= max) { wire.send('/no', same ? 'full' : 'version'); return wire.close(1000); }
+      const most = asks && offered ? Math.min(max, offered.max) : max;
+      if (!same || locked || players.size >= most) { wire.send('/no', !same ? 'version' : locked ? 'private' : 'full'); return wire.close(1000); }
       const come = () => {
         id = 'guest-' + next++;
         const p = player(id, nameOf(about.name));
@@ -331,16 +408,17 @@ function createSession(options, peer, code, welcome) {
         for (const w of wires.values()) w.send('/join', { id, name: p.name });
         players.set(id, p); wires.set(id, wire);
         wire.send('/welcome', { you: id, players: list(), data: room.data });
-        tell('join', p);
+        if (options.passing) offered ??= { game: options.game, max };
+        tell('join', p); tend();
         if (options.passing && players.size >= max) setTimeout(() => { if (!peer.destroyed) peer.disconnect(); }, PASS * 1000);   // players who are here do not need the server
       };
-      if (!options.choice) return come();
+      if (!asks) return come();
       // Of a search: both have to want this room and no other
       doubts.add(wire);
       agree = async from => {
-        const may = await options.choice.grant(peer, String(from));
+        const may = !options.choice || await options.choice.grant(peer, String(from));
         if (!doubts.delete(wire) || closed) return;
-        if (may && players.size < max) return come();
+        if (may && !locked && players.size < most) return come();
         wire.send('/no', may ? 'full' : 'busy'); wire.close(1000);
       };
     });
@@ -354,7 +432,7 @@ function createSession(options, peer, code, welcome) {
     closed = true;
     clearInterval(beat);
     removeEventListener('pagehide', bye);
-    setTimeout(() => peer.destroy(), 300);
+    setTimeout(() => { peer.destroy(); for (const way of ways) way.destroy(); }, 300);
     tell('close', reason);
   }
   const bye = () => room.leave();
@@ -364,15 +442,17 @@ function createSession(options, peer, code, welcome) {
   const beat = setInterval(() => {
     if (!hosting) ask();
     for (const [id, w] of [...wires]) if (++w.silent > SILENCE) { if (hosting) drop(id); else end('lost'); }
+    tend();
   }, 1000);
 
   peer.removeAllListeners('error');
   peer.on('error', () => {});
   if (hosting) {
-    peer.on('connection', welcomeGuest);
+    peer.on('connection', conn => welcomeGuest(conn));
     peer.on('open', () => { wait = 1; });
     // Players who already play do not need the server, but without it the link would stop working
-    peer.on('disconnected', () => { if (closed || options.passing && (players.size < 2 || players.size >= max)) return; setTimeout(() => { if (!closed && !peer.destroyed && peer.disconnected) peer.reconnect(); }, wait * 1000); wait = Math.min(wait * 2, 30); });
+    peer.on('disconnected', () => { if (closed || options.passing) return;   // one of findRoom goes on by tend()
+      setTimeout(() => { if (!closed && !peer.destroyed && peer.disconnected) peer.reconnect(); }, wait * 1000); wait = Math.min(wait * 2, 30); });
     return room;
   }
   for (let i = 0; i < 5; i++) setTimeout(() => { if (!closed) ask(); }, i * 60);   // the clock is right soon after coming
