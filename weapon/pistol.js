@@ -335,7 +335,8 @@ export function createPistol(spec, { bus = createBus(), random = Math.random, st
     if (M.tube) moveLoad(dt);
     if (spec.lid || M.belt) moveBelt(dt);
     const up = s.stop.held || s.stop.thumb > 0 || !S.notch && mag() && !mag().count && s.slide.x > S.stop;
-    s.stop.up = toward(s.stop.up, up ? 1 : 0, dt / 0.006);
+    // A stop snaps. A handle that is turned into its notch goes with the hand, and out of it as fast as a palm knocks it
+    s.stop.up = toward(s.stop.up, up ? 1 : 0, dt / (!S.notch ? 0.006 : up ? 0.06 : 0.012));
     s.latch.catch = toward(s.latch.catch, s.latch.press ? 1 : 0, dt / 0.02);
     s.takedown.down = toward(s.takedown.down, s.takedown.hand ?? (s.takedown.press || s.takedown.open ? 1 : 0), dt / (D.turn ?? 0.02));
   }
