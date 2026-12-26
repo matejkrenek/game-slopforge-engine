@@ -159,7 +159,7 @@ export function createStage3d(host, options = {}) {
       const { eyes, elsewhere } = stage;
       lookOf(elsewhere?.place ?? here);
       picture.shock = eyes || elsewhere ? null : senses.shock; picture.scope = elsewhere ? null : eyes ? eyes.glass ?? null : person.glass;
-      if (elsewhere) { if (!stage.still) picture.render(elsewhere.place.scene, elsewhere.camera); }
+      if (elsewhere) { if (!stage.still) picture.render(elsewhere.place.scene, elsewhere.camera, elsewhere.held ?? null, !!elsewhere.held); }
       else if (!busy && !stage.still) picture.render(scene, eyes ?? person.camera, eyes ? eyes.held ?? null : person.hand.children.length && person.scoped < 0.5 ? person.heldCamera : null, !eyes && person.bent > 0.5);
       ctx.clearRect(0, 0, W, H);
       options.paint?.(ctx, W, H, stage, real);
@@ -332,7 +332,7 @@ export function createStage3d(host, options = {}) {
       busy++;
       try { if (place.surroundings) { scene.environment = place.surroundings.texture; await picture.compile(scene, person.camera); } else await light(); } finally { busy--; }
     },
-    // A place that is only looked at, the player is not in it: await stage.prepare(place), then stage.elsewhere = { place, camera } draws it instead of the scene of the stage, null = the scene again.
+    // A place that is only looked at, the player is not in it: await stage.prepare(place), then stage.elsewhere = { place, camera } draws it instead of the scene of the stage, null = the scene again. held = a camera for things of its layer HELD that are drawn over it as those in the hand are
     // Everything is made ready in small steps while the stage goes on. Such a place cannot be visited as well, and nobody but the game moves things in it
     elsewhere: null,
     async prepare(place) {
