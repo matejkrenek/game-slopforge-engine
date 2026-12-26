@@ -4,12 +4,13 @@
 // What was sent is written in LIST on the server. Nothing that is not in it is ever deleted, so other files in the folder are safe. Needs lftp
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export const LIST = 'sent-files.json';
+const TURNS = 3;   // how many times a file is sent when the server does not have it whole
 const BATCH = 60;   // files after which the list on the server is written, so that a broken upload goes on where it ended
 
 // The address for lftp and what has to be set for it
@@ -33,6 +34,9 @@ export function planOf(had, now) {
 
 // A list from the server decides what is deleted, so only plain paths inside the folder count
 export const cleanList = list => Object.fromEntries(Object.entries(list && typeof list === 'object' ? list : {}).filter(([f, hash]) => typeof hash === 'string' && f && f !== LIST && !/[\0-\x1f\\]/.test(f) && f.split('/').every(p => p && p !== '.' && p !== '..')));
+
+// Sizes from the listing of lftp, { path: bytes }
+export const sizesIn = text => new Map([...text.matchAll(/^ *(\d+) (.+?)\r?$/gm)].map(([, size, f]) => [f, +size]));
 
 const quoted = text => {
   if (/[\0-\x1f]/.test(text)) throw new Error('A name with a line break cannot be sent');
@@ -73,9 +77,18 @@ function upload(site, { server, login, password, folder, plan: only }) {
     run([note('start')]);
     let sent = 0;
     batches.forEach((batch, i) => {
-      const stage = join(temp, `batch-${i}`);
-      for (const f of batch) { mkdirSync(dirname(join(stage, f)), { recursive: true }); symlinkSync(join(site, f), join(stage, f)); state[f] = now[f]; }
-      run([`mirror --reverse --dereference --transfer-all --overwrite --no-perms --parallel=3 ${quoted(stage)} .`, note(i)]);
+      let left = batch;
+      for (let turn = 0; left.length; turn++) {
+        if (turn === TURNS) throw new Error(`These files did not come whole: ${left.slice(0, 5).join(', ')}`);
+        const stage = join(temp, `batch-${i}-${turn}`);
+        for (const f of left) { mkdirSync(dirname(join(stage, f)), { recursive: true }); symlinkSync(join(site, f), join(stage, f)); }
+        run([`mirror --reverse --dereference --transfer-all --overwrite --no-perms --parallel=3 ${quoted(stage)} .`]);
+        const folders = [...new Set(left.map(f => dirname(f)))];
+        const there = sizesIn(run(folders.map(d => `cls -1 --size --block-size=1${d === '.' ? '' : ' ' + quoted(d + '/')}`)));
+        left = left.filter(f => there.get(f) !== statSync(join(site, f)).size);
+      }
+      for (const f of batch) state[f] = now[f];
+      run([note(i)]);
       console.log(`${sent += batch.length} of ${count}`);
     });
     if (remove.length) {
