@@ -2,7 +2,7 @@
 //   const puppets = createPuppets(scene, dummy, { draw: false }), crowd = createCrowd(scene, { man: await loadModel(url), ... }, { rest: puppets.rest, most: 24 });
 //   const body = crowd.add('man', one, { dye, tone, glow });   one = a figure of puppets, from now on it is hit in the shape of this body too
 //   one.jaw = 0.4 (rad the mouth is open); body.wound(part, point, size); body.sever('fore_L', way, power); body.remove(); ... crowd.update(dt, { watch }) after puppets.update(dt), watch = Vector3 of the eyes they look for, see face.js
-// crowd.tape = how all of them are drawn, one of the `extras` of a replay (replay.js), and tape.where(moment, body) = [x, y, z] of its pelvis then, or null. Until the next update() they stay as the replay left them
+// crowd.tape = how all of them are drawn, one of the `extras` of a replay (replay.js), and tape.where(moment, body) = [x, y, z] of its pelvis then, or null, tape.where(moment, body, 'head', [0, 0.1, -0.2]) = of a joint, or of a place that goes with it, in m of the figure without a turn (it looks to -Z). Until the next update() they stay as the replay left them
 // The model is one mesh that stands like the figure without a turn: joints where the figure has them, numbers of its parts (PARTS of puppet.js, then the jaw) in skinIndex, and these `extras`: jaw = where the jaw hangs, soft = { part: [first, count] of the index },
 // lod = indices of a rougher shape as text, for shadows, eyes = [middle of the left eyeball, of the right one], face = { shapes: SHAPES of face.js, far, count, data }: how the face moves, as text: numbers of `count` points, then for each of them and each shape its way (127 = far, m) and the change of its normal (127 = 2). Without `face` it is stiff. An attribute _mark says what of it can be dyed and what are the eyes. tools/blender/zombies.py of MakeItQuick makes one
 import * as THREE from 'three';
@@ -252,7 +252,17 @@ export function createCrowd(scene, models, { rest, most = 24, floor = () => 0 } 
         if (from.rows || before) mesh.instanceMatrix.needsUpdate = kind.bones.needsUpdate = true;
       });
     },
-    where(moment, body) { for (const { rows, ids, places } of moment ?? []) { const i = ids.indexOf(body); if (i >= 0 && i < rows) return [places[i * 3], places[i * 3 + 1], places[i * 3 + 2]]; } return null; }
+    where(moment, body, part = null, [ax, ay, az] = [0, 0, 0]) {
+      for (const { rows, ids, places, data } of moment ?? []) {
+        const i = ids.indexOf(body);
+        if (i < 0 || i >= rows) continue;
+        const at = [places[i * 3], places[i * 3 + 1], places[i * 3 + 2]];
+        if (!part) return at;
+        const { x, y, z } = joints[number[part]], o = i * ROW + number[part] * 12;
+        return at.map((v, k) => v + data[o + k * 4] * (x + ax) + data[o + k * 4 + 1] * (y + ay) + data[o + k * 4 + 2] * (z + az) + data[o + k * 4 + 3]);
+      }
+      return null;
+    }
   };
 
   const crowd = {
