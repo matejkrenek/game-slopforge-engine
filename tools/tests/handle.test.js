@@ -32,3 +32,19 @@ test('it does not stay back when the carrier is held open', () => {
   weapon.grab(); weapon.drag(90); weapon.update(0.12); weapon.let(); weapon.update(0.2);
   assert.ok(weapon.state.stop.held && weapon.state.slide.x === 80); assert.equal(valuesOf(spec, weapon.state).handle, 0);
 });
+
+const notched = { ...spec, slide: { ...spec.slide, notch: true } };
+test('a notch: the last round leaves the carrier closed', () => {
+  const weapon = createPistol(notched).set({ rounds: 0, chamber: true });
+  weapon.pull(8, 300); weapon.update(0.3);
+  assert.equal(weapon.state.shots, 1); assert.equal(weapon.state.slide.x, 0); assert.ok(!weapon.state.stop.held && !weapon.state.stop.up);
+});
+test('a hand turns the handle up into the notch and knocks it out of it', () => {
+  const weapon = createPistol(notched).set({ rounds: 5 }), of = () => valuesOf(notched, weapon.state);
+  weapon.grab(); weapon.drag(90); weapon.update(0.12); weapon.thumb(1); weapon.let(); weapon.update(0.1); weapon.thumb(0); weapon.update(0.1);
+  assert.ok(weapon.state.stop.held); assert.equal(of().handle, 80); assert.equal(of().stop, 1); assert.ok(!weapon.state.chamber && !weapon.charged);
+  weapon.thumb(-1); weapon.update(0.008); weapon.thumb(0);
+  assert.ok(of().handle > 0 && of().handle < 80, 'it goes home with the carrier');
+  weapon.update(0.2);
+  assert.equal(of().handle, 0); assert.equal(of().stop, 0); assert.ok(weapon.ready);
+});
