@@ -31,6 +31,8 @@ const matrix = new THREE.Matrix4(), box = new THREE.Box3(), ray = new THREE.Ray(
 // wallruns = whoever jumps along a wall in a hurry runs on along it, see wallrun.js
 // zoom = how many times closer the view is while aiming, scopes = a thing with a scope (see hold) shows the picture in it while aiming, sense = radians per pixel of the mouse, stride = length of a step as felt from the inside (somebody seen from the outside takes those of moves/gait.js), tilt = how far the head goes to the side and down (m) and how much it rolls while leaning, sway = breathing and unsteady hands, 0 to turn off, outside = nobody looks through these eyes, somebody else sees the person (figure.js), so the thing in the hand really is where it is, and the head goes with the steps by moves/ and not here
 // true first person: person.truth = true and a body of the player (figure.js, own) that is shown. Then the person moves as somebody seen from the outside, the eyes are in the head of that body and the arms come from its shoulders, see embody()
+// How far from the shoulder somebody seen from the outside works with a long weapon at most, m back
+const AWAY = -0.06;
 // Where the end of a stock lies in the shoulder, from the eyes, and how far the eye stays from a sight at least, m
 const POCKET = [0.125, -0.19, 0.08], CLOSE = 0.09;
 // How the eyes go after the head they are in: s they take, s when they are kept calm, m they stay from walls
@@ -365,7 +367,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
       let { hip = [0.13, -0.15, -0.38], turn = [0.02, 0.06, 0], sight = ORIGIN, relief = 0.42, length = 0.2, wrist = ORIGIN, heavy = 1, steady = 1, scope = null, butt = null, blade = 0, walk = {}, run = {}, slide = {}, vault = {}, work = {} } = how;
       if (item) hand.remove(item);
       item = object;
-      if (outside && butt) { ({ hip, relief } = shouldered(butt, turn, sight)); if (work.at) work = { ...work, at: [work.at[0], 0, work.at[2]] }; }   // at the shoulder there is no need to raise it before the eyes
+      if (outside && butt) { ({ hip, relief } = shouldered(butt, turn, sight)); if (work.at) work = { ...work, at: [work.at[0], 0, whole ? max(work.at[2], AWAY) : work.at[2]] }; }   // at the shoulder there is no need to raise it before the eyes. That of somebody else does not leave the shoulder, the player needs to see what the hands do
       pose = { hip, turn, sight, relief, length, wrist, heavy, steady, scope, blade, walk: { at: ORIGIN, turn: ORIGIN, swing: 1, ...walk }, run: { at: [-0.045, 0.012, 0.03], turn: [-0.34, 0.5, 0.2], swing: 2.2, ...run }, slide: { at: [-0.02, 0.03, 0.03], turn: [0.05, 0.05, 0.42], ...slide }, vault: { at: [0.02, 0.035, 0.05], turn: [0.2, 0.1, 0.3], ...vault }, work: { at: [-0.06, 0.1, -0.03], turn: [0.32, 0.16, -0.6], swing: 1, ...work } };
       if (item) hand.add(item);
     },
