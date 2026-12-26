@@ -418,6 +418,7 @@ extend({
 const sfx = createSampler({ room: 'hall' });
 sfx.play('slide-front', { force: 0.8 });            // third argument { delay, pan, vol, at }
 const rub = sfx.loop('slide-move'); rub.set({ speed: 0.3 }); rub.stop();   // set() in every frame, without it the sound goes silent (a paused game). { stays: true } = one set() is enough
+await sfx.prepare();                                          // loads the recordings of the whole game, prepare(['knock']) only those, for a sampler of a few sounds such as a menu
 sfx.fade('step', 0.12);                                       // what is left of a sound goes silent
 ```
 - **Layer**: values and their defaults are at `CUE_LAYER`, what a curve can move is at `TARGETS`. `when` says for which values the layer sounds, `n` fixes one recording

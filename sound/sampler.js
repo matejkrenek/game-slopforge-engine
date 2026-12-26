@@ -195,11 +195,12 @@ export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random
     buffers.set(key, await make());
   }
   // Everything is ready before it is needed, a sound that has not arrived yet is left out
-  function prepare() {
+  // only = takes it will ever need, [ids], for a sampler of a few sounds that must not wait for all recordings of the game
+  function prepare(only = null) {
     return loading ??= (async () => {
       open();
       const wholes = new Map(), whole = file => wholes.get(file) ?? wholes.set(file, bytes(file).then(b => ctx.decodeAudioData(b.slice(0)))).get(file);
-      const jobs = Object.entries(TAKES).flatMap(([id, t]) => t.files.map((url, n) => decode(id + '/' + n, async () => { const [file, span] = url.split('#t='); return piece(ctx, await whole(file), span); })));
+      const jobs = Object.entries(TAKES).filter(([id]) => !only || only.includes(id)).flatMap(([id, t]) => t.files.map((url, n) => decode(id + '/' + n, async () => { const [file, span] = url.split('#t='); return piece(ctx, await whole(file), span); })));
       const failed = (await Promise.allSettled(jobs)).filter(r => r.status === 'rejected');
       for (const f of failed) console.error(f.reason);
       loading = failed.length ? null : loading;   // the next prepare() tries again
