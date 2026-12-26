@@ -4,6 +4,7 @@
 // light = a PointLight in `scene` that never moves. hangs: true = it hangs under a ceiling: it shines down and to the sides, the ceiling gets only what comes back from the room
 // on(material) = a copy of it that knows these lamps. The copies of all places share their programs, so another place costs no shader
 // around = light that has bounced from walls and floors, { map, box: [x0, z0, x1, z1], own }: a picture of the place from above. rgb = that light, a = how open the ground is there, 0 = right under a thing. own = share of the usual light from everywhere that stays
+// bounced = a colour that light is multiplied by, white at first. It is painted once, so whoever dims or recolours the lamps later sets this too: lamps.bounced.setRGB(0.2, 0.02, 0.02) when only an alarm is left. It costs nothing
 // Things that cast shadows are those with castShadow. The rest of the scene, such as people, is lit as before
 // lightFromScene() and stage.prepare() draw the picture by themselves, stage.drop() throws it away
 import * as THREE from 'three';
@@ -15,6 +16,7 @@ const HEAD = `
 uniform highp sampler2DShadow lampMap;
 uniform sampler2D aroundMap;
 uniform vec4 aroundBox;
+uniform vec3 aroundTint;
 uniform float aroundOwn, lampFar[ ${MOST} ], lampHangs[ ${MOST} ];
 vec3 lampPlace, lampNormal;
 // Where a point is in the picture of the lamp n, way = from the lamp to it: one view straight down, then four to the sides, of which there is only the lower half
@@ -65,7 +67,7 @@ const END = `#include <lights_fragment_end>
   vec2 at = ( lampPlace.xz + lampNormal.xz * 0.2 - aroundBox.xy ) / ( aroundBox.zw - aroundBox.xy );
   vec4 around = textureLod( aroundMap, at, 0.0 );
   float free = mix( around.a, 1.0, smoothstep( 0.0, 0.9, lampPlace.y ) );
-  vec3 more = around.rgb * free;
+  vec3 more = around.rgb * aroundTint * free;
   reflectedLight.indirectDiffuse = reflectedLight.indirectDiffuse * aroundOwn * free + more * ( 1.0 - 0.25 * lampNormal.y ) * BRDF_Lambert( material.diffuseColor );
   reflectedLight.indirectSpecular *= clamp( 0.12 + dot( more, vec3( 0.3 ) ), 0.0, 1.3 );
 }`;
@@ -74,7 +76,7 @@ const DEPTHS = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.Doub
 const OPEN = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); OPEN.needsUpdate = true;
 export function createLamps(scene, { around = null } = {}) {
   const list = [], fill = v => new Array(MOST).fill(v), uniforms = {
-    lampMap: { value: null }, aroundMap: { value: around?.map ?? OPEN }, aroundBox: { value: new THREE.Vector4(...around?.box ?? [0, 0, 1, 1]) }, aroundOwn: { value: around?.own ?? 1 },
+    lampMap: { value: null }, aroundMap: { value: around?.map ?? OPEN }, aroundBox: { value: new THREE.Vector4(...around?.box ?? [0, 0, 1, 1]) }, aroundOwn: { value: around?.own ?? 1 }, aroundTint: { value: new THREE.Color(1, 1, 1) },
     lampFar: { value: fill(1) }, lampHangs: { value: fill(0) }
   };
   let target = null;
@@ -86,6 +88,7 @@ export function createLamps(scene, { around = null } = {}) {
   // Exists from the beginning, so that a material never asks for a picture that is not there
   target = picture(); uniforms.lampMap.value = target.depthTexture;
   const lamps = scene.userData.lamps = {
+    bounced: uniforms.aroundTint.value,
     add(light, { hangs = false } = {}) {
       if (list.length === MOST) { console.warn(`lamps.js: more than ${MOST} lamps, this one shines through walls`); return light; }
       const i = list.push(light) - 1;
