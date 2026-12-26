@@ -139,6 +139,7 @@ export { createBlood } from './3d/blood.js';
 export { dispose as disposeLight, lighten, lighter } from './3d/lighten.js';
 export { createStains } from './3d/stains.js';
 export { createFlow } from './3d/flow.js';
+export { LOW, mountAt } from './3d/moves/clamber.js';
 export { boxForm, createCrumble, outlineForm, roundForm } from './3d/crumble.js';
 export { createPanes } from './3d/panes.js';
 export { PANE, throughPane } from './3d/pane.js';

@@ -2,6 +2,7 @@
 //   one.manner = { gait: 'shamble' | 'run' | 'crawl' | 'spider', limp: -1 left to 1 right leg is dead, hunch: rad forwards, reach: 0 to 1 how high the arms are held, sway: 0 to 1, wild: 0 to 1 how much it twitches, wide: rad arms are away from the body,
 //     stiff: 0 to 1 how straight the knees stay, droop: 0 to 1 how low the head hangs, neck: rad the head lies on a shoulder, without it chance says so, twist: rad one shoulder goes ahead of the other };
 //   one.prey = null or Vector3 in the world: what it reaches for (`one.reach`) and holds in a 'grab', for one that crawls what it gets hold of from the ground. Without it the arms only go to the front
+//   one.mount = null or how it gets onto a thing or over it, see clamber.js
 //   one.climb = 0 to 1 while it digs itself out, the game brings one.sunk to 0 meanwhile;  one.strike({ name: 'swipe' | 'grab' | 'slam' | 'spit' | 'scream', time, lands });  one.jaw comes out of it. A grab holds on from `lands` until shortly before `time`
 //   one.over = 0 to 1, one.leaps = 0 to 1 for the gait 'spider': on all fours with the joints bent the wrong way, over a floor on its belly with the head first, or under a ceiling (over = 1) on its back with the feet first and the head hanging down. strike({ name: 'dangle' }) there: its hands let go and it reaches down. leaps = it is in the air and stretches out for one.prey. See `over` in puppet.js
 //   one.hold = 0 to 1: it has got hold of one.prey and hangs on it, for as long as the game says, best 0.6 m away. Meanwhile strike({ name: 'bite' }) goes for the neck and strike({ name: 'pull' }) tears whoever it holds down
@@ -11,6 +12,7 @@
 // Arms that hold nothing up, the head and the trunk hang on springs, so they swing on after every step instead of moving with it.
 import * as THREE from 'three';
 import { spring } from '../spring.js';
+import { createClamber } from './clamber.js';
 
 const { sin, cos, min, max, abs, sqrt, PI, exp, hypot, floor, random } = Math, soft = k => { k = max(0, min(1, k)); return k * k * (3 - 2 * k); }, mix = (a, b, k) => a + (b - a) * k, ease = (dt, rate) => 1 - exp(-dt * rate), part = x => x - floor(x);
 const LATE = 0.07, BALL = 0.135, GRIP = 0.12, SIDE = 0.19, LETS = 0.32, SOFT = 15, ROOM = 0.3;   // share of a round the dead leg lands later, m from the ankle to the ball of the foot, m from the wrist to the middle of the palm, m each hand is beside the middle of what it holds, s it needs to let go, how sharply the hips go over from one leg to the other, m an arm keeps between the shoulder and the wrist when it holds somebody who is very near: it goes around them then
@@ -275,9 +277,11 @@ export function createUndead({ at, P, Q, along, hip, upper, lower, ankle, parent
     return max(0.2 + 0.14 * drift(time * 3, seed + 7) + near * 0.15, 0.75 * dangle, 0.7 * flies, 0.6 * on * hits);
   }
 
+  const clamber = createClamber({ at, P, Q, foot, hand, pole, palm, arm, leg, two, along, upper, lower, ankle });
   return {
     raised,
     reset() {
+      clamber.reset();
       under = flies = 0;
       phase = random() * 6; round = floor(phase / (2 * PI)) + floor(phase / (2 * PI) - 0.5); moving = near = held0 = runs = spin = 0; facing = null; time = random() * 100; seed = random() * 50; was = null; jaw = 0.1;
       jerk = { y: 0, z: 0, next: random() * 4, until: 0 };
@@ -294,7 +298,8 @@ export function createUndead({ at, P, Q, along, hip, upper, lower, ankle, parent
       if (was && was !== gait && (was === 'crawl' || gait === 'crawl')) one.blend(0.5); else if (was && was !== gait && (was === 'spider' || gait === 'spider')) one.blend(0.35);
       if (was !== 'spider' && gait === 'spider') under = one.over ?? 0;
       was = gait;
-      const open = gait === 'crawl' ? crawl(one, dt, s) : gait === 'spider' ? spider(one, dt, s) : walk(one, dt, s);
+      let open = gait === 'crawl' ? crawl(one, dt, s) : gait === 'spider' ? spider(one, dt, s) : walk(one, dt, s);
+      open = max(open, clamber.step(one, dt, s.habit.hand));
       one.raised.R.copy(raised.R); one.raised.L.copy(raised.L);
       jaw += (max(0, open) - jaw) * ease(dt, 16);
       one.jaw = jaw;
