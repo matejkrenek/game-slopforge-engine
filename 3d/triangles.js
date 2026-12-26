@@ -1,5 +1,6 @@
 // Quick answers to what a bullet, a drop of blood or a look meets first on a large mesh. three.js tries every triangle, a merged town has hundreds of thousands of them and one shot then stops the game.
 //   quicken(mesh);      raycasting of this mesh gives the same nearest hit, only that one. For geometry that does not change
+//   mesh.userData.skips = (triangle) => true for one that is not there any more
 // Triangles are sorted into boxes inside of boxes. A box takes 32 bytes, so two of them, always the two that are asked about together, are one line of the processor's memory (64 bytes),
 // and corners of triangles that lie beside each other in the world lie beside each other in the memory too
 import { Matrix4, Mesh, Ray, BackSide, DoubleSide } from 'three';
@@ -52,7 +53,7 @@ function* plant({ index, attributes: { position: P } }) {
 }
 
 // The number of the nearest triangle on the way, -1 = none. side: 1 = only those that face the ray, -1 = only those turned away, 0 = all
-function nearest({ box, whole, corners, order }, { origin: { x: ox, y: oy, z: oz }, direction: { x: dx, y: dy, z: dz } }, near, far, side) {
+function nearest({ box, whole, corners, order }, { origin: { x: ox, y: oy, z: oz }, direction: { x: dx, y: dy, z: dz } }, near, far, side, skips = null) {
   const ix = 1 / dx, iy = 1 / dy, iz = 1 / dz;
   let best = far, found = -1, top = 0;
   const meets = (at, best) => {
@@ -80,7 +81,7 @@ function nearest({ box, whole, corners, order }, { origin: { x: ox, y: oy, z: oz
       const qx = sy * uz - sz * uy, qy = sz * ux - sx * uz, qz = sx * uy - sy * ux, v = (dx * qx + dy * qy + dz * qz) * k;
       if (v < -1e-7 || u + v > 1 + 1e-7) continue;
       const t = (vx * qx + vy * qy + vz * qz) * k;
-      if (t >= near && t < best) { best = t; found = order[i]; }
+      if (t >= near && t < best && !skips?.(order[i])) { best = t; found = order[i]; }
     }
   }
   return found;
@@ -112,7 +113,7 @@ function raycast(caster, hits) {
   ray.copy(caster.ray).applyMatrix4(back);
   // How far it is in the space of the mesh, which may be scaled
   const e = back.elements, { x, y, z } = caster.ray.direction, long = Math.hypot(e[0] * x + e[4] * y + e[8] * z, e[1] * x + e[5] * y + e[9] * z, e[2] * x + e[6] * y + e[10] * z);
-  const t = nearest(tree, ray, caster.near * long, caster.far * long * 1.000001, material.side === DoubleSide ? 0 : material.side === BackSide ? -1 : 1);
+  const t = nearest(tree, ray, caster.near * long, caster.far * long * 1.000001, material.side === DoubleSide ? 0 : material.side === BackSide ? -1 : 1, this.userData.skips);
   if (t < 0) return;
   // three.js says everything else about that one triangle
   const { start, count } = geometry.drawRange;

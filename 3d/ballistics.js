@@ -73,7 +73,7 @@ export function createBallistics({ drag = 0.0029, bullet = { mass: 0.008, radius
         if (normal.dot(step) > 0) normal.negate();
         if (inside) inside.far -= hit.distance;
         dt -= h * hit.distance / long;
-        strike(b, { point: hit.point, distance: hit.distance, normal, uv: hit.uv, object: hit.object }, speed, rest + dt);
+        strike(b, { point: hit.point, distance: hit.distance, normal, uv: hit.uv, face: hit.faceIndex, object: hit.object }, speed, rest + dt);
         continue;
       }
       if (inside) inside.far -= long;
@@ -94,7 +94,7 @@ export function createBallistics({ drag = 0.0029, bullet = { mass: 0.008, radius
     b.object.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), step.copy(b.velocity).normalize());
   }
   // The bullet meets a wall, `end` = where that wall ends when it is known already
-  function strike(b, { point, distance, normal, uv, object }, speed, late, end = null) {
+  function strike(b, { point, distance, normal, uv, face = null, object }, speed, late, end = null) {
     const { surface, through, hollow, onHit: own } = info.get(object), way = step.clone().normalize(), matter = MATTER[surface], known = !!end;
     b.gone += distance;
     let left = 0, back = null;
@@ -112,7 +112,7 @@ export function createBallistics({ drag = 0.0029, bullet = { mass: 0.008, radius
       }
     }
     const thick = end?.far ?? 0, out = left > 0 ? { point: point.clone().addScaledVector(way, thick), normal: end?.normal ?? normal.clone().negate(), speed: left, thick } : null;
-    const e = { point: point.clone(), normal, uv, object, surface, speed, way, distance: b.gone, through: !!out, hole: !!out && through === null, out, late };
+    const e = { point: point.clone(), normal, uv, face, object, surface, speed, way, distance: b.gone, through: !!out, hole: !!out && through === null, out, late };
     if (out) {
       b.velocity.multiplyScalar(left / speed);
       b.position.copy(out.point).addScaledVector(way, 0.0006);
