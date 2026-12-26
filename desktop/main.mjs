@@ -13,7 +13,7 @@ const test = process.argv.find(a => a.startsWith('--smoke='))?.slice(8);   // --
 
 app.setName(game.name);
 if (process.platform === 'win32') app.setAppUserModelId(game.id);
-app.setPath('userData', join(app.getPath('appData'), game.name));
+app.setPath('userData', join(app.getPath('appData'), game.folder));
 app.commandLine.appendSwitch('force_high_performance_gpu');   // laptops with two
 // Without WebGL 2 there is no picture at all: cards that Chromium does not trust are tried anyway, and the processor draws where there is none
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
@@ -28,8 +28,8 @@ app.commandLine.appendSwitch('disable-component-update');   // Steam updates the
 if (process.platform === 'win32' && process.env.SteamAppId) app.commandLine.appendSwitch('in-process-gpu');
 
 // --- Files with saved data ---
-// Windows: %APPDATA%\<name>\saves, Linux: ~/.local/share/<name>/saves. The same folders are set in Steam Cloud
-const saves = openFiles(join(process.platform === 'linux' ? process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share') : app.getPath('appData'), game.name, 'saves'));
+// Windows: %APPDATA%\<folder>\saves, Linux: ~/.local/share/<folder>/saves. The same folders are set in Steam Cloud
+const saves = openFiles(join(process.platform === 'linux' ? process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share') : app.getPath('appData'), game.folder, 'saves'));
 // The page waits for the answer, so a game saved while the window closes is on the disk before the program ends
 const answer = fn => (e, ...args) => { try { e.returnValue = { value: fn(...args) }; } catch (error) { console.error(error); e.returnValue = { error: String(error) }; } };
 for (const what of ['read', 'write', 'remove']) ipcMain.on(what, answer(saves[what]));

@@ -14,7 +14,7 @@ export const ELECTRON = JSON.parse(readFileSync(join(HERE, 'package.json'), 'utf
 // Makes the apps and returns their folders by platform. With run it starts the game right away instead
 export async function build(folder, platforms = PLATFORMS, { run = false } = {}) {
   const root = resolve(folder), out = join(root, 'node_modules', '.desktop'), app = join(out, 'app'), site = join(app, 'site');   // inside the project, but never published
-  const { name, program, company, copyright, background, version, icon, id } = settingsOf(root), made = {};
+  const { name, folder, program, company, copyright, background, version, icon, id } = settingsOf(root), made = {};
 
   rmSync(app, { recursive: true, force: true });
   mkdirSync(app, { recursive: true });
@@ -22,7 +22,7 @@ export async function build(folder, platforms = PLATFORMS, { run = false } = {})
   offline(site);
   for (const f of ['main.mjs', 'files.mjs', 'preload.cjs']) copyFileSync(join(HERE, f), join(app, f));
   copyFileSync(icon, join(app, 'icon.png'));
-  writeFileSync(join(app, 'package.json'), JSON.stringify({ name: program.toLowerCase(), productName: name, version, type: 'module', main: 'main.mjs', desktopName: program + '.desktop', desktop: { name, program, company, copyright, background, id: idOf({ id }) } }, null, 2));
+  writeFileSync(join(app, 'package.json'), JSON.stringify({ name: program.toLowerCase(), productName: name, version, type: 'module', main: 'main.mjs', desktopName: program + '.desktop', desktop: { name, folder, program, company, copyright, background, id: idOf({ id }) } }, null, 2));
 
   if (run) {
     const { default: electron } = await import('electron');
