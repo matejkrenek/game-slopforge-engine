@@ -221,7 +221,7 @@ export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random
     const wide = new StereoPannerNode(ctx), echoSide = new StereoPannerNode(ctx);   // wide = the side a little stronger than in a head, for loudspeakers
     let left = 0;
     dry.connect(shade).connect(side).connect(wide).connect(to.dry);
-    echoed.connect(echoSide).connect(to.side);   // walls send it from everywhere, only a little more from its side
+    echoed.connect(echoSide).connect(to.side);   // walls send it from everywhere, only a little more from its side: what still rings cannot turn with the player
     if (full) heads++;
     const s = {
       dry, side: echoed,
@@ -230,10 +230,10 @@ export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random
         if (!p) return;
         const x = m ? m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12] : p.x, y = m ? m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13] : p.y, z = m ? m[2] * p.x + m[6] * p.y + m[10] * p.z + m[14] : p.z, far = Math.hypot(x, y, z);
         if (!Number.isFinite(far)) return;
-        const near = far > 0.05, back = near ? Math.max(0, z / far) : 0, dull = Math.min(OPEN * (BEHIND / OPEN) ** back, ctx.sampleRate / 2), pan = near ? 0.5 * x / far : 0;
+        const near = far > 0.05, back = near ? Math.max(0, z / far) : 0, dull = Math.min(OPEN * (BEHIND / OPEN) ** back, ctx.sampleRate / 2), pan = near ? x / far : 0;
         side.positionX.value = near ? x : 0; side.positionY.value = near ? y : 0; side.positionZ.value = near ? z : -1;
-        if (full) wide.pan.value = pan;
-        if (first) { shade.frequency.value = dull; echoSide.pan.value = pan; } else { shade.frequency.setTargetAtTime(dull, ctx.currentTime, 0.03); echoSide.pan.setTargetAtTime(pan, ctx.currentTime, 0.03); }
+        if (full) wide.pan.value = 0.5 * pan;
+        if (first) { shade.frequency.value = dull; echoSide.pan.value = 0.2 * pan; } else { shade.frequency.setTargetAtTime(dull, ctx.currentTime, 0.03); echoSide.pan.setTargetAtTime(0.2 * pan, ctx.currentTime, 0.03); }
       },
       hold() { left++; },
       drop() { if (--left) return; spots.delete(s); if (full) heads--; for (const n of [dry, shade, side, wide, echoed, echoSide]) n.disconnect(); }
