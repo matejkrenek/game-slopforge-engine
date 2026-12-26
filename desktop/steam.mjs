@@ -69,7 +69,7 @@ ${platforms.map(p => `- ${SYSTEMS[p]}: executable \`${fileOf(game, p)}\`${p === 
 
 ## Saved games
 Steam Cloud. Set the quota (100 MB and 100 files are plenty) and under Auto-Cloud:
-- Root \`${windows ? 'WinAppDataRoaming' : 'LinuxXdgDataHome'}\`, subdirectory \`${game.name}/saves\`, pattern \`*.json\`, OS ${both ? 'All OSes' : SYSTEMS[platforms[0]]}${both ? '\n- Root override: original root `WinAppDataRoaming`, OS Linux, new root `LinuxXdgDataHome`, no path' : ''}
+- Root \`${windows ? 'WinAppDataRoaming' : 'LinuxXdgDataHome'}\`, subdirectory \`${game.folder}/saves\`, pattern \`*.json\`, OS ${both ? 'All OSes' : SYSTEMS[platforms[0]]}${both ? '\n- Root override: original root `WinAppDataRoaming`, OS Linux, new root `LinuxXdgDataHome`, no path' : ''}
 
 ## Uploading
 ${missing.includes('app') || platforms.every(p => missing.includes('depots.' + p)) ? 'Possible once the numbers are filled in.' : `Install steamcmd (it is in the Steamworks SDK, \`tools/ContentBuilder\`), then \`sh upload.sh <account>\`${windows ? ' or on Windows `upload.bat <account>`' : ''}. A path to steamcmd can be in \`STEAMCMD\`.${linux ? ' Send the Linux app from Linux (WSL is enough): Windows does not know which files are programs.' : ''}
