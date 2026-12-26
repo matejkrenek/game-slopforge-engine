@@ -34,6 +34,9 @@ export async function readyForLight({ renderer, programs }) {
 function* steps(renderer, scene, at, { bounces = 2, size = SIZE, near = 0.05, far = 200 } = {}) {
   const { pmrem, dark } = toolsOf(renderer), old = scene.userData.surroundings;
   let kept = null;
+  const lamps = [];
+  scene.traverse(o => { if (o.userData.lamps && o.visible) lamps.push(o.userData.lamps); });
+  for (const l of lamps) yield* l.draw(renderer);   // shadows of small lamps, see lamps.js, belong to the light that is taken here
   scene.environment = dark.texture;
   for (let i = 0; i < bounces; i++) {
     const cube = new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType }), eye = new THREE.CubeCamera(near, far, cube);
