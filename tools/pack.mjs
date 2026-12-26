@@ -1,5 +1,5 @@
 // Lists the files to publish like files.mjs, with the whole engine joined into one script and one stylesheet and pictures of models inside of them: node tools/pack.mjs <folder of the game>
-// --code joins the modules of the game too, into the folder code: with fewer files fewer pictures have to go into models, where they are a third bigger
+// --code joins the modules of the game too, into the folder code: with fewer files fewer pictures have to go into models
 // --parts sound/takes puts all files of that folder one after another into a few large ones, sampler.js cuts them out again. Only for sounds that the sampler loads
 // For games with more files than an artifact can hold (512). The code is only joined, names and comments of modules stay. What modules load by themselves is laid next to the script.
 // A picture goes into its model when no other model and no code asks for it and there are too many files, and geometry of models gets smaller (3d/slim.js). Files in the project stay as they are
@@ -7,7 +7,8 @@ import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, posix, relative, resolve } from 'node:path';
 import { pageFiles } from './list.mjs';
-import { slim } from './slim-model.mjs';
+import { modelFile } from './picture-file.mjs';
+import { toSlim } from '../3d/slim.js';
 
 const MOST = 504, { max } = Math;   // files of one artifact, some of the 512 stay free for a change that comes in more uploads
 const args = process.argv.slice(2), root = resolve(args.find((a, i) => !a.startsWith('--') && args[i - 1] !== '--parts') ?? '.'), engine = join(root, 'engine'), out = join(root, 'node_modules', '.engine');   // inside the project, publishing takes no files from the folder for temporary ones
@@ -100,15 +101,25 @@ if (args.includes('--parts')) files = joinParts(args[args.indexOf('--parts') + 1
 const TYPES = { '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg' }, models = files.filter(f => !f.as.startsWith('engine/') && f.as.endsWith('.gltf.json')).map(f => ({ ...f, gltf: JSON.parse(readFileSync(f.path, 'utf8')) }));
 const users = new Map(), code = files.filter(f => /\.(js|css|html)$/.test(f.as)).map(f => readFileSync(f.path, 'utf8')).join('\n'), pictureOf = (f, { uri }) => uri && !uri.startsWith('data:') ? join(dirname(f.path), decodeURIComponent(uri)) : null;
 for (const f of models) for (const path of new Set((f.gltf.images ?? []).map(i => pictureOf(f, i)))) if (path) users.set(path, (users.get(path) ?? 0) + 1);
-// Base64 makes a picture a third bigger, so only as many go in as the number of files needs, the smallest first. The rest stay beside their models
+// A picture inside comes only with the whole model, so only as many go in as the number of files needs, the smallest first. The rest stay beside their models
 const able = files.filter(f => users.get(f.path) === 1 && TYPES[extname(f.path)] && !code.includes(basename(f.path))).map(f => ({ path: f.path, size: statSync(f.path).size })).sort((a, b) => a.size - b.size || (a.path < b.path ? -1 : 1));
 const over = files.filter(f => !f.as.startsWith('engine/') || own.has(f)).length + 2 + extra.size - MOST, inside = new Set(able.slice(0, max(0, over)).map(f => f.path)), packed = new Map();
+// Every model becomes one picture file, a quarter smaller than the same in base64, and all code asks for it by that name
 for (const f of models) {
-  const { gltf } = f, images = gltf.images?.map(i => { const path = pictureOf(f, i); return inside.has(path) ? { ...i, uri: `data:${TYPES[extname(path)]};base64,${readFileSync(path).toString('base64')}` } : i; });
-  const path = join(out, 'packed', f.as), smaller = slim(gltf, { deflate: true }) ?? gltf;
-  if (smaller === gltf && !images?.some((i, n) => i !== gltf.images[n])) continue;
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, JSON.stringify(images ? { ...smaller, images } : smaller));
-  packed.set(f.path, path);
+  const { gltf } = f, uri = gltf.buffers?.length === 1 && gltf.buffers[0].uri, bin = uri && uri.startsWith('data:') ? Buffer.from(uri.slice(uri.indexOf(',') + 1), 'base64') : null, small = bin && toSlim(gltf, bin);
+  const pictures = gltf.images?.map(i => { const path = pictureOf(f, i); return inside.has(path) ? { type: TYPES[extname(path)], data: readFileSync(path) } : null; }), { bytes, ...slim } = small ?? {};
+  f.as = f.as.replace(/json$/, 'png'); f.to = join(out, 'packed', f.as);
+  mkdirSync(dirname(f.to), { recursive: true });
+  writeFileSync(f.to, modelFile(small ? { ...gltf, slim } : gltf, small ? bytes : bin, pictures));
+  packed.set(f.path, f);
 }
-console.log(JSON.stringify([...files.filter(f => !f.as.startsWith('engine/') || own.has(f)).filter(f => !inside.has(f.path)).map(f => ({ as: f.as, path: packed.get(f.path) ?? f.path })), ...['engine.js', 'engine.css', ...extra.keys()].map(name => ({ as: 'engine/' + name, path: join(out, name) }))], null, 1));
+const kept = new Set([...own].map(f => f.as)), renamed = path => { const text = readFileSync(path, 'utf8'); return text.includes('.gltf.json') && text.replaceAll('.gltf.json', '.gltf.png'); };
+files = files.map(f => {
+  const text = /\.(js|html)$/.test(f.as) && renamed(f.path), path = join(out, 'renamed', f.as);
+  if (!text) return f;
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, text);
+  return { ...f, path };
+});
+for (const name of ['engine.js', ...extra.keys()]) { const text = name.endsWith('.js') && renamed(join(out, name)); if (text) writeFileSync(join(out, name), text); }
+console.log(JSON.stringify([...files.filter(f => !f.as.startsWith('engine/') || kept.has(f.as)).filter(f => !inside.has(f.path)).map(f => ({ as: packed.get(f.path)?.as ?? f.as, path: packed.get(f.path)?.to ?? f.path })), ...['engine.js', 'engine.css', ...extra.keys()].map(name => ({ as: 'engine/' + name, path: join(out, name) }))], null, 1));
