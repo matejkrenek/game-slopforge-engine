@@ -248,7 +248,7 @@ export function createCrowd(scene, models, { rest, most = 24, floor = () => 0 } 
           mesh.setMatrixAt(i, m.makeTranslation(at(0), at(1), at(2)));
         }
         const before = mesh.count;
-        mesh.count = from.rows;
+        mesh.count = from.rows; kind.seen = Infinity;
         if (from.rows || before) mesh.instanceMatrix.needsUpdate = kind.bones.needsUpdate = true;
       });
     },
@@ -308,12 +308,16 @@ export function createCrowd(scene, models, { rest, most = 24, floor = () => 0 } 
       return body;
     },
     clear() { list.length = pieces.length = 0; for (const k of Object.values(kinds)) k.bodies.length = 0; },
+    // sees = (figure) => whether anybody can see it now, those who are seen come first. Then leaveUnseen(leave) keeps the others out of the picture of the world, see `unseen` in picture.js
     // watch = the eyes they look for, Vector3 in the world, or (figure) => Vector3 when each looks for somebody else
-    update(dt, { watch = null } = {}) {
+    leaveUnseen(leave) { for (const { mesh, bodies, seen } of Object.values(kinds)) if (seen < bodies.length && mesh.count === bodies.length) if (seen) leave(mesh, seen); else leave(mesh); },
+    update(dt, { watch = null, sees = null } = {}) {
       for (const body of list) if (!body.off.has('head')) body.face.update(dt, body.one, typeof watch === 'function' ? watch(body.one) : watch);
       for (let i = pieces.length - 1; i >= 0; i--) { fly(pieces[i], dt); if (pieces[i].sunk > 0.4) pieces.splice(i, 1); }
       for (const kind of Object.values(kinds)) {
         let row = 0;
+        kind.seen = kind.bodies.length;
+        if (sees) { const hidden = kind.bodies.filter(b => !sees(b.one)); if (hidden.length) { kind.seen -= hidden.length; kind.bodies = [...kind.bodies.filter(b => !hidden.includes(b)), ...hidden]; } }
         for (const body of kind.bodies) draw(kind, row++, body);
         for (const p of pieces) if (p.kind === kind) drawPiece(kind, row++, p);
         const before = kind.mesh.count;

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 
-const SHARED = ['surroundings'];   // the light around a place, put in by surroundings.js and changed by the stage on purpose
+const SHARED = ['surroundings', 'unseen', 'afar'];   // the light around a place and what is left out of its picture (rooms.js, afar.js), the stage changes them with the place on purpose
 
 test('every name in scene.userData is written by one module', () => {
   const dir = new URL('../../3d/', import.meta.url), owners = {};

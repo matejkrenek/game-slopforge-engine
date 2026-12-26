@@ -327,6 +327,7 @@ export function createStage3d(host, options = {}) {
       person.walls.splice(0, Infinity, ...place.walls);
       lookedAt = null; lookOf(place);
       scene.userData.surroundings = place.surroundings;
+      scene.userData.unseen = place.scene.userData.unseen; scene.userData.afar = place.scene.userData.afar;
       if (!done) return;   // start() does the rest
       busy++;
       try { if (place.surroundings) { scene.environment = place.surroundings.texture; await picture.compile(scene, person.camera); } else await light(); } finally { busy--; }
