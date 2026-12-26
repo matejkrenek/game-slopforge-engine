@@ -142,6 +142,7 @@ export { createStains } from './3d/stains.js';
 export { createFlow } from './3d/flow.js';
 export { boxForm, createCrumble, outlineForm, roundForm } from './3d/crumble.js';
 export { createPanes } from './3d/panes.js';
+export { clearGlass } from './3d/glass.js';
 export { PANE, throughPane } from './3d/pane.js';
 export { MARKS3D, createMarks, marksOf } from './3d/marks.js';
 export { createHoles, holesOf } from './3d/holes.js';

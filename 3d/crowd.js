@@ -2,19 +2,22 @@
 //   const puppets = createPuppets(scene, dummy, { draw: false }), crowd = createCrowd(scene, { man: await loadModel(url), ... }, { rest: puppets.rest, most: 24 });
 //   const body = crowd.add('man', one, { dye, tone, glow });   one = a figure of puppets, from now on it is hit in the shape of this body too
 //   one.jaw = 0.4 (rad the mouth is open); body.wound(part, point, size); body.sever('fore_L', way, power); body.remove(); ... crowd.update(dt, { watch }) after puppets.update(dt), watch = Vector3 of the eyes they look for, see face.js
+// A model may be in a hard crust of up to 24 plates, that break off one by one: body.plates = null or [{ name, parts it covers, middle, size, near: numbers of those beside it }], body.broken = bits of those that are gone,
+//   body.plateOf(part, face) = the plate that triangle of one.targets belongs to, -1 = skin (face = `face` of a hit of ballistics.js), body.plateNear(part, point) = the whole one nearest to a point in the world, body.plateAt(n) = its middle in the world, body.chip(n, part, point, size) = a dent in it, body.shed(n, way, power, { onLand, flies }) = it comes off in one piece. Bullets go through where one was
 // crowd.tape = how all of them are drawn, one of the `extras` of a replay (replay.js), and tape.where(moment, body) = [x, y, z] of its pelvis then, or null, tape.where(moment, body, 'head', [0, 0.1, -0.2]) = of a joint, or of a place that goes with it, in m of the figure without a turn (it looks to -Z). Until the next update() they stay as the replay left them
 // The model is one mesh that stands like the figure without a turn: joints where the figure has them, numbers of its parts (PARTS of puppet.js, then the jaw) in skinIndex, and these `extras`: jaw = where the jaw hangs, soft = { part: [first, count] of the index },
-// lod = indices of a rougher shape as text, for shadows, eyes = [middle of the left eyeball, of the right one], face = { shapes: SHAPES of face.js, far, count, data }: how the face moves, as text: numbers of `count` points, then for each of them and each shape its way (127 = far, m) and the change of its normal (127 = 2). Without `face` it is stiff. hangs = chains that hair and loose cloth hang on, see hangs.js: their pieces are more bones, skinIndex goes on with them after the jaw. `rest` = { part: [x, y, z] of its joint } when it does not stand like the figures of puppet.js, see hound.js. An attribute _mark says what of it can be dyed and what are the eyes. tools/blender/zombies.py of MakeItQuick makes one
+// lod = indices of a rougher shape as text, for shadows, eyes = [middle of the left eyeball, of the right one], face = { shapes: SHAPES of face.js, far, count, data }: how the face moves, as text: numbers of `count` points, then for each of them and each shape its way (127 = far, m) and the change of its normal (127 = 2). Without `face` it is stiff. hangs = chains that hair and loose cloth hang on, see hangs.js: their pieces are more bones, skinIndex goes on with them after the jaw. plates = its crust as above, _mark.w * 255 = the number of the plate, 1 = no crust. `lod` has no crust. `rest` = { part: [x, y, z] of its joint } when it does not stand like the figures of puppet.js, see hound.js. An attribute _mark says what of it can be dyed and what are the eyes. tools/blender/zombies.py of MakeItQuick makes one
 import * as THREE from 'three';
 import { SHAPES, createFace } from './face.js';
 import { restOf } from './hound.js';
 import { PARTS } from './puppet.js';
 import { createHangs } from './hangs.js';
 import { bytes } from './read.js';
+import { quicken } from './triangles.js';
 
-const JAW = PARTS.length, BONES = JAW + 1, WOUNDS = 10, FACE = BONES * 3 + WOUNDS + 3, MOODS = Math.ceil(SHAPES.length / 4), WIDE = FACE + MOODS + 1;   // texels of one body: three for each bone, wounds, then [parts that are off, wounds, light of the eyes, 0], dye, tone, how much of each shape of the face, where the eyes look and, where something hangs, three for each piece of it
-const PIECES = 6, STAY = 12;                                             // pieces of one model that may lie around, s until they sink
-const FLAT = [0.86, 0.02, 0.86], CUT = [0.02, 0.86, 0.86], TINY = [0.03, 0.03, 0.03], SMALL = [0.55, 0.02, 0.3];              // SMALL = for legs that do not hang straight down. What is left of a limb is pressed into a lid over the stump, and the rest of a body into nothing behind a piece
+const JAW = PARTS.length, BONES = JAW + 1, WOUNDS = 10, FACE = BONES * 3 + WOUNDS + 3, MOODS = Math.ceil(SHAPES.length / 4), WIDE = FACE + MOODS + 1;   // texels of one body: three for each bone, wounds, then [parts that are off, wounds, light of the eyes, plates that are off], dye, tone, how much of each shape of the face, where the eyes look and, where something hangs, three for each piece of it
+const PIECES = 6, SHARDS = 8, STAY = 12;                                 // limbs and plates of one model that may lie around, s until they sink
+const FLAT = [0.86, 0.02, 0.86], CUT = [0.02, 0.42, 0.86], TINY = [0.03, 0.03, 0.03], SMALL = [0.55, 0.02, 0.3];              // SMALL = for legs that do not hang straight down. What is left of a limb is pressed into a lid over the stump, and the rest of a body into nothing behind a piece
 export const UNDER = { chest: ['chest', 'head', 'arm_L', 'fore_L', 'hand_L', 'arm_R', 'fore_R', 'hand_R'], head: ['head'], ...Object.fromEntries(['L', 'R'].flatMap(s => [['arm', 'fore', 'hand'], ['thigh', 'shin', 'foot']].flatMap(l => l.map((n, i) => [`${n}_${s}`, l.slice(i).map(k => `${k}_${s}`)])))) };
 const { min, max, random, PI, hypot } = Math;
 
@@ -58,6 +61,11 @@ const FACES = `
     faced = look(position - middle, a) + middle; objectNormal = look(objectNormal, a);
   }
 `;
+// A plate that is off is pressed into nothing. Under 0 = all but these: a plate that flies away, without the body
+const PLATED = `
+  { int plate = int(_mark.w * 255.0 + 0.5), broken = int(texelFetch(bones, ivec2(${BONES * 3 + WOUNDS}, gl_InstanceID), 0).w);
+    if (broken < 0 ? plate > 23 || ((-broken - 1) >> plate & 1) == 1 : plate < 24 && (broken >> plate & 1) == 1) transformed = vec3(0.0); }
+`;
 const FLESH = `
   uniform highp sampler2D bones;
   varying vec3 vRest;
@@ -69,11 +77,13 @@ const FLESH = `
     return mix(mix(mix(H(vec3(0, 0, 0)), H(vec3(1, 0, 0)), f.x), mix(H(vec3(0, 1, 0)), H(vec3(1, 1, 0)), f.x), f.y), mix(mix(H(vec3(0, 0, 1)), H(vec3(1, 0, 1)), f.x), mix(H(vec3(0, 1, 1)), H(vec3(1, 1, 1)), f.x), f.y), f.z); }
 `, PAINTED = `
   vec4 state = texelFetch(bones, ivec2(${BONES * 3 + WOUNDS}, vBody), 0), dye = texelFetch(bones, ivec2(${BONES * 3 + WOUNDS + 1}, vBody), 0), tone = texelFetch(bones, ivec2(${BONES * 3 + WOUNDS + 2}, vBody), 0);
-  diffuseColor.rgb *= mix(tone.rgb, dye.rgb, vMark.x);
-  float raw = 0.0, wet = 0.0;
+  bool crust = vMark.w < 0.95;
+  diffuseColor.rgb *= mix(crust ? vec3(dot(tone.rgb, vec3(0.333))) : tone.rgb, dye.rgb, vMark.x);
+  if (crust && !gl_FrontFacing) diffuseColor.rgb *= vec3(0.6, 0.55, 0.48);
+  float raw = 0.0, wet = 0.0, chipped = -1.0;
   int hurts = int(state.y + 0.5);
   if (hurts > 0 || vOff > 0.02) {
-    for (int i = 0; i < hurts; i++) { vec4 w = texelFetch(bones, ivec2(${BONES * 3} + i, vBody), 0); vec3 d = vRest - w.xyz; float low = d.y < 0.0 ? 0.42 : 1.0; wet = max(wet, 1.0 - length(d * vec3(1.0, low, 1.0)) / (w.w * 3.6)); raw = max(raw, 1.0 - length(d) / w.w); }
+    for (int i = 0; i < hurts; i++) { vec4 w = texelFetch(bones, ivec2(${BONES * 3} + i, vBody), 0); vec3 d = vRest - w.xyz; if (w.w < 0.0) { if (crust) chipped = max(chipped, 1.0 - length(d) / -w.w); continue; } float low = d.y < 0.0 ? 0.42 : 1.0; wet = max(wet, 1.0 - length(d * vec3(1.0, low, 1.0)) / (w.w * 3.6)); raw = max(raw, crust ? 0.0 : 1.0 - length(d) / w.w); }
     float g = grainOf(vRest * 70.0) * 0.6 + grainOf(vRest * 190.0) * 0.4, fibre = grainOf(vRest * vec3(420.0, 70.0, 420.0)), pit = raw;
     raw = smoothstep(0.02, 0.2, max(raw - 0.55 * g * step(raw, 0.8), smoothstep(0.35, 0.6, vOff + 0.25 * (g - 0.5))));
     // Blood runs down in streams and dries brown on its edge
@@ -84,6 +94,12 @@ const FLESH = `
     vec3 meat = mix(vec3(0.022, 0.001, 0.001), vec3(0.135, 0.014, 0.009), fibre * (0.35 + 0.65 * g));
     meat = mix(meat, vec3(0.2, 0.1, 0.035), smoothstep(0.62, 0.85, g) * smoothstep(0.45, 0.7, fibre) * 0.6) * (1.0 - 0.85 * smoothstep(0.5, 0.95, pit));
     diffuseColor.rgb = mix(diffuseColor.rgb, meat, raw);
+    // A dent in the crust: white chalk, black in the middle, with cracks around
+    if (chipped > -1.0) {
+      float dent = smoothstep(0.42, 0.62, chipped + 0.35 * g), split = smoothstep(0.05, 0.0, abs(grainOf(vRest * 55.0) - 0.5)) * smoothstep(-0.9, 0.1, chipped);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.009, 0.007), split * 0.85);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.39, 0.33) * (0.55 + 0.7 * g) * (1.0 - 0.88 * smoothstep(0.78, 0.95, chipped)), dent);
+    }
   }
 `;
 
@@ -99,45 +115,47 @@ export function createCrowd(scene, models, { rest, most = 24, floor = () => 0 } 
   function createKind(name, model) {
     let from = null;
     model.root.traverse(o => { if (o.isMesh) from = o; });
-    const { jaw, soft, lod, eyes, face, hangs: chains } = from.userData, own = restOf(model) ?? rest, joints = PARTS.map(p => own[p]), { geometry } = from, hangs = chains ? createHangs(chains, { rest: own, floor }) : null, wide = WIDE + (hangs?.count ?? 0) * 3, rows = most + PIECES, data = new Float32Array(wide * rows * 4), bones = new THREE.DataTexture(data, wide, rows, THREE.RGBAFormat, THREE.FloatType);
+    const { jaw, soft, lod, eyes, face, hangs: chains, plates = null } = from.userData, own = restOf(model) ?? rest, joints = PARTS.map(p => own[p]), { geometry } = from, hangs = chains ? createHangs(chains, { rest: own, floor }) : null, wide = WIDE + (hangs?.count ?? 0) * 3, rows = most + PIECES + (plates ? SHARDS : 0), data = new Float32Array(wide * rows * 4), bones = new THREE.DataTexture(data, wide, rows, THREE.RGBAFormat, THREE.FloatType);
     geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1.35);   // around the pelvis, however it is bent
     const moves = face && movesOf(name, geometry, face);
     const patch = (s, painted) => {
       const faced = painted && !!moves;   // nobody sees a face in a shadow
       s.uniforms.bones = { value: bones };
       if (faced) Object.assign(s.uniforms, { faces: { value: moves }, faceFar: { value: face.far }, eyeL: { value: new THREE.Vector3(...eyes[0]) }, eyeR: { value: new THREE.Vector3(...eyes[1]) } });
-      s.vertexShader = (painted ? 'attribute vec4 _mark;\nvarying vec4 vMark;\n' : '') + BEND + (faced ? FACES : '') + s.vertexShader.replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${faced ? FACED : ''}${painted ? SKINNED : ''}\nobjectNormal = ${painted ? 'mat3(bent) * objectNormal' : 'objectNormal'};`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${faced ? 'transformed = faced;' : ''}${painted ? '' : SKINNED}${PLACED}${painted ? 'vMark = _mark;' : ''}`);
+      s.vertexShader = (painted || plates ? 'attribute vec4 _mark;\n' : '') + (painted ? 'varying vec4 vMark;\n' : '') + BEND + (faced ? FACES : '') + s.vertexShader.replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${faced ? FACED : ''}${painted ? SKINNED : ''}\nobjectNormal = ${painted ? 'mat3(bent) * objectNormal' : 'objectNormal'};`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${faced ? 'transformed = faced;' : ''}${painted ? '' : SKINNED}${PLACED}${plates ? PLATED : ''}${painted ? 'vMark = _mark;' : ''}`);
     };
     const material = from.material.clone();
+    if (plates) material.side = THREE.DoubleSide;   // one looks into a plate that lies there
     material.onBeforeCompile = s => {
       patch(s, true);
       s.fragmentShader = FLESH + s.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>\n${PAINTED}`).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.42, max(raw, wet * 0.7));')
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vMark.y * state.z * diffuseColor.rgb;');
     };
-    material.customProgramCacheKey = () => 'crowd' + (moves ? '-face' : '');
+    material.customProgramCacheKey = () => 'crowd' + (moves ? '-face' : '') + (plates ? '-crust' : '');
     const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
     depth.onBeforeCompile = s => patch(s, false);
-    depth.customProgramCacheKey = () => 'crowd-depth';
+    depth.customProgramCacheKey = () => 'crowd-depth' + (plates ? '-crust' : '');
     const mesh = new THREE.InstancedMesh(geometry, material, rows);
     mesh.name = name; mesh.count = 0; mesh.frustumCulled = false; mesh.castShadow = mesh.receiveShadow = true; mesh.raycast = () => {};
     mesh.customDepthMaterial = depth;
     if (lod) {
       const raw = bytes(lod), shape = new THREE.BufferGeometry();
-      for (const k of ['position', 'skinIndex', 'skinWeight']) shape.setAttribute(k, geometry.attributes[k]);
+      for (const k of ['position', 'skinIndex', 'skinWeight', ...plates ? ['_mark'] : []]) shape.setAttribute(k, geometry.attributes[k]);
       shape.setIndex(new THREE.BufferAttribute(new Uint16Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength)), 1));
       shape.boundingSphere = geometry.boundingSphere;
       mesh.userData.shade = shape;   // see shadows.js
     }
     scene.add(mesh);
     // What bullets meet: every part apart, seen from its joint
-    const P = geometry.attributes.position, index = geometry.index, shapes = Object.fromEntries(PARTS.map((p, i) => {
+    const P = geometry.attributes.position, { index } = geometry, number = c => { const n = Math.round(geometry.attributes._mark.getW(c) * 255); return n < 24 ? n : -1; }, shapes = Object.fromEntries(PARTS.map((p, i) => {
       const [first, count] = soft[p], known = new Map(), at = [], order = new Uint16Array(count);
       for (let k = 0; k < count; k++) { const c = index.getX(first + k); if (!known.has(c)) { known.set(c, at.length / 3); at.push(P.getX(c) - joints[i].x, P.getY(c) - joints[i].y, P.getZ(c) - joints[i].z); } order[k] = known.get(c); }
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3)); g.setIndex(new THREE.BufferAttribute(order, 1)); g.computeVertexNormals();
+      if (plates) g.userData.plates = Int8Array.from({ length: count / 3 }, (_, k) => number(index.getX(first + k * 3)));
       return [p, g];
     }));
-    return { name, mesh, bones, moves, data, wide, shapes, hangs, rest: own, joints, slant: own !== rest, jaw: new THREE.Vector3(...jaw), bodies: [] };
+    return { name, mesh, bones, moves, data, wide, shapes, hangs, plates, rest: own, joints, slant: own !== rest, jaw: new THREE.Vector3(...jaw), bodies: [] };
   }
 
   // Its shapes as a picture: a column for each point that moves, two rows for each shape
@@ -161,11 +179,11 @@ export function createCrowd(scene, models, { rest, most = 24, floor = () => 0 } 
       data[o + k * 4 + 3] = e[k] * hx + e[k + 4] * hy + e[k + 8] * hz + e[k + 12] - (k ? k > 1 ? origin.z : origin.y : origin.x) - X * x - Y * y - Z * z;
     }
   }
-  function look({ data, wide }, row, { mask, wounds, glow, dye, tone, face }) {
+  function look({ data, wide }, row, { mask, broken, wounds, glow, dye, tone, face }) {
     let o = (row * wide + BONES * 3) * 4;
     wounds.forEach((d, i) => data.set(d, o + i * 4));
     o += WOUNDS * 4;
-    data[o] = mask; data[o + 1] = wounds.length; data[o + 2] = glow; data[o + 3] = 0;
+    data[o] = mask; data[o + 1] = wounds.length; data[o + 2] = glow; data[o + 3] = broken;
     data[o + 4] = dye.r; data[o + 5] = dye.g; data[o + 6] = dye.b; data[o + 8] = tone.r; data[o + 9] = tone.g; data[o + 10] = tone.b;
     data.set(face.moods, o + 12); data.set(face.eyes, o + 12 + MOODS * 4);
   }
@@ -182,7 +200,7 @@ export function createCrowd(scene, models, { rest, most = 24, floor = () => 0 } 
     PARTS.forEach((p, i) => {
       let root = p;
       if (off.has(p)) while (off.has(PARENT[root])) root = PARENT[root];
-      if (off.has(p)) { const up = PARENT[root]; put(kind, row, i, one.frames[up], rest[root], o, kind.slant ? p === root ? SMALL : TINY : root.startsWith('arm') ? CUT : FLAT, rest[up]); } else put(kind, row, i, one.frames[p], rest[p], o);
+      if (off.has(p)) { const up = PARENT[root]; put(kind, row, i, one.frames[up], rest[root], o, kind.slant ? p === root ? SMALL : TINY : root.startsWith('arm') ? p === root ? CUT : TINY : FLAT, rest[up]); } else put(kind, row, i, one.frames[p], rest[p], o);
     });
     if (off.has('head')) put(kind, row, JAW, one.frames.chest, rest.head, o, FLAT, rest.chest);
     else put(kind, row, JAW, jawed(kind, one.frames.head, one.jaw, jawAt), kind.jaw, o);
@@ -280,13 +298,49 @@ export function createCrowd(scene, models, { rest, most = 24, floor = () => 0 } 
     add(name, one, { dye = '#fff', tone = '#fff', glow = 0.25 } = {}) {
       const kind = kinds[name];
       if (kind.bodies.length >= most) return null;
-      one.targets.forEach(o => { o.geometry = kind.shapes[o.userData.part]; });
+      one.targets.forEach(o => {
+        const { plates } = (o.geometry = kind.shapes[o.userData.part]).userData;
+        o.userData.skips = plates ? n => plates[n] >= 0 && (body.broken >> plates[n] & 1) === 1 : null;
+        if (plates) quicken(o);
+      });
+      const inRest = (part, point) => v.copy(point).applyMatrix4(n.copy(one.frames[part]).invert()).add(kind.joints[number[part]]);
       const { rest } = kind, body = {
+        plates: kind.plates, broken: 0, plateOf: (part, face) => kind.shapes[part].userData.plates?.[face] ?? -1,
+        plateNear(part, point) {
+          inRest(part, point);
+          let best = Infinity, found = -1;
+          kind.plates?.forEach(({ parts, middle }, i) => { if (body.broken >> i & 1 || !parts.includes(part)) return; const d = hypot(v.x - middle[0], v.y - middle[1], v.z - middle[2]); if (d < best) { best = d; found = i; } });
+          return found;
+        },
+        // Its middle in the world
+        plateAt(plate) { const { parts: [part], middle } = kind.plates[plate]; return new THREE.Vector3(...middle).sub(kind.joints[number[part]]).applyMatrix4(one.frames[part]); },
+        chip(plate, part, point, size = 0.03) {
+          inRest(part, point);
+          const chips = body.wounds.filter(w => w.plate !== undefined);
+          if (chips.length > 5 || body.wounds.length === WOUNDS) body.wounds.splice(chips.length > 5 ? body.wounds.indexOf(chips[0]) : 0, 1);
+          body.wounds.push(Object.assign([v.x, v.y, v.z, -size], { plate }));
+        },
+        shed(plate, way = null, power = 1, { flies = true, onLand = null } = {}) {
+          if (!kind.plates?.[plate] || body.broken >> plate & 1) return false;
+          const { parts: [part], size } = kind.plates[plate];
+          if (flies) {
+            const at = body.plateAt(plate), back = new THREE.Matrix4().makeTranslation(-at.x, -at.y, -at.z), out = at.clone().sub(w.setFromMatrixPosition(one.frames[part])).setY(0);
+            const speed = new THREE.Vector3((random() - 0.5) * 0.8, 0.7 + random() * 1.1, (random() - 0.5) * 0.8);
+            if (out.lengthSq() > 1e-4) speed.addScaledVector(out.normalize(), 0.7 + random() * 0.7);
+            if (way) speed.addScaledVector(way, 0.5 * power);
+            const long = size.indexOf(max(...size)), along = new THREE.Vector3().setComponent(long, size[long] * 0.8).applyMatrix4(n.extractRotation(one.frames[part]));
+            const same = pieces.filter(p => p.kind === kind && p.shard), face = createFace();
+            if (same.length >= SHARDS) pieces.splice(pieces.indexOf(same[0]), 1);
+            pieces.push({ kind, part, shard: true, face, hang: null, own: Object.fromEntries(PARTS.map(p => [p, back.clone().multiply(one.frames[p])])), at, turn: new THREE.Quaternion(), along, thick: 0.03, speed, spin: new THREE.Vector3((random() - 0.5) * 11, (random() - 0.5) * 6, (random() - 0.5) * 11), sunk: 0, age: 0, quiet: 0, still: false, onLand,
+              mask: 0, broken: -(0xffffff & ~(1 << plate)) - 1, wounds: body.wounds.filter(x => x.plate === plate).map(x => x.slice()), glow: 0, dye: body.dye.clone(), tone: body.tone.clone() });
+          }
+          body.broken |= 1 << plate; body.wounds = body.wounds.filter(x => x.plate !== plate);
+          return true;
+        },
         one, name, glow, face: createFace(), hang: kind.hangs?.create(), mask: 0, wounds: [], off: one.gone, dye: new THREE.Color(dye), tone: new THREE.Color(tone),
         // point = in the world, size = radius of the hole, m
         wound(part, point, size = 0.03) {
-          const i = number[part];
-          v.copy(point).applyMatrix4(n.copy(one.frames[part]).invert()).add(kind.joints[i]);
+          inRest(part, point);
           if (body.wounds.length === WOUNDS) body.wounds.shift();
           body.wounds.push([v.x, v.y, v.z, size]);
         },
@@ -299,13 +353,13 @@ export function createCrowd(scene, models, { rest, most = 24, floor = () => 0 } 
             const speed = new THREE.Vector3((random() - 0.5) * 1.6, 1.6 + random() * 1.6, (random() - 0.5) * 1.6);
             if (way) speed.addScaledVector(way, 1.2 + power * 1.3);
             let same = 0;
-            for (const p of pieces) if (p.kind === kind) same++;
-            if (same >= PIECES) pieces.splice(pieces.findIndex(p => p.kind === kind), 1);
+            for (const p of pieces) if (p.kind === kind && !p.shard) same++;
+            if (same >= PIECES) pieces.splice(pieces.findIndex(p => p.kind === kind && !p.shard), 1);
             const along = v.set(0, far * 0.42 * s.x, 0).applyMatrix4(n.extractRotation(one.frames[part])).clone();
             const face = createFace();
             face.rest();
             pieces.push({ kind, part, face, hang: kind.hangs?.create(), own: Object.fromEntries(lost.map(p => [p, back.clone().multiply(one.frames[p])])), at: middle, turn: new THREE.Quaternion(), along, thick: part === 'head' ? 0.1 : 0.055, speed, spin: new THREE.Vector3((random() - 0.5) * 16, (random() - 0.5) * 8, (random() - 0.5) * 16), sunk: 0, age: 0, quiet: 0, still: false, onLand,
-              mask: 0x7fff & ~lost.reduce((a, p) => a | 1 << number[p], 0), wounds: body.wounds.map(x => x.slice()), glow: 0, dye: body.dye.clone(), tone: body.tone.clone() });
+              mask: 0x7fff & ~lost.reduce((a, p) => a | 1 << number[p], 0), broken: body.broken, wounds: body.wounds.map(x => x.slice()), glow: 0, dye: body.dye.clone(), tone: body.tone.clone() });
           }
           for (const p of lost) { one.gone.add(p); body.mask |= 1 << number[p]; }
           return true;
