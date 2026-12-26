@@ -107,7 +107,7 @@ export { CLIMB, CLIMBS, findClimb } from './3d/climb.js';
 export { WALLRUNS, handOnWall } from './3d/wallrun.js';
 export { wallAt } from './3d/walls.js';
 export { createFirearm } from './3d/firearm.js';
-export { HUMAN, leg, limit, over, strain } from './3d/joints.js';
+export { DOG, HUMAN, leg, limit, over, strain } from './3d/joints.js';
 export { createArms, FINGERS } from './3d/arms.js';
 export { createHands, openGrips } from './3d/grips.js';
 export { openSkin } from './3d/skins.js';
@@ -130,6 +130,7 @@ export { createDouble, createFigure } from './3d/figure.js';
 export { TAKE_STEP, createTake } from './3d/take.js';
 // Figures on joints that walk, strike and fall, and the way for a crowd of them
 export { PARTS, createPuppets } from './3d/puppet.js';
+export { createHounds, restOf } from './3d/hound.js';
 // Rooms nobody sees into are not drawn
 export { OUTSIDE, createRooms } from './3d/rooms.js';
 export { createAfar } from './3d/afar.js';
@@ -142,6 +143,7 @@ export { createFlow } from './3d/flow.js';
 export { LOW, mountAt } from './3d/moves/clamber.js';
 export { boxForm, createCrumble, outlineForm, roundForm } from './3d/crumble.js';
 export { createPanes } from './3d/panes.js';
+export { clearGlass } from './3d/glass.js';
 export { PANE, throughPane } from './3d/pane.js';
 export { MARKS3D, createMarks, marksOf } from './3d/marks.js';
 export { createHoles, holesOf } from './3d/holes.js';

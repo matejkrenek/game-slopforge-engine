@@ -17,6 +17,7 @@ export function aimed(from, sight, { speed, zero = 10, drag = 0 }) {
 }
 
 // drag = share of the speed lost per metre, bullet = { mass in kg, radius in m }, look = object shown in place of a bullet when the time is slow enough to see it
+// bullet.stays = true: it goes through nothing, the first thing it meets stops it, bullet.seen = true: it is large and slow enough to be seen at any time, such as a grenade
 export function createBallistics({ drag = 0.0029, bullet = { mass: 0.008, radius: 0.0045 }, reach = 200, onHit = () => {}, look = null, parent = null, random = Math.random } = {}) {
   const targets = [], live = [], info = new Map(), spare = [];
   const bullets = {
@@ -72,7 +73,7 @@ export function createBallistics({ drag = 0.0029, bullet = { mass: 0.008, radius
         if (normal.dot(step) > 0) normal.negate();
         if (inside) inside.far -= hit.distance;
         dt -= h * hit.distance / long;
-        strike(b, { point: hit.point, distance: hit.distance, normal, uv: hit.uv, object: hit.object }, speed, rest + dt);
+        strike(b, { point: hit.point, distance: hit.distance, normal, uv: hit.uv, face: hit.faceIndex, object: hit.object }, speed, rest + dt);
         continue;
       }
       if (inside) inside.far -= long;
@@ -85,7 +86,7 @@ export function createBallistics({ drag = 0.0029, bullet = { mass: 0.008, radius
     }
     b.age += all;
     // At the real speed nobody sees a bullet
-    const seen = look && parent && !b.dead && b.gone - before < 0.7;
+    const seen = look && parent && !b.dead && (bullet.seen || b.gone - before < 0.7);
     if (!seen) { hide(b); return; }
     b.object ??= spare.pop() ?? parent.add(look.clone(true)).children.at(-1);
     b.object.visible = true;
@@ -93,11 +94,12 @@ export function createBallistics({ drag = 0.0029, bullet = { mass: 0.008, radius
     b.object.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), step.copy(b.velocity).normalize());
   }
   // The bullet meets a wall, `end` = where that wall ends when it is known already
-  function strike(b, { point, distance, normal, uv, object }, speed, late, end = null) {
+  function strike(b, { point, distance, normal, uv, face = null, object }, speed, late, end = null) {
     const { surface, through, hollow, onHit: own } = info.get(object), way = step.clone().normalize(), matter = MATTER[surface], known = !!end;
     b.gone += distance;
     let left = 0, back = null;
-    if (through !== null) left = speed * (typeof through === 'function' ? through() : through);
+    if (bullet.stays) left = 0;
+    else if (through !== null) left = speed * (typeof through === 'function' ? through() : through);
     else if (matter) {
       back = end ?? behind(object, point, way, hollow ? Infinity : matter.most);
       if (hollow && !known) end = { far: hollow / Math.max(0.2, -normal.dot(way)), normal: normal.clone().negate() };
@@ -110,7 +112,7 @@ export function createBallistics({ drag = 0.0029, bullet = { mass: 0.008, radius
       }
     }
     const thick = end?.far ?? 0, out = left > 0 ? { point: point.clone().addScaledVector(way, thick), normal: end?.normal ?? normal.clone().negate(), speed: left, thick } : null;
-    const e = { point: point.clone(), normal, uv, object, surface, speed, way, distance: b.gone, through: !!out, hole: !!out && through === null, out, late };
+    const e = { point: point.clone(), normal, uv, face, object, surface, speed, way, distance: b.gone, through: !!out, hole: !!out && through === null, out, late };
     if (out) {
       b.velocity.multiplyScalar(left / speed);
       b.position.copy(out.point).addScaledVector(way, 0.0006);

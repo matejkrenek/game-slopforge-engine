@@ -226,7 +226,7 @@ export function createRevolver(spec, { bus = createBus(), random = Math.random, 
       say('rounds-in', { count: s.magazine.mag.count, full: s.magazine.mag.full, force: 0.6, precision: 1 });
       return true;
     },
-    toss() { if (!s.load) return; const rounds = s.load.rounds.length; s.load = null; s.cylinder.still = false; say('magazine-out', { part: L.part, rounds, byHand: false, precision: 1, force: 0.3 }); },
+    toss() { if (!s.load) return; const rounds = s.load.rounds.length; s.load = null; s.cylinder.still = false; if (rounds || !L.bare) say('magazine-out', { part: L.part, rounds, byHand: false, precision: 1, force: 0.3 }); },
 
     // ---- what only pistols have. A hand lets go of whatever it moved ----
     grab: () => false, drag() {}, thumb() {}, insert: () => false, push() {}, letMagazine() {}, shell: () => false, unlock: () => false, turn() {},

@@ -1,14 +1,16 @@
 // How the dead get onto things, over them and down again. Called by undead.js after the walk, the crawl or the spider has written its pose: that one is still there at both ends, between them the body goes along the thing.
 //   one.mount = { k: 0 to 1 how far it is, high: m from where it stands up to the top, edge: m from its middle to the front of the thing, far: m it gets from where it began, over: it goes over a narrow thing and stands behind it again, deep: m that one is deep }. high < 0 = down from a thing, only for those that crawl or go on all fours: edge is where it ends then
 // The game brings one.position along: mountAt(one.mount) = { y, z } m up and to the front from where it began. It goes up first and only then to the front, down only when it is past the edge, so whoever is stopped on the way is beside the thing or on it, never inside. Runs in Node
-// Ways: a low thing is stepped onto, one leg is hauled after the other. A higher one is seized with both hands, the belly goes over the edge, the feet scrape along the front, a knee comes up. Over a sill it goes on with the head first and falls in. One that crawls pulls itself up by its arms and goes down with the head first, the legs slide after it. The spider runs up the front on all fours.
+// Ways: a low thing is stepped onto, one leg is hauled after the other. A higher one is seized with both hands, the belly goes over the edge, the feet scrape along the front, a knee comes up. Over a sill it goes on with the head first and falls in. One that crawls pulls itself up by its arms and goes down with the head first, the legs slide after it. The spider runs up the front on all fours. A dog leaps, its pose is in hound.js.
 // Who falls by itself (one.position.y goes down) throws its arms up, lands in its knees and catches itself with its hands
 import * as THREE from 'three';
 
 const { sin, cos, min, max, abs, acos, atan2, hypot, PI, exp } = Math, soft = k => { k = max(0, min(1, k)); return k * k * (3 - 2 * k); }, mix = (a, b, k) => a + (b - a) * k;
+export const LEAP = [0.24, 0.56];   // when one that leaps up (`leap: true`, dogs) leaves the ground and how long it is in the air, shares of k
 export const LOW = 0.6;   // m up to which it only steps onto it
 
-export function mountAt({ k, high, far, over = false }) {
+export function mountAt({ k, high, far, over = false, leap = false }) {
+  if (leap) { const t = max(0, min(1, (k - LEAP[0]) / LEAP[1])); return { y: high * soft(t * 1.8) + 0.24 * sin(PI * t), z: far * t ** (1 + 0.45 * high) }; }
   if (high < 0) return { y: high * soft((k - 0.38) / 0.42), z: far * soft(k / 0.8) };
   return over ? { y: 0, z: far * soft((k - 0.36) / 0.5) } : { y: high * soft((k - 0.28) / 0.34), z: far * soft((k - 0.56) / 0.34) };
 }
