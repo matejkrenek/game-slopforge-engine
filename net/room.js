@@ -21,7 +21,7 @@ const reach = ({ server, relay }) => {
   return relay ? { ...config, iceServers: [...config.iceServers ?? [], ...[relay].flat()] } : config;
 };
 const PLACES = 6, STAY = 10, SHORT = 8, AVOID = 30, PASS = 3;   // of findRoom: places where players meet, s a host waits at any but the first before looking at the others again, s for one connection, s a place that did not answer is left out, s after which a full room gives its place to others
-const RESTS = [1, 3, 6, 10], LOWER = 10;   // s between two looks for rooms that already go on, s after which such a room tries a place nearer to the first one
+const RESTS = [1, 3, 6, 10], LOWER = 10, FIRST = 30;   // s between two looks for rooms that already go on, s after which such a room tries a place nearer to the first one, s for which a search asks a server that has not answered yet
 const FULL = 4096;            // bytes that may wait in the fast channel. More would only make everything after them late
 const HELD = 5000;            // messages that may wait for flow()
 const AGAIN = [0, 8, 24];     // ms after which an urgent message goes once more by the fast channel. Not all at once, they would be lost together
@@ -177,7 +177,7 @@ async function enter(wanted, options, tries = TRIES, choice = null, shared = nul
 }
 
 // Somebody who looks for a player of the same game and version at the same moment, without any code. The options of createRoom, and signal of an AbortController that ends it.
-// Resolves with a room in which there already are two, so listen to `join` only for more of them. Who made it is chance: see room.hosting. It looks until it finds, only when the server does not answer at all it throws
+// Resolves with a room in which there already are two, so listen to `join` only for more of them. Who made it is chance: see room.hosting. It looks until it finds, only when the server does not answer at all for half a minute it throws
 // There are a few places with names everybody knows. Whoever finds one free waits there as the host, whoever finds it taken goes in. Once a room is full it leaves its place to the next two
 // Rooms that already go on and have a free place are found too, see room.offer: they have places of their own, and all who look knock there now and then
 export const findRoom = async options => (await findAny([options], options)).room;
@@ -240,6 +240,7 @@ function visit(list, choice, signal) {
 async function look({ signal, ...options }, choice) {
   const avoid = [], name = place => placed('find', options, place);
   const wanted = () => { if (signal.aborted) throw new RoomError('closed'); };
+  const until = now() + FIRST;
   let known = false, wait = 1;   // the server has answered, s before it is asked again after it did not
   for (let place = 0; ; place++) {
     if (place === PLACES) { place = 0; await rest(1 + Math.random()); }
@@ -249,8 +250,9 @@ async function look({ signal, ...options }, choice) {
     try { peer = await meet(idOf(options.game, name(place)), options); } catch (e) {
       wanted();
       if (e.cause?.type !== 'unavailable-id') {
-        if (!known) throw e;
-        await rest(wait); wait = Math.min(wait * 2, 30); place = -1;
+        // The free server fails for a moment now and then. A page that may not connect or a computer without a network does not get better by itself
+        if (!known && (e.code !== 'server' || now() > until || navigator.onLine === false)) throw e;
+        await rest(wait * (0.7 + 0.6 * Math.random())); wait = Math.min(wait * 2, known ? 30 : 6); place = -1;
         continue;
       }
     }
