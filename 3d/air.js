@@ -30,7 +30,7 @@ void main() {
     for (int i = 0; i < STEPS; i++) {
       vec3 p = eye + way * size * (float(i) + turn);
       vec3 s = (sunMatrix * vec4(p, 1.0)).xyz;
-      float seen = s.x < 0.0 || s.y < 0.0 || s.x > 1.0 || s.y > 1.0 || s.z > 1.0 ? 1.0 : step(s.z - 0.0015, unpackRGBAToDepth(texture2D(sunMap, s.xy)));
+      float seen = s.x < 0.0 || s.y < 0.0 || s.x > 1.0 || s.y > 1.0 || s.z > 1.0 ? 1.0 : step(s.z - 0.0015, unpackRGBAToDepth(textureLod(sunMap, s.xy, 0.0)));
       lit += seen * exp(-low * max(p.y, 0.0)) * dust(p);
     }
     float k = dot(way, sunWay), g = 0.6;   // dust sends the most light on, the way it came
