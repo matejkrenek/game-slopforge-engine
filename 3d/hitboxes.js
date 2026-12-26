@@ -129,7 +129,7 @@ export function showBody(targets, color) {
   }
   return {
     root,
-    follow() { for (const t of twins) t.matrixWorld.copy(t.userData.of.matrixWorld); },
+    follow() { for (const t of twins) { t.geometry = t.userData.of.geometry; t.matrixWorld.copy(t.userData.of.matrixWorld); } },
     dispose() { root.removeFromParent(); for (const m of materials) m.dispose(); }
   };
 }
