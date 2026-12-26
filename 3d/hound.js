@@ -4,8 +4,10 @@
 // The model stands on its four legs and looks to -Z. Its parts have the names of PARTS: arm, fore and hand are the front leg from the shoulder, the elbow and the wrist down, thigh, shin and foot the back one from the hip, the knee and the hock. `rest` in its extras says where each joint is, m.
 // Every part is turned against that pose, so without a turn it stands as the model does. The neck has no part of its own: the skin bends between the chest and the head
 // one.manner = { hunch: 0 to 1 how low it goes: it sneaks, and when it stands it stares and growls }, one.prey = Vector3 in the world it looks at, one.look = rad up
+// one.mount = null or how it gets onto a thing, see moves/clamber.js: it leaps
 import * as THREE from 'three';
 import { limit } from './joints.js';
+import { LEAP } from './moves/clamber.js';
 import { PARTS } from './puppet.js';
 import { createRagdoll } from './ragdoll.js';
 import { spring } from './spring.js';
@@ -45,11 +47,11 @@ export function createHounds(model, { most = 12, solids = [], onStep = () => {},
   function create() {
     const P = Object.fromEntries(PARTS.map(n => [n, new THREE.Vector3()])), Q = Object.fromEntries(PARTS.map(n => [n, new THREE.Quaternion()])), was = Object.fromEntries(PARTS.map(n => [n, { p: new THREE.Vector3(), q: new THREE.Quaternion() }])), old = Object.fromEntries(PARTS.map(n => [n, { p: new THREE.Vector3(), q: new THREE.Quaternion() }]));
     const S = { x: spring(130, 13), z: spring(130, 13), sink: spring(150, 15), roll: spring(120, 11), pitch: spring(120, 11), yaw: spring(110, 12), headYaw: spring(150, 11), headPitch: spring(150, 11) }, root = new THREE.Quaternion(), neck = new THREE.Quaternion();
-    let doll = null, blow = -1, landed = false, blowing = null, fallen = null, phase = 0, pace = 0, moving = 0, turning = 0, before = 0, low = 0, growls = 0, lame = [0, 0, 0, 0], gaze = 0, lift = 0, time = 0, last = 1 / 60, fade = 1, fading = 0.2, habit = {}, steps = [], restless = 0, down = 0;   // s it lies
+    let doll = null, blow = -1, landed = false, blowing = null, fallen = null, phase = 0, pace = 0, moving = 0, turning = 0, before = 0, low = 0, growls = 0, lame = [0, 0, 0, 0], gaze = 0, lift = 0, time = 0, last = 1 / 60, fade = 1, fading = 0.2, habit = {}, steps = [], restless = 0, stood = null, drops = 0, down = 0;   // s it lies
     const paws = LEGS.map(() => ({ on: false, x: 0, z: 0, ex: 0, ez: 0 }));   // where each paw stands in the world, and how far that is from where it would be in an even step, seen from the dog
     const one = {
       mute: true,       // its mouth is moved here, see face.js for people
-      parts: P, turns: Q, position: new THREE.Vector3(), yaw: 0, scale: 1, vx: 0, vz: 0, look: 0, reach: 0, prey: null, hold: 0, sunk: 0, posture: null, data: {}, climb: 1, gone: new Set(), hits: 0, struck: 0, manner: null, jaw: 0,
+      parts: P, turns: Q, position: new THREE.Vector3(), yaw: 0, scale: 1, vx: 0, vz: 0, look: 0, reach: 0, prey: null, hold: 0, sunk: 0, posture: null, data: {}, climb: 1, mount: null, gone: new Set(), hits: 0, struck: 0, manner: null, jaw: 0,
       frames: Object.fromEntries(PARTS.map(n => [n, new THREE.Matrix4()])),
       get limp() { return !!doll; }, get asleep() { return !!doll?.asleep; }, get striking() { return blow >= 0; }, get speed() { return hypot(one.vx, one.vz); }, get middle() { return P.chest; }, get down() { return !!fallen; },
       get lift() { return lift * one.scale; },   // m it is over the ground in a leap
@@ -103,7 +105,7 @@ export function createHounds(model, { most = 12, solids = [], onStep = () => {},
       reset({ x = 0, y = 0, z = 0, yaw = 0, scale = 1 } = {}) {
         doll = fallen = blowing = null; blow = -1; pace = moving = turning = low = growls = gaze = lift = 0; lame = [0, 0, 0, 0]; before = yaw; fade = 1; phase = random(); time = random() * 9; steps = []; restless = 0; for (const p of paws) { p.on = false; p.ex = p.ez = 0; }
         habit = { tilt: (random() - 0.5) * 0.12, beat: 0.94 + random() * 0.12, breath: 2.4 + random() };
-        Object.assign(one, { yaw, scale, vx: 0, vz: 0, look: 0, reach: 0, prey: null, hold: 0, sunk: 0, data: {}, manner: null, jaw: 0, hits: 0, struck: 0, climb: 1 });
+        Object.assign(one, { yaw, scale, vx: 0, vz: 0, look: 0, reach: 0, prey: null, hold: 0, sunk: 0, data: {}, manner: null, jaw: 0, hits: 0, struck: 0, climb: 1, mount: null }); stood = null; drops = 0;
         one.position.set(x, y, z); one.gone.clear();
         for (const s of Object.values(S)) s.x = s.v = 0;
         pose(1e-3); place();
@@ -164,6 +166,14 @@ export function createHounds(model, { most = 12, solids = [], onStep = () => {},
         front = back = [0, 0, 0];
         if (t >= fallen.time) fallen = null;
       }
+      // Up onto a thing: down on its haunches, a leap, and it lands on its front paws. When the ground is gone from under it, it stretches them down
+      const { mount } = one, sinks = stood === null ? 0 : (stood - one.position.y) / dt;
+      stood = one.position.y; drops += ((!mount && sinks > 1.1 && sinks < 20 ? 1 : 0) - drops) * near(14);
+      if (mount) {
+        const { k } = mount, [go, flies] = LEAP, t = clamp((k - go) / flies), crouch = soft(k / (go * 0.8)) * (1 - soft((k - go) / 0.05)), land = soft((k - go - flies + 0.04) / 0.05) * soft((1 - k) / 0.12), air = soft(t / 0.12) * soft((1 - t) / 0.1);
+        squat = 0.14 * crouch + 0.09 * land; z = 0.07 * crouch; nose = 0.16 * crouch + mix(0.62, -0.25, soft(t)) * air - 0.1 * land; loose = max(loose, air); tuck = mix(-0.2, 0.28, soft(t)) * air;
+        front = [0, mix(0.12, 0.02, t), mix(-0.3, -0.2, t)]; back = [0, mix(-0.04, 0.2, soft(t * 1.4)), mix(0.3, -0.1, soft((t - 0.35) / 0.5))]; neckUp += 0.2 * crouch; jaw = max(jaw, 0.25 * air);
+      } else if (drops > 0.01) { nose -= 0.32 * drops; loose = max(loose, drops); front = [0, -0.04, -0.24]; back = [0, 0.1, 0.14]; }
       if (one.climb < 1) { const k = 1 - one.climb; nose += 0.7 * min(1, k * 1.6); loose = max(loose, min(1, k * 2)); front = [0, 0.1 + 0.07 * sin(time * 13), -0.12]; back = [0, 0, 0.05 * sin(time * 11)]; }
 
       // Legs that are gone, and those that hurt

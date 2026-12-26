@@ -80,6 +80,7 @@ export function createPuppets(scene, model, { most = 24, solids = [], draw = tru
       onStand: null,                // () the trunk and the legs are where they are in this frame, the arms not yet: `shift` can still be changed
       data: {},         // of the game
       frames: Object.fromEntries(PARTS.map(n => [n, new THREE.Matrix4()])),   // where every part is
+      mount: null,      // how it gets onto a thing, see moves/clamber.js. The game brings `position` along by mountAt() of it
       climb: 1,         // less than 1 while it digs itself out of the ground, see moves/undead.js
       gone: new Set(),  // parts that came off: nothing hits them any more
       hits: 0, struck: 0,   // blows it got so far and the power of the last one, for its face
@@ -163,7 +164,7 @@ export function createPuppets(scene, model, { most = 24, solids = [], draw = tru
     one.reset = ({ x = 0, y = 0, z = 0, yaw = 0, scale = 1, color = '#fff', blend = 0 } = {}) => {
       if (blend) for (const n of PARTS) { old.p[n].copy(P[n]); old.q[n].copy(Q[n]); }
       doll = fallen = blowing = null; fade = 1; blow = -1; undead.reset(); near = moving = haste = 0; phase = Math.random() * 6; step = Math.floor(phase / PI);
-      one.position.set(x, y, z); one.yaw = yaw; one.scale = scale; one.color.set(color); one.vx = one.vz = one.look = one.reach = one.hold = one.sunk = one.over = one.leaps = roll = 0; one.data = {}; one.manner = one.prey = null; one.jaw = one.hits = one.struck = 0; one.climb = 1; one.gone.clear(); one.posture = one.brushed = null; one.raised.R.set(0, 0, 0); one.raised.L.set(0, 0, 0); body.clear();
+      one.position.set(x, y, z); one.yaw = yaw; one.scale = scale; one.color.set(color); one.vx = one.vz = one.look = one.reach = one.hold = one.sunk = one.over = one.leaps = roll = 0; one.data = {}; one.manner = one.prey = one.mount = null; one.jaw = one.hits = one.struck = 0; one.climb = 1; one.gone.clear(); one.posture = one.brushed = null; one.raised.R.set(0, 0, 0); one.raised.L.set(0, 0, 0); body.clear();
       for (const s of Object.values(S)) s.x = s.v = 0;
       flinch.clear(); one.given = null;
       const rnd = k => (Math.random() * 2 - 1) * k;
@@ -322,7 +323,7 @@ export function createPuppets(scene, model, { most = 24, solids = [], draw = tru
     for (const s of ['R', 'L']) for (const n of LEGS) { hips[s].P[n] = P[`${n}_${s}`]; hips[s].Q[n] = Q[`${n}_${s}`]; }
     const first = ['R', 'L'].flatMap(s => LEGS.map(n => ({ at: P[`${n}_${s}`], turn: Q[`${n}_${s}`], p: new THREE.Vector3(), q: new THREE.Quaternion() })));
     function human() {
-      const k = one.scale, floor = one.position.y - (one.posture?.above ?? 0) * +!!one.posture?.air;
+      const k = one.scale, floor = one.position.y - (one.posture?.above ?? 0) * +!!one.posture?.air - (one.mount ? 9 : 0);
       sized.upper = UPPER * k; sized.lower = LOWER * k; sized.sole = ANKLE * k; sized.heel = 0.055 * k; sized.ball = 0.135 * k;
       for (const f of first) { f.p.copy(f.at); f.q.copy(f.turn); }
       for (let turn = 0; ; turn++) {
