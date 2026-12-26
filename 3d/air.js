@@ -79,11 +79,12 @@ export function createAir() {
   const eye = new THREE.Vector3(), at = new THREE.Vector3(), to = new THREE.Vector3(), near = [], away = new Map(), byDistance = (a, b) => away.get(a) - away.get(b);
   return {
     materials: [march, spread],
+    steps(n) { if (n && march.defines.STEPS !== n) { march.defines.STEPS = n; march.needsUpdate = true; } },
     // Reads the lights of the scene. False = there is nothing to be seen in the air
     ready(look, lights, camera, distances, steps) {
       if (!look || !steps) return false;
       const { beams = 1, lamps = 1, thick = 0.008, low = 0, reach = 30, tint = '#ffffff' } = look;
-      if (march.defines.STEPS !== steps) { march.defines.STEPS = steps; march.needsUpdate = true; }
+      this.steps(steps);
       const y = Math.tan(camera.getEffectiveFOV() * Math.PI / 360);
       u.lens.value.set(y * camera.aspect, y, 0, 0); u.view.value.copy(camera.matrixWorld); u.distances.value = distances;
       u.thick.value = thick; u.low.value = low; u.reach.value = reach; u.tint.value.set(tint); u.time.value = performance.now() / 1000 % 3600;

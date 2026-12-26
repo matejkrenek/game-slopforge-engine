@@ -9,6 +9,7 @@ import { CUES, ROOMS, TAKES, createBag, heard, plan, settle } from './adaptive.j
 import { createRinging } from './ringing.js';
 import { RATE, render } from './synth.js';
 import { sounds } from './sounds.js';
+import { later } from '../lib/pace.js';
 import { openStore } from '../lib/store.js';
 import { onSound, sharedAudio, soundAllowed } from './allowed.js';
 
@@ -28,13 +29,19 @@ export const isCue = c => c?.kind === 'cue' && typeof c.id === 'string' && Array
 
 // Echo of a room, computed and always the same for the same room.
 // A room with a size has true reflections from its walls, for ears at `at`, and then a tail: bass rings longer than treble
-const echoes = new WeakMap();   // of a room, by the rate: it takes a moment to compute and every sampler asks for the same one
-function echo(ctx, room) {
-  const known = echoes.get(room) ?? {};
+const echoes = new WeakMap();   // of a room, by the rate, { buffer, wait }: it takes a tenth of a second to compute and every sampler asks for the same one
+// done(buffer) = once it is there. A page that plays computes it a little at a time and has no echo until then, now = at once
+function echo(ctx, room, done, now) {
+  const known = echoes.get(room) ?? {}, one = known[ctx.sampleRate] ??= { buffer: null, wait: null };
   echoes.set(room, known);
-  return known[ctx.sampleRate] ??= compute(ctx, room);
+  if (one.buffer) return done(one.buffer);
+  const end = buffer => { one.buffer ??= buffer; for (const f of one.wait?.splice(0) ?? []) f(one.buffer); };
+  if (now) { let step; for (const work = compute(ctx, room); !(step = work.next()).done;); end(step.value); return done(one.buffer); }
+  if (one.wait) { one.wait.push(done); return; }
+  one.wait = [done];
+  later(function* () { end(yield* compute(ctx, room)); }());
 }
-function compute(ctx, room) {
+function* compute(ctx, room) {
   const rate = ctx.sampleRate, n = Math.max(1, Math.ceil(room.time * 1.3 * rate)), buffer = ctx.createBuffer(2, n, rate);
   const [W, H, L] = room.size ?? [], [X, Y, Z] = room.at ?? [W / 2, H * 0.6, L / 2], full = room.size ? 0.035 * Math.cbrt(W * H * L) / 6 : 0.02;   // s until the tail is dense
   let energy = 0;
@@ -46,6 +53,7 @@ function compute(ctx, room) {
     const begin = Math.round((room.first[0] ?? 0) / 1000 * rate), k1 = 1 - Math.exp(-2 * Math.PI * 350 / rate), k2 = 1 - Math.exp(-2 * Math.PI * room.tone / rate);
     let low = 0, mid = 0;
     for (let i = begin; i < n; i++) {
+      if (!(i % 4096)) yield;
       const t = i / rate, x = rnd();
       low += (x - low) * k1; mid += (x - mid) * k2;
       d[i] = (low * 2.2 * Math.exp(-6.9 * t / (room.time * 1.3)) + (mid - low) * Math.exp(-6.9 * t / room.time) + (x - mid) * 0.35 * Math.exp(-6.9 * t / (room.time * 0.4))) * Math.min(1, (i - begin) / (full * rate)) * Math.min(1, (n - i) / (0.05 * rate));
@@ -55,6 +63,7 @@ function compute(ctx, room) {
     let sum = 0;
     for (const v of d) sum += v * v;
     const tail = Math.sqrt(sum), early = [];
+    yield;
     if (room.size) {
       const R = 5, image = (i, size, at) => (i % 2 ? (i + 1) * size - 2 * at : i * size);   // how far the mirrored source is from the ears
       for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) for (let k = -2; k <= 2; k++) {
@@ -105,7 +114,8 @@ export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random
   function putRoom() {
     const r = ROOMS[place];
     wet.gain.value = r.wet;
-    send.buffer = r.time > 0 ? echo(ctx, r) : null;
+    send.buffer = null;
+    if (r.time > 0) echo(ctx, r, buffer => { if (r === ROOMS[place]) send.buffer = buffer; }, !!given);
   }
   // Sounds of one bus are held down together. The echo goes through the bus as well
   function bus(name = 'weapon') {

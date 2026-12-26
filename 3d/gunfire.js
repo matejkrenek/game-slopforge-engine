@@ -29,9 +29,11 @@ export function spareLamps(scene, count) {
   for (let i = 0; i < count; i++) { const lamp = new THREE.PointLight('#ffffff', 0, 0, 2); lamps.push(lamp); scene.add(lamp); }
 }
 
-// The lamp of one who shoots: all of the weapons that one person has share it, because only one of them fires, so another weapon is never another light in the scene
+// The lamp of one who shoots: all of the weapons that one person has share it, because only one of them fires, so another weapon is never another light in the scene.
+// Everybody seen from the outside shares one lamp of the scene, it belongs to the last shot. Another fighter is then never another light either: that would make all programs of the scene again, many seconds on some cards
 const flashes = new WeakMap();
-export function flashOf(person, scene) {
+export function flashOf(person, scene, outside = false) {
+  if (outside) person = scene;
   if (!flashes.has(person)) { const lamp = scene.userData.lamps?.pop() ?? new THREE.PointLight('#ffffff', 0, 0, 2); scene.add(lamp); flashes.set(person, lamp); }
   return flashes.get(person);
 }
