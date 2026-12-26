@@ -58,6 +58,8 @@ export function createPuppets(scene, model, { most = 24, solids = [], draw = tru
       parts: P, turns: Q, position: new THREE.Vector3(), yaw: 0, scale: 1, color: new THREE.Color(), vx: 0, vz: 0,
       look: 0,          // radians the head is turned up
       reach: 0,         // 0 to 1: arms stretched out in front, for one that is nearly there
+      prey: null,       // Vector3 in the world: what one with a manner reaches for and gets hold of, see moves/undead.js
+      hold: 0,          // 0 to 1: it holds that and does not let go
       sunk: 0,          // metres under the floor, to hide one that lies there
       // How a person stands: { eyes: Vector3 where the eyes are in the world, pitch: how far up they look, lean: -1 left to 1 right, crouch, slide, aim, carry: 0 to 1, grip: m the right wrist is in front of the eyes, air: true off the ground, vy (m/s) and above (m over what is under the feet) meanwhile,
       // gait: from person.js, arms: null or { R: { elbow, wrist, palm }, L } in the world, before `shift` }. The body hangs under the eyes, the legs reach the ground from there, see moves/body.js
@@ -144,7 +146,7 @@ export function createPuppets(scene, model, { most = 24, solids = [], draw = tru
     });
     one.reset = ({ x = 0, z = 0, yaw = 0, scale = 1, color = '#fff' } = {}) => {
       doll = fallen = blowing = null; fade = 1; blow = -1; undead.reset(); near = moving = haste = 0; phase = Math.random() * 6; step = Math.floor(phase / PI);
-      one.position.set(x, 0, z); one.yaw = yaw; one.scale = scale; one.color.set(color); one.vx = one.vz = one.look = one.reach = one.sunk = 0; one.data = {}; one.manner = null; one.jaw = 0; one.climb = 1; one.gone.clear(); one.posture = one.brushed = null; one.raised.R.set(0, 0, 0); one.raised.L.set(0, 0, 0); body.clear();
+      one.position.set(x, 0, z); one.yaw = yaw; one.scale = scale; one.color.set(color); one.vx = one.vz = one.look = one.reach = one.hold = one.sunk = 0; one.data = {}; one.manner = one.prey = null; one.jaw = 0; one.climb = 1; one.gone.clear(); one.posture = one.brushed = null; one.raised.R.set(0, 0, 0); one.raised.L.set(0, 0, 0); body.clear();
       for (const s of Object.values(S)) s.x = s.v = 0;
       flinch.clear(); one.given = null;
       const rnd = k => (Math.random() * 2 - 1) * k;
