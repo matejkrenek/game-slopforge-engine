@@ -85,7 +85,7 @@ export function createUndead({ at, P, Q, along, hip, upper, lower, ankle, parent
   function count(step, late, stepped) { const now = phase / (2 * PI), n = floor(now) + floor(now - late); if (n !== round) { const good = floor(now) !== floor((phase - step) / (2 * PI)); round = n; stepped(good); } }
 
   function walk(one, dt, { habit, speed, gx, gz, blow, look, step: stepped }) {
-    const m = one.manner, limp = abs(m.limp ?? 0), bad = (m.limp ?? 0) < 0 ? -1 : 1, wild = m.wild ?? 0.2, climb = one.climb ?? 1, sway = m.sway ?? 0.5, stiff = m.stiff ?? 0.5, droop = (m.droop ?? 0.3) * (1 - 0.6 * near), side = habit.hand;
+    const m = one.manner, limp = abs(m.limp ?? 0), bad = (m.limp ?? 0) < 0 ? -1 : 1, wild = m.wild ?? 0.2, climb = one.climb ?? 1, sway = m.sway ?? 0.5, stiff = m.stiff ?? 0.5, droop = (m.droop ?? 0.3) * (1 - 0.6 * near) * (1 - (one.hold ?? 0)), side = habit.hand;
     runs += ((m.gait === 'run' ? 1 : 0) - runs) * ease(dt, 9);
     const run = runs, lame = limp * (1 - run);
     moving += (min(1, speed / (m.gait === 'run' ? 1.6 : 0.5)) - moving) * ease(dt, 7);
@@ -121,9 +121,10 @@ export function createUndead({ at, P, Q, along, hip, upper, lower, ankle, parent
     }
     y = -Math.log(y / weight) / SOFT;
     // The trunk falls onto the dead leg and is thrown to the front to haul it
-    const lean = (m.hunch ?? 0.2) + run * 0.12 * moving + 0.17 * haul + 0.07 * near + out * (0.42 * slam + 0.26 * swipe + 0.3 * grab + 0.34 * spit) - back * (0.38 * slam + 0.14 * swipe + 0.2 * grab + 0.42 * spit) - on * scream * 0.32 + tug * 0.08 + clings * 0.3 + bites * (0.16 * out - 0.16 * back) + tears * 0.55;
+    // Who holds somebody stands up straight, face to face
+    const lean = mix(m.hunch ?? 0.2, 0.1, held0) + run * 0.12 * moving + 0.17 * haul + 0.07 * near * (1 - held0) + out * (0.42 * slam + 0.26 * swipe + 0.3 * grab + 0.34 * spit) - back * (0.38 * slam + 0.14 * swipe + 0.2 * grab + 0.42 * spit) - on * scream * 0.32 + tug * 0.08 + bites * (0.15 * out - 0.1 * back) + tears * 0.55;
     const quick = hip - 0.035 - 0.05 * lean - 0.08 * moving - (1 - abs(sin(phase))) * 0.05 * moving + abs(sin(phase)) * 0.045 * moving;   // it runs with bent knees and leaves the ground
-    y = mix(y - 0.004 - 0.014 * max(0, lean) - 0.028 * falls, quick, run) - out * 0.05 * slam - 0.16 * tears;
+    y = mix(y - 0.004 - 0.014 * max(0, lean) - 0.028 * falls + 0.012 * held0, quick, run) - out * 0.05 * slam - 0.16 * tears;
     const surge = -(0.012 + 0.03 * lame) * sin(a - 2 * PI * 0.72) * moving * (1 - run), aside = -bad * over * (0.02 + 0.02 * sway + 0.02 * lame) * moving * (1 - run * 0.6), idle = drift(time * 1.2, seed) * mix(0.07, 0.015, moving) * sway;
     P.pelvis.set(aside + idle - limp * bad * 0.03 * (1 - moving), y, surge - 0.02 * lean - 0.05 * out * (grab + swipe) + 0.03 * tug + 0.1 * tears);
     const swing = cos(a) * -bad * moving, tilt = follow(S.roll, bad * (over * (0.05 * sway + 0.07 * lame) * moving - 0.15 * falls + 0.06 * haul) * (1 - run) + (drift(time * 0.7, seed + 2) * 0.05 - idle * 1.6) * sway, dt), bow = follow(S.pitch, lean + drift(time * 0.9, seed + 11) * 0.07 * (1 - moving), dt), hike = bad * (0.05 * lame * moving + 0.07 * haul + 0.05 * falls);
@@ -133,7 +134,7 @@ export function createUndead({ at, P, Q, along, hip, upper, lower, ankle, parent
     // The head hangs and rolls after the steps, the eyes stay on whoever it is after
     const neck = (m.neck ?? habit.tilt * 1.9) * (1 - 0.35 * near);
     S.nod.step(dt); follow(S.loll, neck - tilt * 0.7 + drift(time * 0.6, seed + 5) * 0.1, dt);
-    turn('head', bow * (1 - 0.35 * droop) + habit.lean + one.look - 0.34 * droop + S.nod.x + 0.1 * near - back * 0.1 * slam - out * 0.3 * spit - out * 0.12 * grab + back * 0.25 * grab - snap * 0.22 + bites * (0.34 * back - 0.06 * out) - 0.06 * clings + on * scream * 0.42 + back * spit * 0.35,
+    turn('head', bow * (1 - 0.35 * droop) + habit.lean + one.look - 0.34 * droop + S.nod.x + 0.1 * near * (1 - held0) - back * 0.1 * slam - out * 0.3 * spit - out * 0.12 * grab + back * 0.25 * grab - snap * 0.22 + bites * (0.34 * back - 0.06 * out) + on * scream * 0.42 + back * spit * 0.35,
       swing * 0.1 - twist * 0.8 + look + drift(time * 0.9, seed + 4) * 0.22 * (1 - near) + S.jerkY.x + got * 0.2 * sin(since * 23) + clings * 0.05 * tug + bites * out * (0.12 * sin(t * 26) - side * 0.3), S.loll.x + S.jerkZ.x + got * side * 0.3 + clings * bad * -0.22 + bites * out * side * 0.4);
 
     // --- Arms
