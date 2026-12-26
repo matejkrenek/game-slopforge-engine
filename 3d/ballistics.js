@@ -17,6 +17,7 @@ export function aimed(from, sight, { speed, zero = 10, drag = 0 }) {
 }
 
 // drag = share of the speed lost per metre, bullet = { mass in kg, radius in m }, look = object shown in place of a bullet when the time is slow enough to see it
+// bullet.stays = true: it goes through nothing, the first thing it meets stops it, bullet.seen = true: it is large and slow enough to be seen at any time, such as a grenade
 export function createBallistics({ drag = 0.0029, bullet = { mass: 0.008, radius: 0.0045 }, reach = 200, onHit = () => {}, look = null, parent = null, random = Math.random } = {}) {
   const targets = [], live = [], info = new Map(), spare = [];
   const bullets = {
@@ -85,7 +86,7 @@ export function createBallistics({ drag = 0.0029, bullet = { mass: 0.008, radius
     }
     b.age += all;
     // At the real speed nobody sees a bullet
-    const seen = look && parent && !b.dead && b.gone - before < 0.7;
+    const seen = look && parent && !b.dead && (bullet.seen || b.gone - before < 0.7);
     if (!seen) { hide(b); return; }
     b.object ??= spare.pop() ?? parent.add(look.clone(true)).children.at(-1);
     b.object.visible = true;
@@ -97,7 +98,8 @@ export function createBallistics({ drag = 0.0029, bullet = { mass: 0.008, radius
     const { surface, through, hollow, onHit: own } = info.get(object), way = step.clone().normalize(), matter = MATTER[surface], known = !!end;
     b.gone += distance;
     let left = 0, back = null;
-    if (through !== null) left = speed * (typeof through === 'function' ? through() : through);
+    if (bullet.stays) left = 0;
+    else if (through !== null) left = speed * (typeof through === 'function' ? through() : through);
     else if (matter) {
       back = end ?? behind(object, point, way, hollow ? Infinity : matter.most);
       if (hollow && !known) end = { far: hollow / Math.max(0.2, -normal.dot(way)), normal: normal.clone().negate() };
