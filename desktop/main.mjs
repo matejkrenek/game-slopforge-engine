@@ -18,6 +18,11 @@ app.commandLine.appendSwitch('force_high_performance_gpu');   // laptops with tw
 // Without WebGL 2 there is no picture at all: cards that Chromium does not trust are tried anyway, and the processor draws where there is none
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
 app.commandLine.appendSwitch('enable-unsafe-swiftshader');
+// What was left from the last time: whether the window fills the screen and whether pictures wait for the screen. The second one can be changed only here, before Chromium starts
+const STATE = join(app.getPath('userData'), 'window.json'), kept = () => { try { return JSON.parse(readFileSync(STATE, 'utf8')); } catch { return {}; } };
+const keep = what => { try { writeFileSync(STATE, JSON.stringify({ ...kept(), ...what })); } catch (e) { console.error(e); } };
+const free = !!kept().free;
+if (free) for (const name of ['disable-frame-rate-limit', 'disable-gpu-vsync']) app.commandLine.appendSwitch(name);
 app.commandLine.appendSwitch('disable-component-update');   // Steam updates the app, Chromium must not download anything
 // The overlay of Steam draws into the program it has started, so the picture has to be made there and not in a process of its own
 if (process.platform === 'win32' && process.env.SteamAppId) app.commandLine.appendSwitch('in-process-gpu');
@@ -43,9 +48,7 @@ async function serve(request) {
 }
 
 // --- The window ---
-const STATE = join(app.getPath('userData'), 'window.json');
 let win = null, crashed = -Infinity;
-const kept = () => { try { return JSON.parse(readFileSync(STATE, 'utf8')); } catch { return {}; } };
 const setFull = yes => win?.setFullScreen(!!yes);
 
 function open() {
@@ -58,7 +61,7 @@ function open() {
   win.once('ready-to-show', () => win.show());
   for (const [event, full] of [['enter-full-screen', true], ['leave-full-screen', false]]) win.on(event, () => {
     page.send('fullscreen', full);
-    try { writeFileSync(STATE, JSON.stringify({ fullscreen: full })); } catch (e) { console.error(e); }
+    keep({ fullscreen: full });
   });
   page.on('before-input-event', (e, key) => {
     if (key.type !== 'keyDown' || key.isAutoRepeat) return;
@@ -95,6 +98,8 @@ async function smoke(page) {
   app.exit(wrong.length ? 1 : 0);
 }
 
+ipcMain.on('is-free', answer(() => ({ now: free, next: !!kept().free })));
+ipcMain.on('set-free', (e, yes) => keep({ free: !!yes }));
 ipcMain.on('is-fullscreen', answer(() => win?.isFullScreen() ?? false));
 ipcMain.on('set-fullscreen', (e, yes) => setFull(yes));
 ipcMain.on('quit', () => win?.close());

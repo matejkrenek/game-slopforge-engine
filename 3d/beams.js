@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 
 const FAR = 80, PANES = 3, { min, max } = Math;   // m a beam goes, sheets of glass it goes through
-const COMMON = { transparent: true, depthWrite: false, toneMapped: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide };
+const COMMON = { transparent: true, forceSinglePass: true, depthWrite: false, toneMapped: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide };
 const flat = new THREE.PlaneGeometry(2, 2), at = new THREE.Vector3(), eye = new THREE.Vector3(), size = new THREE.Vector2();
 
 // Never thinner than a pixel: then it only gets weaker, so it does not blink

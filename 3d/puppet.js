@@ -48,6 +48,9 @@ export function createPuppets(scene, model, { most = 24, solids = [], draw = tru
     return o;
   });
   const unseen = new THREE.MeshBasicMaterial({ visible: false }), list = [], spare = [];
+  // What bullets hit is never drawn and puts itself where it belongs, so nothing that walks through the scene has to look at every one of them
+  const boxes = new THREE.Group();
+  boxes.visible = false; boxes.updateMatrixWorld = () => {}; scene.add(boxes);
   function create() {
     const P = Object.fromEntries(PARTS.map(n => [n, new THREE.Vector3()])), Q = Object.fromEntries(PARTS.map(n => [n, new THREE.Quaternion()])), was = Object.fromEntries(PARTS.map(n => [n, { p: new THREE.Vector3(), q: new THREE.Quaternion() }]));
     const S = Object.fromEntries(['turn'].map(n => [n, spring(90, 11)])), root = new THREE.Quaternion(), foot = new THREE.Vector3(), knee = new THREE.Vector3(), bend = new THREE.Vector3();
@@ -145,7 +148,7 @@ export function createPuppets(scene, model, { most = 24, solids = [], draw = tru
     one.targets = PARTS.map(n => {
       const o = new THREE.Mesh(meshOf(n).geometry, unseen);
       o.matrixAutoUpdate = false; o.userData = { part: n, puppet: one };
-      scene.add(o);
+      boxes.add(o);
       return o;
     });
     // blend = s in which the pose it has now, such as that of a limp one, goes over into the next one, 0 = at once

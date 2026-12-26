@@ -280,7 +280,9 @@ export function createPicture(canvas, { quality = 'high', details, lighting = fa
     renderer.render(sheet, flat);
   };
   const setLens = (v, c) => { const y = Math.tan(c.getEffectiveFOV() * Math.PI / 360); v.set(y * c.aspect, y, c.near, c.far); };
-  const sized = (scene, side) => { lights.length = 0; depth.clear(); scene.traverse(o => {
+  // Only through what is seen, a hidden group is not looked into
+  const each = (o, does) => { if (!o.visible) return; does(o); const { children } = o; for (let i = 0; i < children.length; i++) each(children[i], does); };
+  const sized = (scene, side) => { lights.length = 0; depth.clear(); each(scene, o => {
     if (o.isMesh) { leaveEmpty(o); depth.gather(o); }
     if (!o.isLight) return;
     lights.push(o);
