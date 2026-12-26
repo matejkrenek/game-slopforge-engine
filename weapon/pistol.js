@@ -49,7 +49,7 @@ export function feelOf(spec, s) {
     slideSpeed: s.off.slide ? 0 : Math.abs(s.slide.v) / S.kick,
     magazine: m && !m.seated ? 1 - clamp(m.depth / M.length, 0, 1) : 0,
     magazineSpeed: m && !m.seated ? Math.abs(m.v) / M.fast : 0,
-    magazineLoad: m ? m.mag.state.rounds.length / M.rounds : 0
+    magazineLoad: m ? Math.min(1, m.mag.state.rounds.length / M.rounds) : 0
   };
 }
 
@@ -327,7 +327,8 @@ export function createPistol(spec, { bus = createBus(), random = Math.random, st
     on: bus.on,
     // Moves the time by dt seconds, whatever the frame rate, always by the same small steps
     update(dt) { debt += dt; while (debt >= STEP - 1e-9) { step(STEP); debt -= STEP; } },
-    magazine(rounds) { return createMagazine(M, { rounds, bus, clock: () => s.t }); },
+    extra: 0,   // how many more rounds than `magazine.rounds` fit into every magazine made from now on
+    magazine(rounds) { return createMagazine(M, { rounds, room: M.rounds + weapon.extra, bus, clock: () => s.t }); },
 
     // ---- trigger: x in mm, speed in mm/s ----
     pull(x = T.travel, speed = T.pull) {

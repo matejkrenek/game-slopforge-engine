@@ -51,7 +51,8 @@ export function startWallrun(kind, { box, nx, nz, d, top, x, z, side, ahead }, {
 }
 // m/s up at the beginning, vy = what is left of the jump
 export const riseOf = ({ kind, vary }, vy) => clamp(vy, kind.rise * 0.65, kind.rise) * (1 + 0.05 * vary[1]);
-export const pullOf = ({ t, time }) => WALL.pull + (WALL.late - WALL.pull) * clamp((t / time - 0.55) / 0.45, 0, 1) ** 2;
+// light = share of it that is left, for a game where somebody can run longer: state.time and state.light can be changed in person.onWallRun
+export const pullOf = ({ t, time, light = 1 }) => light * (WALL.pull + (WALL.late - WALL.pull) * clamp((t / time - 0.55) / 0.45, 0, 1) ** 2);
 // One step of its clock for somebody at x, y, z whose controls go (wx, wz). false = it is over. led = the place comes from elsewhere, so it ends elsewhere too
 export function stepWallrun(s, dt, walls, { x, y, z, wx = 0, wz = 0, v, led = false }) {
   s.t += dt;

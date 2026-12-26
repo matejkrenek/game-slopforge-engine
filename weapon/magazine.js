@@ -6,24 +6,24 @@ let made = 0;
 export const makeRound = () => ({ id: ++made, kind: 'live' });
 const DEEP = 0.85;   // how far a round must be pressed to fit under the lips
 
-// spec = spec.magazine of the weapon. bus and clock are shared with the weapon, so that its journal knows about the magazine too
-export function createMagazine(spec, { rounds = 0, bus = createBus(), clock = () => 0 } = {}) {
+// spec = spec.magazine of the weapon, room = how many rounds fit in, more than `spec.rounds` are only counted, its model does not show them. bus and clock are shared with the weapon, so that its journal knows about the magazine too
+export function createMagazine(spec, { rounds = 0, room = spec.rounds, bus = createBus(), clock = () => 0 } = {}) {
   const say = (name, data) => bus.emit(name, { t: clock(), ...data });
   const state = {
-    rounds: Array.from({ length: Math.min(rounds, spec.rounds) }, makeRound),
+    rounds: Array.from({ length: Math.min(rounds, room) }, makeRound),
     rise: 0,        // the column is this much of one round lower than it will be, 0 = at rest
     hand: null      // the round being pressed in: { round, press: 0 to 1, tuck: 0 to 1 }
   };
   let slips = 0;
-  const load = () => (state.rounds.length + 1) / spec.rounds;   // the spring is stiffer with every round
+  const load = () => Math.min(1, (state.rounds.length + 1) / room);   // the spring is stiffer with every round
   return {
     state, spec,
     get count() { return state.rounds.length; },
-    get full() { return state.rounds.length >= spec.rounds; },
+    get full() { return state.rounds.length >= room; },
     get load() { return load(); },
     offer(round = makeRound()) {
       if (state.hand) return false;
-      if (state.rounds.length >= spec.rounds) { say('refused', { what: 'round', why: 'full' }); return false; }
+      if (state.rounds.length >= room) { say('refused', { what: 'round', why: 'full' }); return false; }
       state.hand = { round, press: 0, tuck: 0 };
       say('round-offer', { count: state.rounds.length });
       return true;
@@ -45,7 +45,7 @@ export function createMagazine(spec, { rounds = 0, bus = createBus(), clock = ()
       const force = load();
       state.rounds.push(h.round);
       state.hand = null;
-      say('round-in', { count: state.rounds.length, full: state.rounds.length >= spec.rounds, speed, force, precision: 1 / (1 + slips) });
+      say('round-in', { count: state.rounds.length, full: state.rounds.length >= room, speed, force, precision: 1 / (1 + slips) });
       slips = 0;
     },
     // The thumb is gone. A round that is not under the lips jumps out, it is returned

@@ -275,7 +275,8 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     weapon, nodes, hands, skin, coat, beam,
     get device() { return can; },
     // What everything on it does to recoil and spread together: `stats` of the options and the device on the muzzle, see helpOf() in afterkick.js. Read at every shot, so the numbers may change
-    get help() { return helpOf([can && { rise: can.rise, shove: can.shove, spread: can.spread }, ...[...attached.values()].filter(a => a.option.on !== false).map(a => a.option.stats)]); },
+    get help() { return helpOf([can && { rise: can.rise, shove: can.shove, spread: can.spread }, ...[...attached.values()].filter(a => a.option.on !== false).map(a => a.option.stats), firearm.boost]); },
+    boost: null,   // the same stats for something that is not on the weapon, such as a skill of the player, null = nothing
     get radius() { return shooting.pellets?.mark ?? shooting.pellets?.radius ?? C.radius; }, bullet, outside, root: gun.root,   // radius = of a hole it makes, m, bullet = { mass, radius }, outside = somebody else holds it
     recoil, climb, gunfire, bullets, bodies, marks, holes,
     // A magazine on its way to the weapon: { magazine: from weapon.magazine(), at: [x, y, z] metres from the place where it goes in, turn: [x, y, z] radians }, null = none.
