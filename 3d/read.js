@@ -8,11 +8,20 @@ export function bytes(base64) {
   for (let i = 0; i < out.length; i++) out[i] = text.charCodeAt(i);
   return out;
 }
-// Raw deflate, as tools/pack.mjs leaves it
-const inflate = async data => new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
-async function pack(gltf) {
-  const pad = n => (n + 3) & ~3, { slim } = gltf, data = bytes(slim ? slim.data : gltf.buffers[0].uri.split(',')[1]), bin = slim ? fromSlim(gltf, slim.deflated ? await inflate(data) : data) : data;
-  const text = new TextEncoder().encode(JSON.stringify({ ...gltf, slim: undefined, buffers: [{ ...gltf.buffers[0], uri: undefined }] })), start = 20 + pad(text.length);
+const inflate = async data => new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
+// tools/pack.mjs leaves a model as <name>.gltf.png: the lines of that picture are the text, geometry and pictures one after another (tools/picture-file.mjs). Taken out by hand, a canvas may change colours.
+// Returns { gltf, data = what follows the text }
+export async function open(file) {
+  const view = new DataView(file.buffer, file.byteOffset, file.byteLength), width = view.getUint32(16), rows = view.getUint32(20), packed = [];
+  for (let at = 8; at < file.length;) { const size = view.getUint32(at); if (view.getUint32(at + 4) === 0x49444154) packed.push(file.subarray(at + 8, at + 8 + size)); at += size + 12; }   // IDAT
+  const lines = await inflate(new Blob(packed)), all = new Uint8Array(width * rows);
+  for (let i = 0; i < rows; i++) all.set(lines.subarray(i * (width + 1) + 1, (i + 1) * (width + 1)), i * width);
+  const length = new DataView(all.buffer).getUint32(0, true);
+  return { gltf: JSON.parse(new TextDecoder().decode(all.subarray(4, 4 + length))), data: all.subarray(4 + length) };
+}
+function pack(gltf, inside) {
+  const pad = n => (n + 3) & ~3, { slim } = gltf, data = inside ?? bytes(slim ? slim.data : gltf.buffers[0].uri.split(',')[1]), bin = slim ? fromSlim(gltf, data) : data;
+  const text = new TextEncoder().encode(JSON.stringify({ ...gltf, slim: undefined, inside: undefined, buffers: [{ ...gltf.buffers[0], uri: undefined }] })), start = 20 + pad(text.length);
   const glb = new Uint8Array(start + 8 + pad(bin.length)), view = new DataView(glb.buffer);
   glb.fill(32, 20, start);   // JSON is padded by spaces
   glb.set(text, 20);
@@ -22,18 +31,19 @@ async function pack(gltf) {
   view.setUint32(start + 4, 0x004e4942, true);   // BIN chunk
   return glb.buffer;
 }
+const base64 = data => { let text = ''; for (let i = 0; i < data.length; i += 8192) text += String.fromCharCode(...data.subarray(i, i + 8192)); return btoa(text); };
 // Takes the pictures out of a model and says what each material had, as { <name of a material>: { map, normalMap, ... } } of { key, id = <file>-<name of the picture>, url or blob }. Leaves the model as it is when a material has anything more than that
 const only = (o, keys) => !o || Object.keys(o).every(k => keys.includes(k));
 const besideIt = url => ({ key: url, id: url.split('/').pop().replace(/\.\w+$/, ''), url });
-function strip(gltf, url) {
-  const sources = {}, base = new URL('.', url), { textures = [], images = [], materials = [] } = gltf, file = new URL(url).pathname.split('/').pop().replace(/\.gltf\.json$/, '');
+function strip(gltf, url, data) {
+  const sources = {}, base = new URL('.', url), { textures = [], images = [], materials = [] } = gltf, file = new URL(url).pathname.split('/').pop().replace(/\.gltf\.\w+$/, '');
   const plain = t => only(t, ['index', 'texCoord']) && !t?.texCoord;
-  if (!images.length || images.some(i => !i.uri) || new Set(materials.map(m => m.name)).size < materials.length) return {};
+  if (!images.length || images.some(i => !i.uri && !i.inside) || new Set(materials.map(m => m.name)).size < materials.length) return {};
   if (!materials.every(m => plain(m.normalTexture) && plain(m.occlusionTexture) && !m.emissiveTexture && !m.extensions && plain(m.pbrMetallicRoughness?.baseColorTexture) && plain(m.pbrMetallicRoughness?.metallicRoughnessTexture))) return {};
   const source = at => {
     if (!at) return null;
-    const t = textures[at.index], { uri, name } = images[t.extensions?.EXT_texture_webp?.source ?? t.source], [, type, data] = uri.match(/^data:([^;]+);base64,([^]*)$/) ?? [];
-    return data ? { key: `${url} ${name}`, id: `${file}-${name}`, blob: new Blob([bytes(data)], { type }) } : besideIt(new URL(uri, base).href);
+    const t = textures[at.index], { uri, name, mimeType, inside } = images[t.extensions?.EXT_texture_webp?.source ?? t.source], [, type, text] = uri?.match(/^data:([^;]+);base64,([^]*)$/) ?? [];
+    return inside || text ? { key: `${url} ${name}`, id: `${file}-${name}`, blob: new Blob([inside ? data.slice(...inside) : bytes(text)], { type: type ?? mimeType }) } : besideIt(new URL(uri, base).href);
   };
   for (const m of materials) {
     const p = m.pbrMetallicRoughness ?? {}, rough = source(p.metallicRoughnessTexture);
@@ -65,8 +75,10 @@ export function fromSlim({ slim: { size, parts } }, bytes) {
 export async function read(url) {
   const r = await fetch(url);
   if (!r.ok) throw new Error(`${url} HTTP ${r.status}`);
-  const gltf = await r.json(), sources = strip(gltf, url);
-  return { glb: gltf.slim || gltf.buffers?.length === 1 && gltf.buffers[0].uri?.startsWith('data:') ? await pack(gltf) : JSON.stringify(gltf), sources };
+  const { gltf, data } = url.endsWith('.png') ? await open(new Uint8Array(await r.arrayBuffer())) : { gltf: await r.json() }, sources = strip(gltf, url, data);
+  for (const i of gltf.images ?? []) if (i.inside) { i.uri = `data:${i.mimeType};base64,${base64(data.subarray(...i.inside))}`; delete i.inside; delete i.mimeType; }   // GLTFLoader has to load them
+  if (gltf.inside) return { glb: pack(gltf, data.subarray(0, gltf.inside)), sources };
+  return { glb: gltf.slim || gltf.buffers?.length === 1 && gltf.buffers[0].uri?.startsWith('data:') ? pack(gltf) : JSON.stringify(gltf), sources };
 }
 
 if (typeof WorkerGlobalScope !== 'undefined' && globalThis instanceof WorkerGlobalScope) onmessage = async ({ data: url }) => {

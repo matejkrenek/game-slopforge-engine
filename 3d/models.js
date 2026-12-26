@@ -28,7 +28,7 @@ async function open(from) {
   });
   if (from instanceof ArrayBuffer) return loader.parseAsync(from, '');
   const url = new URL(from, document.baseURI), base = new URL('.', url).href;
-  if (/\.json$/.test(url.pathname)) {
+  if (/\.gltf\.(json|png)$/.test(url.pathname)) {
     const { glb, sources } = await readModel(url.href);
     return { ...await loader.parseAsync(glb, base), sources };
   }
