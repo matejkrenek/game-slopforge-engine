@@ -554,11 +554,11 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
       const { part = 'chest', way = null, power = 1, at = null, normal = null, blunt = false } = how;
       if (way) figure.onHit?.({ part, at, normal, way, power, deadly: true, limp: false, blunt });
     },
-    // On his feet again, where the person is now
-    rise() {
+    // On his feet again, where the person is now. blend = s in which he gets there from how he lies, best with person.wake()
+    rise({ blend = 0 } = {}) {
       limp = false; stains?.clear();
-      const { x, z } = person.position;
-      one.reset({ x, z, yaw: person.yaw, scale });
+      const { x, y, z } = person.position;
+      one.reset({ x, y, z, yaw: person.yaw, scale, blend });
       posture.arms = null; contact.clear(); girdle.clear(); room.on = false; for (const n of ['body', 'gun', 'R', 'L']) room[n].set(0, 0, 0); room.across.set(0);
       eyes?.open();
     },

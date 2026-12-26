@@ -271,6 +271,12 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
       person.shove(x, z, 0.1);
       if (!vault && !act?.plan && !person.focus && flat.k < 0.4) startFall(fallOf(person.yaw, x, z), vary);
     },
+    // Up again after a long time on the ground, from the back where the person is now: only the end of such a fall, see falls.js. Also for one who is led, whose `falls` may come later than this. `tumble.wakes` says so
+    wake(vary = [0, 0, 0]) {
+      person.stand(); vx = vz = 0;
+      startFall('back', vary);
+      Object.assign(tumble, { landed: true, wakes: true, t: tumble.fall.up - WAKES }); fallAt('back', tumble.t, lies);
+    },
     stand() { ledge.k.set(0); flat.clear(); lay = falls = dazed = 0; spared = false; blow = tumble = hop = act = todo = wallrun = null; walled.length = pushes = 0; onWall.set(0); actRest = tucked = flipped.rest = 0; stood = 9; for (const k in rest) rest[k] = gaze[k] = 0; thrown = hopRest = hopWish = 0; },   // on the feet at once, such as before a new round
     get tumble() { return tumble; },    // null, or { name, fall, t: s since the beginning, n, vary, yaw: where the body lies, in the world, stays: it does not get up but goes on lying }
     get fallen() { return !!tumble && tumble.t > tumble.fall.ground * 0.6 && tumble.t < tumble.fall.up; },   // it lies there
@@ -406,7 +412,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     if (!sliding && !air) fresh = min(1, fresh + dt / slip.again);
     if (led) thrown = led.thrown ? 0.1 : 0; else thrown = max(0, thrown - dt);
     reeling += ((thrown > 0 ? 1 : 0) - reeling) * (1 - exp(-dt * (thrown > 0 ? 22 : 9)));
-    if (led && !!led.falls !== !!tumble) { if (led.falls) startFall(led.onBack ? 'back' : fallOf(person.yaw, led.vx, led.vz), led.vary); else if (tumble.t > 0.5 && !led.lying) tumble = null; }
+    if (led && !tumble?.wakes && !!led.falls !== !!tumble) { if (led.falls) startFall(led.onBack ? 'back' : fallOf(person.yaw, led.vx, led.vz), led.vary); else if (tumble.t > 0.5 && !led.lying) tumble = null; }
     if (person.focus) tumble = null;
     if (tumble) roll(dt);
     const held = led || tumble ? null : person.held;
@@ -846,6 +852,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     if (blow && blow.t >= kind.time) blow = null;
   }
   // --- Off the feet
+  const WAKES = 0.35, LATE = 0.5;   // s somebody still lies there before getting up in wake(), s the end of it may come later from another game
   function startFall(name, vary = [0, 0, 0], stays = false) {
     if (hop) endHop();
     if (sliding) endSlide();
@@ -858,7 +865,7 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     const { name, fall } = tumble;
     if (!air || tumble.t + dt < fall.ground - 0.08) tumble.t += dt;   // it does not lie down before the ground is there
     if (tumble.stays && tumble.landed && tumble.t > fall.ground + 0.24) { dazed = DAZE - 0.24; goDown(); return; }
-    if (tumble.t >= fall.time) { tumble = null; return; }
+    if (tumble.t >= fall.time) { if (!tumble.wakes || !person.led?.falls || tumble.t > fall.time + LATE) tumble = null; return; }   // who is led hears later that it is over, and does not fall again meanwhile
     if (!tumble.landed && tumble.t >= fall.ground) { tumble.landed = true; dip.v -= 1; person.onFall?.(name); }
     fallAt(name, tumble.t, lies);
     // The body stays as it fell, only the chest goes after the eyes. Further than that it turns with them, and whoever gets up turns to where they look

@@ -146,15 +146,18 @@ export function createPuppets(scene, model, { most = 24, solids = [], draw = tru
       scene.add(o);
       return o;
     });
-    one.reset = ({ x = 0, z = 0, yaw = 0, scale = 1, color = '#fff' } = {}) => {
+    // blend = s in which the pose it has now, such as that of a limp one, goes over into the next one, 0 = at once
+    one.reset = ({ x = 0, y = 0, z = 0, yaw = 0, scale = 1, color = '#fff', blend = 0 } = {}) => {
+      if (blend) for (const n of PARTS) { old.p[n].copy(P[n]); old.q[n].copy(Q[n]); }
       doll = fallen = blowing = null; fade = 1; blow = -1; undead.reset(); near = moving = haste = 0; phase = Math.random() * 6; step = Math.floor(phase / PI);
-      one.position.set(x, 0, z); one.yaw = yaw; one.scale = scale; one.color.set(color); one.vx = one.vz = one.look = one.reach = one.hold = one.sunk = 0; one.data = {}; one.manner = one.prey = null; one.jaw = one.hits = one.struck = 0; one.climb = 1; one.gone.clear(); one.posture = one.brushed = null; one.raised.R.set(0, 0, 0); one.raised.L.set(0, 0, 0); body.clear();
+      one.position.set(x, y, z); one.yaw = yaw; one.scale = scale; one.color.set(color); one.vx = one.vz = one.look = one.reach = one.hold = one.sunk = 0; one.data = {}; one.manner = one.prey = null; one.jaw = one.hits = one.struck = 0; one.climb = 1; one.gone.clear(); one.posture = one.brushed = null; one.raised.R.set(0, 0, 0); one.raised.L.set(0, 0, 0); body.clear();
       for (const s of Object.values(S)) s.x = s.v = 0;
       flinch.clear(); one.given = null;
       const rnd = k => (Math.random() * 2 - 1) * k;
       habit = { hand: Math.random() < 0.5 ? 1 : -1, tilt: rnd(0.2), lean: rnd(0.07), wide: 0.1 + Math.random() * 0.14, bent: rnd(0.35), lag: rnd(0.4), beat: 0.9 + Math.random() * 0.2 };
       walk(1e-3); place();
       for (const n of PARTS) { was[n].p.copy(P[n]); was[n].q.copy(Q[n]); }
+      if (blend) { for (const n of PARTS) old.p[n].sub(one.position); fade = 0; fading = blend; }
       return one;
     };
     // --- On its feet. Everything here is seen from the figure, then turned to the world
