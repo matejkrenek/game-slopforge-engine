@@ -45,7 +45,7 @@ export function createHounds(model, { most = 12, solids = [], onStep = () => {},
   function create() {
     const P = Object.fromEntries(PARTS.map(n => [n, new THREE.Vector3()])), Q = Object.fromEntries(PARTS.map(n => [n, new THREE.Quaternion()])), was = Object.fromEntries(PARTS.map(n => [n, { p: new THREE.Vector3(), q: new THREE.Quaternion() }])), old = Object.fromEntries(PARTS.map(n => [n, { p: new THREE.Vector3(), q: new THREE.Quaternion() }]));
     const S = { x: spring(130, 13), z: spring(130, 13), sink: spring(150, 15), roll: spring(120, 11), pitch: spring(120, 11), yaw: spring(110, 12), headYaw: spring(150, 11), headPitch: spring(150, 11) }, root = new THREE.Quaternion(), neck = new THREE.Quaternion();
-    let doll = null, blow = -1, landed = false, blowing = null, fallen = null, phase = 0, pace = 0, moving = 0, turning = 0, before = 0, low = 0, growls = 0, lame = [0, 0, 0, 0], gaze = 0, lift = 0, time = 0, last = 1 / 60, fade = 1, fading = 0.2, habit = {}, steps = [], restless = 0;
+    let doll = null, blow = -1, landed = false, blowing = null, fallen = null, phase = 0, pace = 0, moving = 0, turning = 0, before = 0, low = 0, growls = 0, lame = [0, 0, 0, 0], gaze = 0, lift = 0, time = 0, last = 1 / 60, fade = 1, fading = 0.2, habit = {}, steps = [], restless = 0, down = 0;   // s it lies
     const paws = LEGS.map(() => ({ on: false, x: 0, z: 0, ex: 0, ez: 0 }));   // where each paw stands in the world, and how far that is from where it would be in an even step, seen from the dog
     const one = {
       mute: true,       // its mouth is moved here, see face.js for people
@@ -91,13 +91,13 @@ export function createHounds(model, { most = 12, solids = [], onStep = () => {},
         doll.push(1, [cos(one.yaw) * s * 16, 0, -sin(one.yaw) * s * 16], v.copy(P.chest).setY(P.chest.y + 0.12));
         for (const { parts: [, , end], o } of LEGS) doll.push(PARTS.indexOf(end), [-cos(one.yaw) * s * 1.4 - sin(one.yaw) * o * 0.5, 0, sin(one.yaw) * s * 1.4 - cos(one.yaw) * o * 0.5]);
         if (way) shove(part, way, power * 1.6, from);
-        fallen = blowing = null; blow = -1; lift = 0;
+        fallen = blowing = null; blow = -1; lift = down = 0;
       },
       update(dt) {
         if (dt <= 0) return;
         for (const n of PARTS) { was[n].p.copy(P[n]); was[n].q.copy(Q[n]); }
         last = dt; time += dt;
-        if (doll) { one.jaw += (0.42 - one.jaw) * (1 - exp(-dt * 6)); if (!doll.asleep) { doll.update(dt); lie(); } } else { pose(dt); settle(dt); }
+        if (doll) { one.jaw += (0.42 - one.jaw) * (1 - exp(-dt * 6)); if (!doll.asleep) { doll.update(dt); topple(dt); lie(); } } else { pose(dt); settle(dt); }
         place();
       },
       reset({ x = 0, y = 0, z = 0, yaw = 0, scale = 1 } = {}) {
@@ -267,6 +267,14 @@ export function createHounds(model, { most = 12, solids = [], onStep = () => {},
     function shove(part, way, power, from) {
       const i = PARTS.indexOf(part), k = ({ pelvis: 14, chest: 20, head: 8 }[part] ?? 5) * power;
       doll.push(i, [way.x * k, way.y * k + 0.2 * k, way.z * k], from);
+    }
+    // Nobody who is dead stays standing on stiff legs or sitting
+    function topple(dt) {
+      if ((down += dt) < 0.7) return;
+      down = 0.35;
+      if (max(P.chest.y, P.pelvis.y) - one.position.y < 0.32 * one.scale) return;
+      const s = random() < 0.5 ? -1 : 1;
+      for (const n of ['chest', 'pelvis']) doll.push(PARTS.indexOf(n), [cos(one.yaw) * s * 14, 0, -sin(one.yaw) * s * 14], v.copy(P[n]).setY(P[n].y + 0.1));
     }
     function lie() {
       const k = one.scale;
