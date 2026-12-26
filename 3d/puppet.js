@@ -71,6 +71,7 @@ export function createPuppets(scene, model, { most = 24, solids = [], draw = tru
       frames: Object.fromEntries(PARTS.map(n => [n, new THREE.Matrix4()])),   // where every part is
       climb: 1,         // less than 1 while it digs itself out of the ground, see moves/undead.js
       gone: new Set(),  // parts that came off: nothing hits them any more
+      hits: 0, struck: 0,   // blows it got so far and the power of the last one, for its face
       manner: null, jaw: 0,   // how it moves without a person, see moves/undead.js, and how far that opens its mouth, rad
       get limp() { return !!doll; }, get asleep() { return !!doll?.asleep; }, get striking() { return blow >= 0; },
       get speed() { return hypot(one.vx, one.vz); },
@@ -98,6 +99,7 @@ export function createPuppets(scene, model, { most = 24, solids = [], draw = tru
       // A blow into a part: way = unit vector in the world, power about 1 for a pistol, at = Vector3 where in the world, none = the middle of the part
       hit(part, way, power = 1, at = null) {
         if (doll) { knock(part, way, power * 1.6, at); return; }
+        one.hits++; one.struck = power;
         const s = sin(one.yaw), c = cos(one.yaw), [kind, side] = part.split('_'), o = side === 'L' ? 0 : 1;
         points(T);
         for (const [i, share] of spread(part, at, i => T[i])) { const h = PUSH * (HEAVY[kind] ?? 1) * power * share * min(1.5, LIVELY.points[i].w * 1.4); flinch.push(i, [way.x * h, way.y * h, way.z * h]); }
@@ -144,7 +146,7 @@ export function createPuppets(scene, model, { most = 24, solids = [], draw = tru
     });
     one.reset = ({ x = 0, z = 0, yaw = 0, scale = 1, color = '#fff' } = {}) => {
       doll = fallen = blowing = null; fade = 1; blow = -1; undead.reset(); near = moving = haste = 0; phase = Math.random() * 6; step = Math.floor(phase / PI);
-      one.position.set(x, 0, z); one.yaw = yaw; one.scale = scale; one.color.set(color); one.vx = one.vz = one.look = one.reach = one.sunk = 0; one.data = {}; one.manner = null; one.jaw = 0; one.climb = 1; one.gone.clear(); one.posture = one.brushed = null; one.raised.R.set(0, 0, 0); one.raised.L.set(0, 0, 0); body.clear();
+      one.position.set(x, 0, z); one.yaw = yaw; one.scale = scale; one.color.set(color); one.vx = one.vz = one.look = one.reach = one.sunk = 0; one.data = {}; one.manner = null; one.jaw = one.hits = one.struck = 0; one.climb = 1; one.gone.clear(); one.posture = one.brushed = null; one.raised.R.set(0, 0, 0); one.raised.L.set(0, 0, 0); body.clear();
       for (const s of Object.values(S)) s.x = s.v = 0;
       flinch.clear(); one.given = null;
       const rnd = k => (Math.random() * 2 - 1) * k;
