@@ -351,6 +351,13 @@ export function createStage3d(host, options = {}) {
       gone.add(place);
       picture.release(place.scene, [scene, ...[...places].filter(p => !gone.has(p) && p !== here).map(p => p.scene)]);
     },
+    // A place that never comes back, such as a floor the player rode away from: nothing of it stays anywhere. What it shares with other places, materials above all, stays with them. Not for the place where the player is
+    drop(place) {
+      if (place === here) return;
+      stage.forget(place);
+      gone.delete(place); places.delete(place);
+      place.surroundings?.dispose(); place.surroundings = null;
+    },
     // A sound at a place in the world: play('id', { at: [x, y, z] or a Vector3, vol, rate }), without `at` it is everywhere. It is louder when near and comes from its side
     play(id, { at, ...o } = {}) {
       if (!at) { sfx.play(id, o); return; }
