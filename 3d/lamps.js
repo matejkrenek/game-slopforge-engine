@@ -8,9 +8,16 @@
 // Things that cast shadows are those with castShadow. The rest of the scene, such as people, is lit as before
 // lightFromScene() and stage.prepare() draw the picture by themselves, stage.drop() throws it away
 import * as THREE from 'three';
+import { BACK } from './lights.js';
 
 const SIDE = 512, WIDE = 2, NEAR = 0.12, HIGH = 0.02, MOST = 16;   // texels of the view straight down, tiles beside each other, m where a view begins, m a surface lies nearer than it is, lamps
 const STEP = 1e-3;   // the number of a lamp travels in its `decay`, which every material gets anyway: 2.001 = the first one, 2 = not one of ours
+
+// Written out one by one: with a loop around looks into a shadow map ANGLE (Chrome on Windows) marks every `if` around it FLATTEN, and all lamps are then computed for every pixel, also those behind walls and out of reach.
+// It took 1.9 of 6.2 ms in the hospital. Extension WEBGL_debug_shaders shows what it made
+const LOOKS = Array.from({ length: 6 }, (_, i) => { const [x, y] = [Math.cos, Math.sin].map(f => (f(i * 2.399963) * Math.sqrt((i + 0.5) / 6) * 0.011).toFixed(6)); return `
+  uv = clamp( at + vec2( turned.x * ${x} - turned.y * ${y}, ( turned.y * ${x} + turned.x * ${y} ) / frame.w ), least, 1.0 - least );
+  sum += textureLod( lampMap, vec3( ( tile + vec2( ( frame.x + uv.x ) / 3.0, frame.y + uv.y * frame.w ) ) / vec2( ${WIDE}.0, ${MOST / WIDE}.0 ), z ), 0.0 );`; }).join('');
 
 const HEAD = `
 uniform highp sampler2DShadow lampMap;
@@ -35,12 +42,9 @@ float lampLit( float n, vec3 way, float far ) {
   float z = ( far + ${NEAR} ) / ( far - ${NEAR} ) - 2.0 * far * ${NEAR} / ( ( far - ${NEAR} ) * max( deep - ${HIGH}, ${NEAR} ) );
   z = z * 0.5 + 0.5;
   float turn = 6.2832 * fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ), sum = 0.0;
-  vec2 least = vec2( dot_, dot_ / frame.w ) * 1.5;
-  for ( int i = 0; i < 6; i ++ ) {
-    float k = turn + float( i ) * 2.399963, r = sqrt( ( float( i ) + 0.5 ) / 6.0 ) * 0.011;
-    vec2 uv = clamp( at + vec2( cos( k ), sin( k ) / frame.w ) * r, least, 1.0 - least );
-    sum += textureLod( lampMap, vec3( ( tile + vec2( ( frame.x + uv.x ) / 3.0, frame.y + uv.y * frame.w ) ) / vec2( ${WIDE}.0, ${MOST / WIDE}.0 ), z ), 0.0 );
-  }
+  vec2 turned = vec2( cos( turn ), sin( turn ) ), least = vec2( dot_, dot_ / frame.w ) * 1.5;
+  vec2 uv;
+${LOOKS}
   return sum / 6.0;
 }
 float lampShare( vec3 to, float decay ) {
@@ -60,8 +64,8 @@ if (!begin.includes(FOUND)) console.warn('lamps.js: another version of three.js,
 const BEGIN = `
 lampPlace = cameraPosition - ( vec4( vViewPosition, 0.0 ) * viewMatrix ).xyz;
 lampNormal = normalize( ( vec4( nonPerturbedNormal, 0.0 ) * viewMatrix ).xyz );
-` + begin.replace(FOUND, `${FOUND}
-    if ( directLight.visible ) { directLight.color *= lampShare( pointLight.position - geometryPosition, pointLight.decay ); directLight.visible = directLight.color != vec3( 0.0 ); }`);
+` + begin.replaceAll(FOUND, `${FOUND}
+    if ( directLight.visible && dot( geometryNormal, directLight.direction ) > ${BACK} ) { directLight.color *= lampShare( pointLight.position - geometryPosition, pointLight.decay ); directLight.visible = directLight.color != vec3( 0.0 ); }`);
 const END = `#include <lights_fragment_end>
 {
   vec2 at = ( lampPlace.xz + lampNormal.xz * 0.2 - aroundBox.xy ) / ( aroundBox.zw - aroundBox.xy );
