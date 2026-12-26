@@ -84,8 +84,8 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   if (mechanics.magazine.tube) { put('round_load'); gun.root.add(nodes.load_hand = new THREE.Object3D()); }   // the hand stays outside when the shell goes in
   const hands = arms && createHands(arms, worn.grips, name => firearm.instead[name] ?? nodes[name] ?? gun.root);
   const isHeld = () => gun.root.parent === person.hand;
-  const skin = arms && worn.skins ? openSkin(worn.skins, one => arms.wear(one.model).then(on => { if (on && isHeld()) stage.wear(arms.root); }).catch(console.error)) : null;
-  if (skin?.now.model) await arms.wear(skin.now.model).catch(console.error);
+  const skin = arms && worn.skins ? openSkin(worn.skins, one => arms.wear(one.model && one).then(on => { if (on && isHeld()) stage.wear(arms.root); }).catch(console.error)) : null;
+  if (skin?.now.model) await arms.wear(skin.now).catch(console.error);
   if (arms) arms.onDress = () => { if (isHeld()) stage.wear(arms.root); };
   if (hands) { for (const side of ['right', 'left']) hands.hold(side, worn[side] ?? null, { time: 0 }); }
 

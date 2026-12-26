@@ -21,7 +21,7 @@ export function createGripsView({ weapon, nodes, root, scene, changed, panel }) 
   const store = openGrips(weapon.id, about.grips, list => { known = list; for (const g of list) if (g.id !== id) hands?.add(g); if (!edited) choose(id, false); if (hands) { apply(); panel(); } }, text => { note = text; panel(); });
 
   const skin = about.skins ? openSkin(about.skins, () => { if (hands) dress().then(() => { if (!gone) { changed(); panel(); } }); }) : null;
-  const dress = () => hands.arms.wear(skin.now.model).catch(e => { console.error(e); note = e.message; });
+  const dress = () => hands.arms.wear(skin.now.model && skin.now).catch(e => { console.error(e); note = e.message; });
   function choose(next, draw = true) {
     id = next;
     grip = structuredClone(saved(id));
