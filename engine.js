@@ -148,6 +148,7 @@ export { createGlass, createMark, fitOptic } from './3d/optics.js';
 export { PARTICLE_SHAPES, createParticles3d } from './3d/particles.js';
 export { closeUp } from './3d/close.js';
 export { createMotes } from './3d/motes.js';
+export { createLamps } from './3d/lamps.js';
 export { glide, spring } from './3d/spring.js';
 export { createIdle } from './3d/idle.js';
 export { createPlace } from './3d/places.js';

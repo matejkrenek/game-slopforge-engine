@@ -357,6 +357,7 @@ export function createStage3d(host, options = {}) {
       stage.forget(place);
       gone.delete(place); places.delete(place);
       place.surroundings?.dispose(); place.surroundings = null;
+      place.scene.userData.lamps?.dispose();
     },
     // A sound at a place in the world: play('id', { at: [x, y, z] or a Vector3, vol, rate }), without `at` it is everywhere. It is louder when near and comes from its side
     play(id, { at, ...o } = {}) {
