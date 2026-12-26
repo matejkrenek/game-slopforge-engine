@@ -19,7 +19,7 @@
 import * as THREE from 'three';
 import { fileOf, pictureOf } from './pictures.js';
 
-const PLAIN = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1), ROUND = /^(case|primer|bullet|case_fired)$/;
+const PLAIN = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1), ROUND = /^(case|primer|bullet|case_fired|link)$/;
 PLAIN.needsUpdate = true;
 const VERTEX = `#include <common>
 attribute vec3 coatAt;
