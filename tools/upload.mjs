@@ -53,7 +53,7 @@ function upload(site, { server, login, password, folder, plan: only }) {
     const { status, error, stdout, stderr } = spawnSync('lftp', ['--norc', '-f', script], { encoding: 'utf8', env: { ...process.env, LFTP_PASSWORD: password }, maxBuffer: 2 ** 28 });
     if (error) throw new Error(error.code === 'ENOENT' ? 'lftp is not installed' : error.message);
     if (status) {
-      const said = (stderr || stdout).trim() || 'lftp has failed';
+      const said = (stderr || stdout).trim().replace(/\.$/, '') || 'lftp has failed';
       throw new Error(said + (/530|Login failed|Login incorrect/i.test(said) && !/ssl/i.test(said) ? '. Either the name or password is wrong, or the hosting lets in only some countries (servers of GitHub are mostly in the USA)' : /certificate/i.test(said) ? '. Use the name of the server that is in its certificate, the hosting says which' : ''));
     }
     return stdout;
