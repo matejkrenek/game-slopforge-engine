@@ -452,8 +452,8 @@ export function createPerson({ x = 0, z = 0, yaw = 0, eye = 1.68, low = 1.1, rad
     else if (act) { if (act.wall && air) bendOff(dt, tx, tz); const v = act.speed * (act.kind.pace?.(act) ?? 1), q = 1 - exp(-dt * (air ? 4 : 14)); vx += (act.x * v - vx) * q; vz += (act.z * v - vz) * q; }
     else if (hop) { const v = mix(dodge.speed, dodge.out, soft(hop.t / hop.time)), q = 1 - exp(-dt * 45); vx += (hop.x * v - vx) * q; vz += (hop.z * v - vz) * q; }
     else if (blow && !air) {   // the body goes into the strike, only after it the controls count again
-      const { go = 1 } = blow.kind, ahead = blow.landed ? 0 : go, share = blow.landed ? 0.45 : 0, q = 1 - exp(-dt * 11);
-      vx += (tx * share - s * ahead - vx) * q; vz += (tz * share - c * ahead - vz) * q;
+      const { go = 1, way: [wx, wz] = [-s, -c] } = blow.kind, ahead = blow.landed ? 0 : go, share = blow.landed ? 0.45 : 0, q = 1 - exp(-dt * 11);
+      vx += (tx * share + wx * ahead - vx) * q; vz += (tz * share + wz * ahead - vz) * q;
     }
     else if (sliding) glideOn(dt, move.x * c + move.y * s, -move.x * s + move.y * c);
     else if ((air || leaping > 0) && hurried && (flow || slideWish) && vx * tx + vz * tz >= 0) {   // the controls only bend the way, none of the speed is lost and none is won
