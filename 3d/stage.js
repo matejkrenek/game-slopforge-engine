@@ -261,6 +261,7 @@ export function createStage3d(host, options = {}) {
   let applied = '';
   function apply() {
     loop.most = graphics.fps;
+    picture.lines = graphics.lines;
     const now = quality(), details = graphics.details(), key = now + JSON.stringify(details);
     if (key === applied) return;
     applied = key;

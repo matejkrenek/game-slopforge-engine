@@ -15,20 +15,27 @@ export function mix(details) {
   return q;
 }
 
+export const FULL = 100000;
+// Pixels drawn for one point of the screen. h = points of the picture from top to bottom, dpr = pixels the screen has for a point. Never more than those
+export const sharpness = (q, lines, h, dpr) => lines > 0 ? Math.min(dpr, lines / h) : Math.min(dpr, q.dpr) * q.scale;
+
 // What the player has chosen for the picture, one for all stages of the page and remembered in the browser:
 //   graphics.quality   'auto', a level, 'custom' (a mixture by `details`) or null = nothing chosen yet, the stage decides
 //   graphics.fps       the most frames per second, 0 = no limit
+//   graphics.lines     rows of pixels the world is drawn in whatever the quality is, 0 = as the quality says, FULL = all the screen has
 export function createGraphics(store = globalThis.localStorage) {
   const read = key => { try { return store.getItem(key); } catch { return null; } }, write = (key, value) => { try { store.setItem(key, value); } catch {} };
   const known = id => id === 'auto' || id === 'custom' || Object.hasOwn(QUALITY, id), heard = new Set(), tell = () => { for (const f of heard) f(graphics); };
   const all = level => Object.fromEntries(Object.keys(DETAILS).map(detail => [detail, level]));
-  let quality = read('quality3d'), fps = Number(read('fps3d')), details = all('medium');
+  let quality = read('quality3d'), fps = Number(read('fps3d')), lines = Number(read('lines3d')), details = all('medium');
   if (!known(quality)) quality = null;
   if (!(fps > 0 && fps < 1000)) fps = 0;
+  if (!(lines >= 100 && lines <= FULL)) lines = 0;
   try { for (const [detail, level] of Object.entries(JSON.parse(read('details3d')) ?? {})) if (details[detail] && Object.hasOwn(QUALITY, level)) details[detail] = level; } catch {}
   const graphics = {
     get quality() { return quality; },
     get fps() { return fps; },
+    get lines() { return lines; },
     // The level of every detail, now = the level that is drawn when the quality is automatic
     details: (now = 'high') => quality === 'custom' ? { ...details } : all(QUALITY[quality] ? quality : now),
     choose(id) { if (!known(id)) return; quality = id; write('quality3d', id); tell(); },
@@ -41,6 +48,7 @@ export function createGraphics(store = globalThis.localStorage) {
       graphics.choose(ORDER.find(one => Object.values(DETAILS).flat().every(key => QUALITY[one][key] === mixed[key])) ?? 'custom');
     },
     limit(most) { fps = most > 0 ? most : 0; write('fps3d', String(fps)); tell(); },
+    resolve(rows) { lines = rows >= 100 ? Math.min(rows, FULL) : 0; write('lines3d', String(lines)); tell(); },
     on(f) { heard.add(f); return () => heard.delete(f); }
   };
   return graphics;
