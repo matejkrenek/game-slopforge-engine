@@ -77,7 +77,7 @@ void main() {
 
 export function createParticles3d(scene, { most = 1500, light = [0.8, 0.76, 0.7], random = Math.random } = {}) {
   const uniforms = { map: { value: shapes() }, light: { value: new THREE.Vector3(...light) }, flashAt: { value: new THREE.Vector3() }, flash: { value: new THREE.Vector3() } };
-  const material = new THREE.ShaderMaterial({ vertexShader: VERTEX, fragmentShader: FRAGMENT, uniforms, transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
+  const material = new THREE.ShaderMaterial({ vertexShader: VERTEX, fragmentShader: FRAGMENT, uniforms, transparent: true, forceSinglePass: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
   const quad = new THREE.PlaneGeometry(1, 1);
   // One mesh for the world and one for what must be seen in front of the thing in the hand
   const sheets = [0, HELD].map(layer => {

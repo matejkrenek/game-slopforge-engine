@@ -44,7 +44,7 @@ export function createMark({ colour = '#ff2a12', power = 6, shapes = [{ dot: [0,
     else { at[i].set(...s.dot, ...s.dot); how[i].set(s.size, 0); }
   });
   return new THREE.ShaderMaterial({
-    vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
+    vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, forceSinglePass: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     uniforms: { at: { value: at }, how: { value: how }, count: { value: shapes.length }, colour: { value: new THREE.Color(colour) }, power: { value: power } }
   });
@@ -52,7 +52,7 @@ export function createMark({ colour = '#ff2a12', power = 6, shapes = [{ dot: [0,
 
 // Coated glass: a thin reflection of the surroundings, otherwise clear
 export const createGlass = ({ tint = '#9db8ff', clear = 0.92 } = {}) =>
-  new THREE.MeshStandardMaterial({ color: tint, metalness: 1, roughness: 0.06, transparent: true, opacity: 1 - clear, depthWrite: false, side: THREE.DoubleSide });
+  new THREE.MeshStandardMaterial({ color: tint, metalness: 1, roughness: 0.06, transparent: true, forceSinglePass: true, opacity: 1 - clear, depthWrite: false, side: THREE.DoubleSide });
 
 // Turns meshes of a model into panes and puts the mark into one of them. root = the model, glass = name of the mesh with the mark, panes = names of the others
 export function fitOptic(root, { glass, panes = [], mark, tint, clear }) {
