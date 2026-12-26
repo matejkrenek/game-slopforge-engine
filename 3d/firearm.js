@@ -76,7 +76,7 @@ function whole(root) {
 
 export async function createFirearm(stage, { model, round, mechanics, shooting, hands: worn = null, coat: painted = null, inside = null }, { most = 400, fire = {}, held = true } = {}) {
   const { scene, person, picture = null, outside = false } = stage, C = shooting.case, weapon = createWeapon(mechanics);
-  const [gun, one, arms] = await Promise.all([loadModel(model), loadModel(round), worn && createArms(worn.model, { ...worn, outside, picture, seen: () => stage.loop?.running ?? true })]), nodes = Object.fromEntries(gun.parts), rounds = [], filled = whole(one.root);
+  const [gun, one, arms] = await Promise.all([loadModel(model), loadModel(round), worn && createArms(worn.model, { ...worn, outside, picture, seen: () => stage.loop?.running ?? true, ready: async meshes => { if (scene.environment) await picture?.compile(meshes, person.camera, scene); } })]), nodes = Object.fromEntries(gun.parts), rounds = [], filled = whole(one.root);
   const coat = painted && createCoat(gun.root, painted);   // before there are rounds in it
   const put = (name, into) => { const g = into ?? new THREE.Group(); if (!into) { g.name = name; gun.root.add(g); nodes[name] = g; } const copy = filled.clone(true); copy.traverse(o => { o.castShadow = false; }); g.add(copy); rounds.push([name, copy]); };
   for (const name of gun.parts.keys()) if (/^(mag|load)_round_/.test(name)) put(name, nodes[name]);
@@ -89,7 +89,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   if (arms) arms.onDress = () => { if (isHeld()) stage.wear(arms.root); };
   if (hands) { for (const side of ['right', 'left']) hands.hold(side, worn[side] ?? null, { time: 0 }); }
 
-  const recoil = createRecoil(shooting.recoil), climb = createAfterkick(() => shooting), both = () => !hands || hands.gripOf('left') === worn.left, gunfire = createGunfire(scene, { held: !outside, lamp: flashOf(person, scene), ...fire }), marks = new Map(), queue = [];
+  const recoil = createRecoil(shooting.recoil), climb = createAfterkick(() => shooting), both = () => !hands || hands.gripOf('left') === worn.left, gunfire = createGunfire(scene, { held: !outside, lamp: flashOf(person, scene, outside), ...fire }), marks = new Map(), queue = [];
   const clean = new Set(), limits = new Map(), marking = new Map(), known = new Set(), still = new Set();   // object: the most marks on it, who marks it instead, surfaces with marks ready, things that never move
   const holes = holesOf(scene, picture), own = scene.userData.ownHoles ??= new Map(), pierced = new Map();   // holes in everything that stands, in single things that move, and what this weapon shot through: object: [{ x, y, z, distance }]
   const bullet = { mass: shooting.body?.bullet ?? 0.008, radius: shooting.pellets?.radius ?? C.radius * 0.92, ...shooting.bullet }, bullets = createBallistics({ drag: shooting.drag, bullet, parent: scene, onHit: struck });

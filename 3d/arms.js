@@ -7,7 +7,7 @@
 //   await arms.dress('sleeve', url) puts on another piece beside the gloves: only the mesh of that name from a model whose bones are called as those here, they may stand elsewhere. { model, map } = with another picture of colours. null = the first one
 //   arms.paint('skin', '#c08a6a') colours the meshes of that name on both arms, also those of gloves put on later. null = as they were made. A name that is not worn is no error.
 //   The meshes have to be light and grey for it, see dye.js. arms.paint('sleeve', [four colours], url of the spots) is camouflage
-// picture: that of the stage, puts the pictures of new gloves on the graphics card one by one before they are worn, seen() = false: that stage is not drawn now, so nothing is sent there
+// picture: that of the stage, puts the pictures of new gloves on the graphics card one by one before they are worn, seen() = false: that stage is not drawn now, so nothing is sent there. await ready(meshes) = makes their programs before they are worn
 // outside: true = arms of somebody who is seen: the shoulders stay where they are and the wrists bend as they must (figure.js)
 // The model has bones upper, fore, twist (lower forearm, turns with the hand), hand and thumb1 to little3. In each +Y runs along it and +Z is the back of the finger or hand.
 import * as THREE from 'three';
@@ -192,7 +192,7 @@ function materialsOf(root) {
 }
 
 // shoulder = where the right one is, elbow = the way the right elbow points, wrist = degrees it bends at most: to the palm or back, and to the sides
-export async function createArms(url, { shoulder = [0.19, -0.2, 0.18], elbow = [0.45, -1, 0.1], wrist = [10, 24], outside = false, picture = null, seen = () => true } = {}) {
+export async function createArms(url, { shoulder = [0.19, -0.2, 0.18], elbow = [0.45, -1, 0.1], wrist = [10, 24], outside = false, picture = null, seen = () => true, ready = null } = {}) {
   const files = await Promise.all([loadModel(url), loadModel(url)]), root = new THREE.Group();
   root.name = 'arms';
   for (const f of files) materialsOf(f.root);
@@ -203,16 +203,16 @@ export async function createArms(url, { shoulder = [0.19, -0.2, 0.18], elbow = [
   let wanted = 0, gloves = [[], []];
   // Colours by the name of a mesh. Materials are shared by everybody with the same model, so a painted mesh has one of its own
   const paints = new Map(), plain = new WeakMap();
-  function painted() {
-    for (const arm of [right, left]) for (const o of arm.meshes) {
+  function tint(meshes) {
+    for (const o of meshes) {
       if (!paints.has(o.name)) continue;
       const { color, spots } = paints.get(o.name);
       if (!plain.has(o)) { plain.set(o, o.material); o.material = copyOf(o.material); }
       dye(o.material, color ?? '#fff', spots);
       if (color === null) o.material.color.copy(plain.get(o).color);
     }
-    close();
   }
+  function painted() { for (const arm of [right, left]) tint(arm.meshes); close(); }
   // A sleeve ends at the shoulder. With a hand on a thing under the player that end is in the picture, so it is round there and not open
   function close() { if (!outside) for (const arm of [right, left]) for (const o of arm.meshes) if (o.name === 'sleeve') closeRims(o, SHOULDER); }
   close();
@@ -243,6 +243,8 @@ export async function createArms(url, { shoulder = [0.19, -0.2, 0.18], elbow = [
     const set = url ? await sets.get(url) : [[], []];
     if (picture && seen()) for (const t of new Set(set.flat().flatMap(o => Object.values(o.material)).filter(v => v?.isTexture))) { if (turn !== wanted) return false; await picture.ready(t); }
     if (turn !== wanted) return false;
+    if (seen()) { tint(set.flat()); await ready?.(set.flat()); }
+    if (turn !== wanted) return false;
     gloves = set;
     put();
     return true;
@@ -270,6 +272,7 @@ export async function createArms(url, { shoulder = [0.19, -0.2, 0.18], elbow = [
     const open = piece ? openPiece(piece) : null;
     try {
       const pictures = open && (await open.shape(name), await open.pictures()), set = open && await dressed(pieceOf(piece).model, name, pictures);
+      if (set && it.wanted === turn && seen()) await ready?.(set.flat());
       if (it.wanted !== turn) { open?.close(); return false; }
       if (set) pieces.set(name, set); else pieces.delete(name);
     } catch (e) { open?.close(); throw e; }
