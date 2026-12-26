@@ -26,7 +26,8 @@ export function valuesOf(spec, s) {
   const pressed = m && cover && !s.off.slide ? along(cover, s.slide.x) * Math.max(0, 1 - s.magazine.depth / 5) / pitch : 0;
   return {
     auto: s.auto ? 1 : 0,
-    slide: s.slide.x, trigger: s.trigger.x, touch: s.trigger.touch, disconnect: s.trigger.connected ? 0 : 1,
+    slide: s.slide.x, handle: s.slide.byHand && !s.stop.held ? Math.max(0, s.slide.x) : 0,   // handle = a charging handle of its own: it goes back only with a hand, a shot leaves it where it is
+    trigger: s.trigger.x, touch: s.trigger.touch, disconnect: s.trigger.connected ? 0 : 1,
     striker: s.striker.x, stop: s.stop.up, lock: s.takedown.down, catch: s.latch.catch,
     magazine: s.magazine?.depth ?? spec.magazine.length,
     pressed,
