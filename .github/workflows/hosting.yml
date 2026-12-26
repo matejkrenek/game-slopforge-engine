@@ -1,0 +1,59 @@
+# Sends the page that a game has just put on GitHub Pages to a web hosting too, over FTP or SFTP. Games call it from their own workflow, see A hosting of your own in README.md
+# Needs four secrets of the game: FTP_SERVER, FTP_USER, FTP_PASSWORD and FTP_FOLDER. Without any of them it does nothing and does not fail
+name: Hosting
+
+on:
+  workflow_call:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Look for the hosting
+        id: hosting
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USER: ${{ secrets.FTP_USER }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_FOLDER: ${{ secrets.FTP_FOLDER }}
+        run: |
+          missing=
+          for name in FTP_SERVER FTP_USER FTP_PASSWORD FTP_FOLDER; do test -n "${!name}" || missing="$missing $name"; done
+          if [ -z "$missing" ]; then echo 'ready=true' >> "$GITHUB_OUTPUT"
+          elif [ "$missing" = ' FTP_SERVER FTP_USER FTP_PASSWORD FTP_FOLDER' ]; then echo '::notice::No hosting is set, nothing to do'
+          else echo "::error::These secrets are missing:$missing"; exit 1; fi
+      - if: steps.hosting.outputs.ready
+        uses: actions/checkout@v6
+        with:
+          repository: matejkrenek/game-slopforge-engine
+          ref: main
+          path: engine
+          token: ${{ secrets.ENGINE_TOKEN || github.token }}
+          persist-credentials: false
+      - if: steps.hosting.outputs.ready
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - if: steps.hosting.outputs.ready
+        uses: actions/download-artifact@v8
+        with:
+          name: github-pages
+          path: page
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - name: Send the page
+        if: steps.hosting.outputs.ready
+        env:
+          SERVER: ${{ secrets.FTP_SERVER }}
+          LOGIN: ${{ secrets.FTP_USER }}
+          PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FOLDER: ${{ secrets.FTP_FOLDER }}
+        run: |
+          mkdir site && tar -xf page/artifact.tar -C site && rm page/artifact.tar
+          sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+          node engine/tools/upload.mjs site
