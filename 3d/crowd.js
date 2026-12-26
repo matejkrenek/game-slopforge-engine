@@ -71,11 +71,16 @@ const FLESH = `
   int hurts = int(state.y + 0.5);
   if (hurts > 0 || vOff > 0.02) {
     for (int i = 0; i < hurts; i++) { vec4 w = texelFetch(bones, ivec2(${BONES * 3} + i, vBody), 0); vec3 d = vRest - w.xyz; float low = d.y < 0.0 ? 0.42 : 1.0; wet = max(wet, 1.0 - length(d * vec3(1.0, low, 1.0)) / (w.w * 3.6)); raw = max(raw, 1.0 - length(d) / w.w); }
-    float g = grainOf(vRest * 70.0) * 0.6 + grainOf(vRest * 190.0) * 0.4;
+    float g = grainOf(vRest * 70.0) * 0.6 + grainOf(vRest * 190.0) * 0.4, fibre = grainOf(vRest * vec3(420.0, 70.0, 420.0)), pit = raw;
     raw = smoothstep(0.02, 0.2, max(raw - 0.55 * g * step(raw, 0.8), smoothstep(0.35, 0.6, vOff + 0.25 * (g - 0.5))));
-    wet = max(raw, smoothstep(0.3, 0.55, max(wet, smoothstep(0.0, 0.3, vOff)) + 0.45 * (g - 0.5)));
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.075, 0.004, 0.003) * (0.5 + g), wet * 0.93);
-    diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.028, 0.001, 0.001), vec3(0.2, 0.014, 0.01), g * g), raw);
+    // Blood runs down in streams and dries brown on its edge
+    float stream = grainOf(vRest * vec3(150.0, 14.0, 150.0));
+    wet = max(raw, smoothstep(0.3, 0.55, max(wet, smoothstep(0.0, 0.3, vOff)) + 0.45 * (mix(g, stream, 0.6) - 0.5)));
+    diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.05, 0.012, 0.007), vec3(0.052, 0.003, 0.002), wet) * (0.6 + 0.8 * g), wet * 0.93);
+    // Muscle in fibres, bits of fat, black in the middle of a hole
+    vec3 meat = mix(vec3(0.022, 0.001, 0.001), vec3(0.135, 0.014, 0.009), fibre * (0.35 + 0.65 * g));
+    meat = mix(meat, vec3(0.2, 0.1, 0.035), smoothstep(0.62, 0.85, g) * smoothstep(0.45, 0.7, fibre) * 0.6) * (1.0 - 0.85 * smoothstep(0.5, 0.95, pit));
+    diffuseColor.rgb = mix(diffuseColor.rgb, meat, raw);
   }
 `;
 
