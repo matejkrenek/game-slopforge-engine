@@ -32,6 +32,8 @@ const basis = (to, right, up) => { X.copy(right).normalize(); Y.copy(up).addScal
 
 // most = the largest number of figures, onStep(one, foot, speed), onLand(one) = its strike is where it reaches, onThud(one, part, speed, [x, y, z]) = a part of a falling one hits something, draw = false: only its joints and what bullets meet, somebody else draws the bodies, see crowd.js
 export function createPuppets(scene, model, { most = 24, solids = [], draw = true, onStep = () => {}, onLand = () => {}, onThud = () => {} } = {}) {
+  const late = new Map();   // s a figure nobody sees has not moved for yet
+  let turn = 0;
   const at = Object.fromEntries(PARTS.map(n => [n, model.part(n).position.clone()])), meshOf = n => { const o = model.part(n); return o.isMesh ? o : o.children.find(c => c.isMesh && !PARTS.includes(c.name)); };
   const HIP = at.pelvis.y, UPPER = -at.shin_R.y, LOWER = -at.foot_R.y, SOLE = meshOf('foot_R').geometry;
   if (!SOLE.boundingBox) SOLE.computeBoundingBox();
@@ -436,8 +438,14 @@ export function createPuppets(scene, model, { most = 24, solids = [], draw = tru
     },
     // Figures made ahead, so that nothing is created in the middle of a game. each(one) is called once for every one
     prepare(n, each = () => {}) { while (spare.length + list.length < min(n, most)) { const one = create(); one.reset(); each(one); list.push(one); this.remove(one); } },
-    update(dt) {
-      for (const one of list) one.update(dt);
+    // sees = (figure) => whether anybody can see it now. The others move every third time only, by all the time since, unless they fall
+    update(dt, sees = null) {
+      turn++;
+      list.forEach((one, i) => {
+        const owed = dt + (late.get(one) ?? 0);
+        if (sees && !one.down && owed < 0.05 && (turn + i) % 3 && !sees(one)) { late.set(one, owed); return; }
+        late.delete(one); one.update(owed);
+      });
       sheets.forEach((o, k) => {
         list.forEach((one, i) => { o.setMatrixAt(i, one.targets[k].matrix); o.setColorAt(i, one.color); });
         o.count = list.length;

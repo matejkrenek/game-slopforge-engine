@@ -294,7 +294,10 @@ export function createPicture(canvas, { quality = 'high', details, lighting = fa
     s.map = null;
   }); };
 
-  const swap = cut => { for (const p of picture.cuts) p.object.geometry = cut ? p.cut : p.whole; };
+  // gone = what scene.userData.unseen(camera, leave) leaves out of the world, but not out of its shadows, see rooms.js. few = [InstancedMesh, how many of its first ones are seen]
+  const gone = [], few = [], plainer = [], instead = (object, shape) => plainer.push([object, shape, object.geometry]), leave = (object, count) => { if (count !== undefined) few.push([object, count, object.count]); else if (object.visible) gone.push(object); };
+  // plainer = things with a simpler shape because they are far, see afar.js. One with a hole in it stays whole
+  const swap = cut => { for (const f of plainer) f[0].geometry = f[cut ? 1 : 2]; for (const p of picture.cuts) p.object.geometry = cut ? p.cut : p.whole; for (const o of gone) o.visible = !cut; };
 
   const picture = {
     cuts: new Set(),   // things drawn without some of their triangles: { object, whole, cut }, both are geometries, see holes.js
@@ -341,13 +344,15 @@ export function createPicture(canvas, { quality = 'high', details, lighting = fa
       renderer.info.reset();
       sized(scene, q.shadow);
       renderer.toneMappingExposure = look.exposure;
-      shadows.world(scene, picture.shade ? 1 | 1 << HELD | 1 << SHADE : touching ? 1 | 1 << HELD : 1, () => { swap(true); depth.draw(camera, picture.plain); swap(false); }, () => swap(false));
+      gone.length = few.length = plainer.length = 0;
+      if (!picture.plain) { scene.userData.unseen?.(camera, leave); scene.userData.afar?.look(camera, world.height, instead); }
+      shadows.world(scene, picture.shade ? 1 | 1 << HELD | 1 << SHADE : touching ? 1 | 1 << HELD : 1, () => { swap(true); depth.draw(camera, picture.plain); swap(false); for (const f of few) f[0].count = f[1]; }, () => swap(false));
       renderer.setRenderTarget(world);
       renderer.setClearColor(0, 1);
       renderer.clear();
       renderer.autoClearDepth = false;   // the largest things are in it already
       swap(true);   // three.js takes shapes of all things before it asks for shadows
-      try { renderer.render(scene, camera); } finally { swap(false); }
+      try { renderer.render(scene, camera); } finally { swap(false); for (const f of few) f[0].count = f[2]; }
       renderer.autoClearDepth = true;
       const back = scene.background;
       renderer.setRenderTarget(hand);
