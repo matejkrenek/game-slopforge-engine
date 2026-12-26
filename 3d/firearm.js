@@ -16,6 +16,7 @@
 //   felt: { event: what the player feels on the whole screen and in the ears, see senses.js }
 //   body: { mass, bullet, powder, wrist, hands, arms } what weighs how much, needed only for things on the muzzle, see muzzle-device.js
 //   case: { radius, length, mass, away: [right, up, back] m/s, spin: [x, y, z] rad/s, vary: share of chance }
+//   link: { from, length, away, spin } a round whose model has the part `link` comes in a belt: its link stays on it until the bolt takes it and flies out with the next case, from the empty node `from`
 // }
 // gun.attach('sight', option, object) puts a sight or another thing on the weapon, option is described at `attachments` in weapons.js, null takes it off. With option.device the shot changes too: gun.device. option.stats = { rise, side, shove, spread, hip }: shares of recoil and spread that are left with it, those of several things are multiplied: gun.help
 // gun.beam = the laser or the light that is on it, see beams.js: gun.beam.on = false switches it off, it stays so for the next one
@@ -62,9 +63,11 @@ function hide(root) {
   for (const [o, box, size] of boxes) if (boxes.some(([p, around, its]) => p !== o && large(its) > 2 * large(size) && around.containsBox(box))) o.userData.inner = true;
 }
 
-// A round that stands in the weapon is one thing to draw, not three. root = its model, all parts stay in it when they cannot be joined
-function whole(root) {
-  const copy = root.clone(true), list = ['case', 'primer', 'bullet'].map(n => copy.getObjectByName(n)), [first] = list;
+// A round that stands in the weapon is one thing to draw, not three. root = its model, all parts stay in it when they cannot be joined. linked = with its link of the belt
+function whole(root, linked = false) {
+  const copy = root.clone(true), link = copy.getObjectByName('link');
+  if (link && !linked) link.removeFromParent();
+  const list = ['case', 'primer', 'bullet', ...link && linked ? ['link'] : []].map(n => copy.getObjectByName(n)), [first] = list;
   if (list.some(o => !o?.isMesh || o.children.length || o.material !== first.material || o.parent !== first.parent)) return copy;
   const joined = mergeGeometries(list.map(o => { o.updateMatrix(); return o.geometry.clone().applyMatrix4(o.matrix); }));
   if (!joined) return copy;
@@ -76,9 +79,9 @@ function whole(root) {
 
 export async function createFirearm(stage, { model, round, mechanics, shooting, hands: worn = null, coat: painted = null, inside = null }, { most = 400, fire = {}, held = true } = {}) {
   const { scene, person, picture = null, outside = false } = stage, C = shooting.case, weapon = createWeapon(mechanics);
-  const [gun, one, arms] = await Promise.all([loadModel(model), loadModel(round), worn && createArms(worn.model, { ...worn, outside, picture, seen: () => stage.loop?.running ?? true, ready: async meshes => { if (scene.environment) await picture?.compile(meshes, person.camera, scene); } })]), nodes = Object.fromEntries(gun.parts), rounds = [], filled = whole(one.root);
+  const [gun, one, arms] = await Promise.all([loadModel(model), loadModel(round), worn && createArms(worn.model, { ...worn, outside, picture, seen: () => stage.loop?.running ?? true, ready: async meshes => { if (scene.environment) await picture?.compile(meshes, person.camera, scene); } })]), nodes = Object.fromEntries(gun.parts), rounds = [], filled = whole(one.root), linked = one.root.getObjectByName('link') ? whole(one.root, true) : filled;
   const coat = painted && createCoat(gun.root, painted);   // before there are rounds in it
-  const put = (name, into) => { const g = into ?? new THREE.Group(); if (!into) { g.name = name; gun.root.add(g); nodes[name] = g; } const copy = filled.clone(true); copy.traverse(o => { o.castShadow = false; }); g.add(copy); rounds.push([name, copy]); };
+  const put = (name, into) => { const g = into ?? new THREE.Group(); if (!into) { g.name = name; gun.root.add(g); nodes[name] = g; } const copy = (into ? linked : filled).clone(true); copy.traverse(o => { o.castShadow = false; }); g.add(copy); rounds.push([name, copy]); };
   for (const name of gun.parts.keys()) if (/^(mag|load)_round_/.test(name)) put(name, nodes[name]);
   if (!mechanics.cylinder) { put('round_chamber'); put('round_feed'); }
   if (mechanics.magazine.tube) { put('round_load'); gun.root.add(nodes.load_hand = new THREE.Object3D()); }   // the hand stays outside when the shell goes in
@@ -96,12 +99,12 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
   bullets.look = pick(['bullet']);
   const bodies = createBodies({
     most,
-    onHit(b, { surface, speed, late }) { send('case-hit', b.position, late, { surface, speed: speed * 1000, force: Math.min(1, speed / 4), n: b.hits }); },
-    onRest(b) { send('case-rest', b.position, 0, { surface: b.surface }); }
+    onHit(b, { surface, speed, late }) { if (b.kind === 'link') return; send('case-hit', b.position, late, { surface, speed: speed * 1000, force: Math.min(1, speed / 4), n: b.hits }); },
+    onRest(b) { if (b.kind !== 'link') send('case-rest', b.position, 0, { surface: b.surface }); }
   });
   // Cases and whole rounds, each kind drawn at once: those that fly or roll, those that still fly past the weapon, and those that lie there. There can be hundreds of the last ones, so their shape is a rougher one.
   // Nothing is done for them any more, and their shadow would be less than a pixel of a shadow map
-  const piles = Object.fromEntries([['case', ['case_fired']], ['live', ['case', 'primer', 'bullet']]].map(([kind, names]) => [kind, [[0], [HELD], [0, true]].map(([layer, lies]) => names.map(n => {
+  const piles = Object.fromEntries([['case', ['case_fired']], ['live', ['case', 'primer', 'bullet']], ...linked === filled ? [] : [['link', ['link']]]].map(([kind, names]) => [kind, [[0], [HELD], [0, true]].map(([layer, lies]) => names.map(n => {
     const src = one.part(n), found = src.isMesh ? src : src.getObjectByProperty('isMesh', true), m = new THREE.InstancedMesh(lies ? lighter(found.geometry, LYING) : found.geometry, found.material.clone(), most);
     m.count = 0; m.frustumCulled = false; m.castShadow = !lies; m.receiveShadow = true; m.raycast = () => {};
     m.layers.set(layer);
@@ -202,6 +205,10 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
       const position = new THREE.Vector3(0, 0, faceOf(mechanics, mechanics.slide.eject) * MM - C.length / 2).applyMatrix4(gun.root.matrixWorld), k = 0.45 + 0.55 * Math.min(1, e.force * 1.1);
       const velocity = turned(C.away.map(x => x * k * rnd(C.vary))), spin = turned(C.spin.map(x => x * k * rnd(C.vary * 1.6)));
       bodies.add({ position, quaternion: q, velocity, spin, radius: C.radius, length: C.length, mass: e.live ? C.mass * 3 : C.mass, bounce: e.live ? 0.6 : 1, kind: e.live ? 'live' : 'case', late });
+      if (piles.link) {
+        const { from, length, away, spin } = shooting.link, thrown = list => turned(list.map(x => x * k * rnd(C.vary)));
+        bodies.add({ position: at(from), quaternion: q, velocity: thrown(away), spin: thrown(spin), radius: C.radius, length, mass: C.mass * 0.3, bounce: 0.7, kind: 'link', late });
+      }
       if (hot) { gunfire.chamber(at(shooting.port), turned([0.8, 0.6, 0.1]).normalize(), (shooting.fire ?? 1) * (shot?.port ?? 1)); hot = null; }
     },
     // All at once out of the cylinder, each from its chamber
@@ -233,7 +240,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     for (const [name, copy] of rounds) if (p[name]?.visible) copy.traverse(o => { if (ROUND.test(o.name)) o.visible = (o.name === 'case_fired') === (p[name].kind === 'case'); });
   }
   function pile() {
-    const n = { case: [0, 0, 0], live: [0, 0, 0] }, larger = person.larger;
+    const n = Object.fromEntries(Object.keys(piles).map(kind => [kind, [0, 0, 0]])), larger = person.larger;
     for (const b of bodies.list) {
       if (b.asleep && b.age > HELD_TIME + BLEND) {
         const i = n[b.kind][2]++, there = lying[b.kind];
@@ -266,7 +273,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
     from.addScaledVector(way, beam.spec.zero ?? 25).sub(out).normalize();
     beam.update({ at: out, way: from, own: !outside && !away });
   }
-  const lying = { case: [], live: [] };   // bodies that lie, in the order they are drawn
+  const lying = Object.fromEntries(Object.keys(piles).map(kind => [kind, []]));   // bodies that lie, in the order they are drawn
   const SHIFT = new THREE.Matrix4().makeTranslation(0, 0, C.length / 2);
 
   const eased = {}, values = () => ({ ...valuesOf(mechanics, weapon.state), ...firearm.extra });
