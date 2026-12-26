@@ -1,4 +1,4 @@
-// How far the joints of a human go, one table for everything that moves a figure: moves on its feet, blows and falls. Only numbers, no three.js, runs in Node.
+// How far the joints of a human go (and of a dog, below), one table for everything that moves a figure: moves on its feet, blows and falls. Only numbers, no three.js, runs in Node.
 //   limit('knee', 1, thigh, shin)   turns the quaternion `shin` back as far as a knee lets it, seen from the quaternion `thigh`, and says how many radians it was over (0 = it was all right). 1 = right side, -1 = left
 //   strain(side, shoulder, elbow, wrist, chest)   how many radians a shoulder is over what it can do in an arm whose elbow is there, nothing is changed. side = 1 or 'R', -1 or 'L', places in the world and the turn of the chest
 //   leg(...)   finds the knee for a foot so that hip, knee and ankle stay in their ranges, see below
@@ -18,8 +18,19 @@ export const HUMAN = {
   knee: { mid: -77, front: 77, back: 80, out: 5, in: 5, turn: [-14, 14] },
   ankle: { mid: -8, front: 58, back: 52, out: 28, in: 28, turn: [-28, 28] }
 };
+// A dog, seen from how its model stands: 0 is that pose, `front` is where the lower end of the part goes forward, `mid` = the middle of the range from there. The back and the neck lie, so with them it says only how far they bend. See hound.js
+export const DOG = {
+  'dog-back': { mid: 0, front: 38, back: 38, out: 22, in: 22, turn: [-34, 34] },
+  'dog-neck': { mid: 0, front: 65, back: 75, out: 40, in: 40, turn: [-70, 70] },
+  'dog-shoulder': { mid: 0, front: 62, back: 58, out: 24, in: 20, turn: [-18, 18] },
+  'dog-elbow': { mid: 48, front: 66, back: 62, out: 6, in: 6, turn: [-12, 12] },
+  'dog-wrist': { mid: -32, front: 66, back: 74, out: 10, in: 10, turn: [-10, 10] },
+  'dog-hip': { mid: 6, front: 66, back: 64, out: 30, in: 18, turn: [-20, 20] },
+  'dog-knee': { mid: -22, front: 52, back: 62, out: 6, in: 6, turn: [-10, 10] },
+  'dog-hock': { mid: 14, front: 62, back: 54, out: 8, in: 8, turn: [-10, 10] }
+};
 const UP = new Set(['back', 'neck']);   // their bone goes up, so a bow turns them the other way
-const J = Object.fromEntries(Object.entries(HUMAN).map(([n, j]) => { const mid = j.mid * RAD * (UP.has(n) ? -1 : 1), [a, b] = UP.has(n) ? [j.back, j.front] : [j.front, j.back]; return [n, { s: sin(mid / 2), c: cos(mid / 2), front: a * RAD, back: b * RAD, out: j.out * RAD, in: j.in * RAD, turnIn: j.turn[0] * RAD, turnOut: j.turn[1] * RAD }]; }));
+const J = Object.fromEntries(Object.entries({ ...HUMAN, ...DOG }).map(([n, j]) => { const mid = j.mid * RAD * (UP.has(n) ? -1 : 1), [a, b] = UP.has(n) ? [j.back, j.front] : [j.front, j.back]; return [n, { s: sin(mid / 2), c: cos(mid / 2), front: a * RAD, back: b * RAD, out: j.out * RAD, in: j.in * RAD, turnIn: j.turn[0] * RAD, turnOut: j.turn[1] * RAD }]; }));
 
 // Quaternions as plain { x, y, z, w }, so three.js ones may be given too
 const mul = (to, a, b) => { const { x, y, z, w } = a, { x: p, y: q, z: r, w: s } = b; to.x = x * s + w * p + y * r - z * q; to.y = y * s + w * q + z * p - x * r; to.z = z * s + w * r + x * q - y * p; to.w = w * s - x * p - y * q - z * r; return to; };
