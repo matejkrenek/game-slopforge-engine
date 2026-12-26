@@ -400,13 +400,14 @@ extend({
   ] }] }
 });
 const sfx = createSampler({ room: 'hall' });
-sfx.play('slide-front', { force: 0.8 });            // third argument { delay, pan, vol }
+sfx.play('slide-front', { force: 0.8 });            // third argument { delay, pan, vol, at }
 const rub = sfx.loop('slide-move'); rub.set({ speed: 0.3 }); rub.stop();   // set() in every frame, without it the sound goes silent (a paused game). { stays: true } = one set() is enough
 sfx.fade('step', 0.12);                                       // what is left of a sound goes silent
 ```
 - **Layer**: values and their defaults are at `CUE_LAYER`, what a curve can move is at `TARGETS`. `when` says for which values the layer sounds, `n` fixes one recording
 - **Sound**: `loop` for lasting ones, `gap` the shortest time in s between two starts, `duck: { to, hold, back }` holds all others down after it, a shot does that, `test` the values the Adaptive tab starts with
 - **Room**: with `size: [width, height, length]` in m and `at` (the ears) the first reflections are computed from the walls, otherwise they are at `first` in ms. The echo of loud sounds is squeezed, as ears do it. A shot should have a `bus` of its own, so its `duck` also covers the mechanics after it. Loudness of the echo is `wet`, how much of a layer goes there is `room`. Its other numbers are values for layers too, so `open` can bring in a recorded echo outdoors
+- **Place**: `play(id, { distance }, { at: () => point })` sounds from a place in the world, with the direction as two ears hear it, also above and behind (best in headphones). It stays there while it lasts, so call `sfx.listen(camera.matrixWorldInverse)` in every frame. A sound that stays where it began gets a copy of the point instead of a function. How quiet it is in the distance is up to the curves of the layers by `distance`. `pan` is ignored then
 - **Weapon**: `createWeaponSound(weapon, sfx)` plays the adaptive sound with the name of every event and passes the event as values, `pan` of the event (-1 to 1) is the side it is heard from. `slide-move`, `magazine-move`, `trigger-move` and `spring-move` follow `weapon.feel()`. Call `update(dt)` after `weapon.update(dt)`. There are no times in it, so a slow movement sounds slow
 
 ### When sound may start

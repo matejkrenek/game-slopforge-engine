@@ -1,6 +1,8 @@
 // Playback of adaptive sounds (adaptive.js), with the echo of the place and other sounds held down after a loud one.
 //   const sfx = createSampler(); sfx.room('range');
 //   sfx.play('slide-front', { force: 0.8 });                       // values the layers follow; { delay, pan, vol } as the third argument
+//   sfx.play('groan', { distance }, { at: () => head });           // from a place in the world, a point { x, y, z } or a function that says where it is now. It stays there while it sounds, also when the player turns
+//   sfx.listen(camera.matrixWorldInverse);                         // every frame, where the ears are. Needed only for { at }
 //   sfx.ears(0.5, 0.2);                                            // after loud shots, 0 to 1, every frame: quieter sounds are dull and they ring (ringing.js), by the second number if it is given. sfx.calm() ends it
 //   createSampler({ from: () => ({ vol: 0.3, pan: -0.5 }) })      // everything it plays comes from a place: how loud it is there and from which side, asked again for every sound
 //   sfx.fade('id', 0.12);                                          // the rest of a sound goes silent
@@ -83,14 +85,16 @@ function* compute(ctx, room) {
 }
 // Quiet sounds pass as they are, loud ones are squeezed, as ears and microphones do it. That makes the echo of a shot dense
 const LAPSE = 0.15;   // s without set() after which a lasting sound goes silent
+// Sounds with a place: both ears hear what a head and its ears make of that direction (HRTF), which costs something, so the ones over MANY only have a side. What is behind is duller, down to BEHIND Hz
+const MANY = 16, BEHIND = 4500, OPEN = 20000;
 const RING = 0.016, BREATH = 140;   // loudness of ringing ears, how narrow the noise around their tones is
 const SQUEEZE = Float32Array.from({ length: 4097 }, (_, i) => { const x = i / 2048 - 1; return Math.tanh(x * 4.4) / 2.2; });
 
 // ctx = another audio context than the usual one, such as an OfflineAudioContext
 export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random = Math.random, ctx: given = null, from = null } = {}) {
-  const pick = createBag(random), buffers = new Map(), buses = new Map(), loops = new Set(), last = new Map(), live = new Set(), watchers = new Set();
+  const pick = createBag(random), buffers = new Map(), buses = new Map(), loops = new Set(), last = new Map(), live = new Set(), spots = new Set(), watchers = new Set();
   let ctx = given, out, master, send, wet, own = new Map(), ownSounds = new Map(), place = ROOMS[room] ? room : 'dry', loading = null;
-  let hurt = 0, ringing = null, slow = 1;
+  let hurt = 0, ringing = null, slow = 1, view = null, heads = 0;   // view = the world as the ears have it, numbers of a matrix. heads = how many sounds with HRTF there are now
   const base = new Map(sounds.map(s => [s.id, s]));
   const cueOf = id => own.get(id) ?? CUES.find(c => c.id === id), soundOf = id => ownSounds.get(id) ?? base.get(id);
   if (!given) {
@@ -109,6 +113,7 @@ export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random
     send = new ConvolverNode(ctx, { disableNormalization: true });
     const ear = new WaveShaperNode(ctx, { curve: SQUEEZE }), into = new GainNode(ctx, { gain: 0.5 });   // together 1 for quiet sounds, 0.45 at most
     send.connect(wet).connect(into).connect(ear).connect(out);
+    new PannerNode(ctx, { panningModel: 'HRTF' });   // the browser loads what it needs for it with the first one, which is silent until then
     putRoom();
   }
   function putRoom() {
@@ -210,6 +215,33 @@ export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random
     buffers.set('=' + sound, { from: s, buffer });
     return buffer;
   }
+  // One sound at a place: all its layers go through it. put() moves it to where it is now
+  function spot(at, to) {
+    const full = heads < MANY, side = new PannerNode(ctx, { panningModel: full ? 'HRTF' : 'equalpower', rolloffFactor: 0 }), shade = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: OPEN, Q: 0.5 }), dry = new GainNode(ctx), echoed = new GainNode(ctx);   // how loud it is in the distance is up to the layers
+    const wide = new StereoPannerNode(ctx), echoSide = new StereoPannerNode(ctx);   // wide = the side a little stronger than in a head, for loudspeakers
+    let left = 0;
+    dry.connect(shade).connect(side).connect(wide).connect(to.dry);
+    echoed.connect(echoSide).connect(to.side);   // walls send it from everywhere, only a little more from its side
+    if (full) heads++;
+    const s = {
+      dry, side: echoed,
+      put(first = false) {
+        const p = typeof at === 'function' ? at() : at, m = view;
+        if (!p) return;
+        const x = m ? m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12] : p.x, y = m ? m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13] : p.y, z = m ? m[2] * p.x + m[6] * p.y + m[10] * p.z + m[14] : p.z, far = Math.hypot(x, y, z);
+        if (!Number.isFinite(far)) return;
+        const near = far > 0.05, back = near ? Math.max(0, z / far) : 0, dull = Math.min(OPEN * (BEHIND / OPEN) ** back, ctx.sampleRate / 2), pan = near ? 0.5 * x / far : 0;
+        side.positionX.value = near ? x : 0; side.positionY.value = near ? y : 0; side.positionZ.value = near ? z : -1;
+        if (full) wide.pan.value = pan;
+        if (first) { shade.frequency.value = dull; echoSide.pan.value = pan; } else { shade.frequency.setTargetAtTime(dull, ctx.currentTime, 0.03); echoSide.pan.setTargetAtTime(pan, ctx.currentTime, 0.03); }
+      },
+      hold() { left++; },
+      drop() { if (--left) return; spots.delete(s); if (full) heads--; for (const n of [dry, shade, side, wide, echoed, echoSide]) n.disconnect(); }
+    };
+    s.put(true);
+    spots.add(s);
+    return s;
+  }
   // Recording, filters, loudness and side of one layer
   function chain(buffer, p, to, pan, loop) {
     const src = new AudioBufferSourceNode(ctx, { buffer, loop, playbackRate: p.rate * slow }), gain = new GainNode(ctx, { gain: p.vol }), echoed = new GainNode(ctx, { gain: p.room });
@@ -224,7 +256,7 @@ export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random
   }
   const withRoom = values => ({ ...ROOMS[place], ...values });
 
-  function play(id, values = {}, { delay = 0, pan = 0, vol = 1, cue = cueOf(id) } = {}) {
+  function play(id, values = {}, { delay = 0, pan = 0, vol = 1, at = null, cue = cueOf(id) } = {}) {
     if (!cue || cue.loop || !awake()) return null;
     const place = from?.();
     if (place) { vol *= place.vol; pan = place.pan; if (vol < 0.002) return null; }
@@ -232,13 +264,16 @@ export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random
     if (t - (last.get(id) ?? -1) < (cue.gap ?? 0.01)) return null;
     last.set(id, t);
     const b = bus(cue.bus), notes = plan(cue, withRoom(values), { pick, random });
+    let to = null;
     for (const p of notes) {
       const buffer = bufferOf(p);
       if (!buffer) continue;
-      const c = chain(buffer, { ...p, vol: p.vol * vol, room: place ? p.room * Math.min(4, Math.max(0.05, place.vol) ** -0.45) : p.room }, b, pan, false);
-        c.id = id;
+      to ??= at ? spot(at, b) : b;
+      if (at) to.hold();
+      const c = chain(buffer, { ...p, vol: p.vol * vol, room: place ? p.room * Math.min(4, Math.max(0.05, place.vol) ** -0.45) : p.room }, to, at ? 0 : pan, false), from = to;
+      c.id = id;
       live.add(c);
-      c.src.onended = () => { live.delete(c); c.gain.disconnect(); c.echoed.disconnect(); };
+      c.src.onended = () => { live.delete(c); c.gain.disconnect(); c.echoed.disconnect(); if (at) from.drop(); };
       c.src.start(t + p.at);
     }
     if (cue.duck && notes.length) { if (!b.loud) { b.loud = true; dull(b); } duck(cue.duck, cue.bus ?? 'weapon', t); }
@@ -299,6 +334,8 @@ export function createSampler({ room = Object.keys(ROOMS)[1], volume = 1, random
     room(id) { if (id !== undefined && ROOMS[id] && id !== place) { place = id; if (out) putRoom(); } return place; },
     // Slow motion as it is heard: everything is that much lower and longer, 1 = as usual. For every frame
     pace(v) { if (v === slow) return; slow = v; for (const c of live) c.src.playbackRate.setTargetAtTime(c.rate * slow, ctx.currentTime, 0.02); },
+    // Where the ears are, for every frame: matrixWorldInverse of the camera. Everything with a place is heard from there from now on
+    listen(matrix) { view = matrix.elements; for (const s of spots) s.put(); },
     volume(v) { volume = v; master?.gain.setTargetAtTime(v, ctx.currentTime, 0.03); },
     on(fn) { watchers.add(fn); return () => watchers.delete(fn); },   // what has just been played: { id, values, notes, delay }
     buffer: (take, n = 0) => buffers.get(take + '/' + n) ?? null,
