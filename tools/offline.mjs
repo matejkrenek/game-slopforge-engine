@@ -10,21 +10,26 @@ export function offline(site) {
   if (/(?:src|href)="https?:/.test(readFileSync(join(site, 'index.html'), 'utf8'))) throw new Error('index.html still loads something from the internet');
 }
 
-// Lays the fonts that the page takes from Google next to it, from the same fonts in npm (Fontsource) with their licenses. The page knows only upright fonts by weight: family=Barlow+Condensed:wght@500;600
+// A font as Google writes it: { name, files: how Fontsource calls its weights, 500 or 800-italic }
+export function fontOf(family) {
+  const [, name, upright, both] = family.match(/^([\w ]+)(?::(?:wght@(\d+(?:;\d+)*)|ital,wght@([01],\d+(?:;[01],\d+)*)))?$/) ?? [];
+  if (!name) throw new Error(`The font ${family} cannot be laid next to the page, only name:wght@400;700 and name:ital,wght@0,400;1,700 can`);
+  return { name, files: both ? both.split(';').map(one => one.slice(2) + (one[0] === '1' ? '-italic' : '')) : (upright ?? '400').split(';') };
+}
+
+// Lays the fonts that the page takes from Google next to it, from the same fonts in npm (Fontsource) with their licenses. The page may ask for weights, family=Barlow+Condensed:wght@500;600, and for italics too, family=Jost:ital,wght@0,500;1,800
 export function fonts(site) {
   const path = join(site, 'index.html'), page = readFileSync(path, 'utf8'), LINK = /<link[^>]*href="(https:\/\/fonts\.googleapis\.com[^"]*)"[^>]*>\n?/g, wanted = new Map();
   for (const [, url] of page.matchAll(LINK)) for (const family of new URL(url.replaceAll('&amp;', '&')).searchParams.getAll('family')) {
-    const [, name, weights = '400'] = family.match(/^([\w ]+)(?::wght@([\d;]+))?$/) ?? [];
-    if (!name) throw new Error(`The font ${family} cannot be laid next to the page, only name:wght@400;700 can`);
-    const id = name.toLowerCase().replaceAll(' ', '-');
-    wanted.set(id, new Set([...wanted.get(id) ?? [], ...weights.split(';')]));
+    const { name, files } = fontOf(family), id = name.toLowerCase().replaceAll(' ', '-');
+    wanted.set(id, new Set([...wanted.get(id) ?? [], ...files]));
   }
   let css = '';
-  if (wanted.size) unpacked([...wanted.keys()].map(id => `@fontsource/${id}@5`), folders => [...wanted].forEach(([id, weights], i) => {
+  if (wanted.size) unpacked([...wanted.keys()].map(id => `@fontsource/${id}@5`), folders => [...wanted].forEach(([id, files], i) => {
     const to = join(site, 'vendor', 'fonts', id);
     mkdirSync(to, { recursive: true });
     copyFileSync(join(folders[i], 'LICENSE'), join(to, 'LICENSE'));
-    for (const weight of weights) css += readFileSync(join(folders[i], weight + '.css'), 'utf8').replace(/url\(\.\/files\/([\w.-]+\.woff2)\) format\('woff2'\)[^;]*/g, (all, file) => {
+    for (const name of files) css += readFileSync(join(folders[i], name + '.css'), 'utf8').replace(/url\(\.\/files\/([\w.-]+\.woff2)\) format\('woff2'\)[^;]*/g, (all, file) => {
       copyFileSync(join(folders[i], 'files', file), join(to, file));
       return `url(./${id}/${file}) format('woff2')`;
     }) + '\n';
