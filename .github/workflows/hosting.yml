@@ -1,12 +1,11 @@
-# Sends the page that a game has just put on GitHub Pages to a web hosting too, over FTP or SFTP. Games call it from their own workflow, see A hosting of your own in README.md
-# Needs four secrets of the game: FTP_SERVER, FTP_USER, FTP_PASSWORD and FTP_FOLDER. Without any of them it does nothing and does not fail
+# Makes the page of a game for players and sends it to a web hosting over FTP or SFTP. Games call it from their own workflow, see A hosting of your own in README.md. It needs no GitHub Pages, so the repositories may be private
+# Needs four secrets of the game: FTP_SERVER, FTP_USER, FTP_PASSWORD and FTP_FOLDER. Without any of them it does nothing, only a run started by hand says so by failing. While the engine is private it also needs ENGINE_TOKEN, a token that can read the game and the engine
 name: Hosting
 
 on:
   workflow_call:
 
 permissions:
-  actions: read
   contents: read
 
 jobs:
@@ -21,31 +20,37 @@ jobs:
           FTP_USER: ${{ secrets.FTP_USER }}
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
           FTP_FOLDER: ${{ secrets.FTP_FOLDER }}
+          EVENT: ${{ github.event_name }}
         run: |
           missing=
           for name in FTP_SERVER FTP_USER FTP_PASSWORD FTP_FOLDER; do test -n "${!name}" || missing="$missing $name"; done
           if [ -z "$missing" ]; then echo 'ready=true' >> "$GITHUB_OUTPUT"
-          elif [ "$missing" = ' FTP_SERVER FTP_USER FTP_PASSWORD FTP_FOLDER' ]; then echo '::notice::No hosting is set, nothing to do'
+          elif [ "$missing" = ' FTP_SERVER FTP_USER FTP_PASSWORD FTP_FOLDER' ] && [ "$EVENT" != workflow_dispatch ]; then echo '::notice::No hosting is set, nothing to do'
           else echo "::error::These secrets are missing:$missing"; exit 1; fi
       - if: steps.hosting.outputs.ready
+        id: code
         uses: actions/checkout@v6
         with:
-          repository: matejkrenek/game-slopforge-engine
-          ref: main
-          path: engine
+          submodules: true
           token: ${{ secrets.ENGINE_TOKEN || github.token }}
           persist-credentials: false
+      - if: failure() && steps.code.outcome == 'failure'
+        run: echo '::error::The code did not come. When the engine is private, the secret ENGINE_TOKEN has to hold a token that has not expired and can read both the game and the engine (Contents, Read-only)'
       - if: steps.hosting.outputs.ready
         uses: actions/setup-node@v7
         with:
           node-version: 24
       - if: steps.hosting.outputs.ready
-        uses: actions/download-artifact@v8
+        run: node engine/tools/site.mjs . _site
+      # Code of the versions of the last days stays on the page, for players who had it open when a new one came out
+      - if: steps.hosting.outputs.ready
+        uses: actions/cache@v5
         with:
-          name: github-pages
-          path: page
-          run-id: ${{ github.event.workflow_run.id }}
-          github-token: ${{ github.token }}
+          path: _kept
+          key: hosting-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: hosting-
+      - if: steps.hosting.outputs.ready
+        run: node engine/tools/keep.mjs _site _kept
       - name: Send the page
         if: steps.hosting.outputs.ready
         env:
@@ -54,6 +59,5 @@ jobs:
           PASSWORD: ${{ secrets.FTP_PASSWORD }}
           FOLDER: ${{ secrets.FTP_FOLDER }}
         run: |
-          mkdir site && tar -xf page/artifact.tar -C site && rm page/artifact.tar
           sudo apt-get update -qq && sudo apt-get install -y -qq lftp
-          node engine/tools/upload.mjs site
+          node engine/tools/upload.mjs _site

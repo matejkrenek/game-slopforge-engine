@@ -26,18 +26,27 @@ An artifact holds at most 512 files. A game that has more lists them with `node 
 `node tools/site.mjs <project> <new folder>` makes the same page for players, for a server of plain files such as GitHub Pages: only the game, without editors and the developer mode (below), and saved games stay in the browser. `tools/join.mjs` joins its code, the engine and libraries into a few small files in `code/`, named by their content, so a browser never mixes two versions. What the game loads by `import()` stays apart and is downloaded only when it is needed. Sounds, pictures and models lie where they were, so take their addresses from `new URL('./file.ogg', import.meta.url)`. Workers and worklets are joined but not minified, because Windows Defender blocked a minified worklet as an obfuscated script. A module that is loaded by an address put together in the code cannot be joined and is left as it is, the command lists such files. Fonts from Google come along, until the first view is open the page shows its loading page (below), and it loads again, twice at most, when its code does not come. The icon, `description` and `url` of `export/export.json` go to its head for browsers and links. All this needs npm. A newer version may come out while somebody has the page open: `node tools/keep.mjs <new folder> <folder that stays>` lays the code of the last three days next to the new one, so their version can still load a map or a mode (the folder that stays has to come back at the next publishing, in the workflow Pages of a game it is a cache). When the code is gone after all, the page loads again and is the new one. There is no database, so edits made in the editors have to come with the project: `extend({ edits: { tables: [documents] } })`, by the collections of Saved edits. Where there is a database, they are not used.
 
 ### A hosting of your own
-A page that a game puts on GitHub Pages can go to an ordinary web hosting too. `.github/workflows/hosting.yml` takes the very page the workflow Pages has just made and `tools/upload.mjs` sends it over FTP with encryption or SFTP: only files that changed, `index.html` last, and then it deletes what the page no longer has. What it sent is in `sent-files.json` on the server, other files in the folder are never deleted. It runs apart from Pages, so nothing here can stop or slow that. A game calls it:
+The page of a game can go to an ordinary web hosting, with GitHub Pages or without them. `.github/workflows/hosting.yml` makes the page and `tools/upload.mjs` sends it over FTP with encryption or SFTP: only files that changed, `index.html` last, looks whether they came whole, and then it deletes what the page no longer has. What it sent is in `sent-files.json` on the server, other files in the folder are never deleted. A game calls it:
 ```yaml
 on:
-  workflow_run: { workflows: [Pages], types: [completed], branches: [main] }
+  push: { branches: [main] }
+  schedule: [{ cron: '17 2 * * *' }]
+  workflow_dispatch:
 jobs:
   hosting:
-    if: github.event.workflow_run.conclusion == 'success'
-    permissions: { actions: read, contents: read }
+    if: github.event_name != 'push' || !github.event.repository.private
     uses: matejkrenek/game-slopforge-engine/.github/workflows/hosting.yml@main
     secrets: inherit
 ```
-Until the game has these secrets (Settings, Secrets and variables, Actions) it does nothing: `FTP_SERVER` such as `ftp.example.com` (FTP that has to be encrypted) or `sftp://example.com:22`, `FTP_USER`, `FTP_PASSWORD` and `FTP_FOLDER`, the folder of the domain, such as `/www`, or `/` when the account sees only that one. To send the page right after they are set, start Pages by hand. The domain needs HTTPS. A hosting that lets in only some countries has to allow the USA, where most servers of GitHub are. The key of an SFTP server is not checked, the certificate of FTP is.
+A public repository has Actions for free, so it sends every change. A private one has a limit of minutes a month, so it sends once a night and whenever somebody starts it by hand.
+
+Until the game has these secrets (Settings, Secrets and variables, Actions) it does nothing: `FTP_SERVER` such as `ftp.example.com` (FTP that has to be encrypted) or `sftp://example.com:22`, `FTP_USER`, `FTP_PASSWORD` and `FTP_FOLDER`, the folder of the domain, such as `/www`, or `/` when the account sees only that one. The domain needs HTTPS. A hosting that lets in only some countries has to allow the USA, where most servers of GitHub are. The key of an SFTP server is not checked, the certificate of FTP is.
+
+### Private repositories
+- **The engine** has to let games use its workflows (Hosting, Export, Steam): Settings, Actions, General, Access, *Accessible from repositories owned by the user*.
+- **Every game** needs the secret `ENGINE_TOKEN`, or Actions cannot download the engine: a fine-grained token with Contents, Read-only for the game and the engine. It is used for both. When it expires, make a new one.
+- **GitHub Pages** of a private repository need a paid plan, on the free one the page disappears at once. The workflow Pages then runs only by hand.
+- Files offered by Export count into the storage of the account, 500 MB on the free plan.
 
 ## Export
 In the editors it is the view **Export** at the bottom of the bar: choose formats and get files. Started by `npm start` it makes them right there. A published page cannot, so it leads to the workflow Export of the game on GitHub, `extend({ project: { repo: 'owner/name' } })` says where that is.
