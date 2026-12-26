@@ -257,9 +257,9 @@ export function createCrowd(scene, models, { rest, most = 24, floor = () => 0 } 
       return body;
     },
     clear() { list.length = pieces.length = 0; for (const k of Object.values(kinds)) k.bodies.length = 0; },
-    // watch = the eyes they look for, Vector3 in the world
+    // watch = the eyes they look for, Vector3 in the world, or (figure) => Vector3 when each looks for somebody else
     update(dt, { watch = null } = {}) {
-      for (const body of list) if (!body.off.has('head')) body.face.update(dt, body.one, watch);
+      for (const body of list) if (!body.off.has('head')) body.face.update(dt, body.one, typeof watch === 'function' ? watch(body.one) : watch);
       for (let i = pieces.length - 1; i >= 0; i--) { fly(pieces[i], dt); if (pieces[i].sunk > 0.4) pieces.splice(i, 1); }
       for (const kind of Object.values(kinds)) {
         let row = 0;
