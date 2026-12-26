@@ -124,8 +124,8 @@ export function createPuppets(scene, model, { most = 24, solids = [], draw = tru
           if (kind !== 'thigh' && !steady) flinch.sweep(o, way.x * 0.2 * k, way.z * 0.2 * k);
         }
       },
-      // Lets go of everything. off = the head comes off
-      fall({ part = 'chest', way = null, power = 1, at = null, off = false } = {}) {
+      // Lets go of everything. off = the head comes off, deep = it goes over the edge of something high: nothing around stops it and there is no ground, the game takes it away when it is deep enough
+      fall({ part = 'chest', way = null, power = 1, at = null, off = false, deep = false } = {}) {
         if (doll) return;
         const k = one.scale;
         doll = createRagdoll({
@@ -135,7 +135,7 @@ export function createPuppets(scene, model, { most = 24, solids = [], draw = tru
             return { at: P[n], turn: Q[n], mass, middle: middle.map(x => x * k), heavy: heavy.map(x => x * k * k), balls: balls.map(x => x.map(x => x * k)), rods: rods.map(x => x.map(x => x * k)), v: to.sub(from).divideScalar(last).toArray().map(x => max(-7, min(7, x))), spin: [q.x, q.y, q.z].map(x => max(-14, min(14, x * spin))) };
           }),
           joints: tensionOf(part).map(j => ({ ...j, at: HANGS[j.to].map(x => x * k) })), apart: APART
-        }, { solids, onHit: (i, speed, p) => onThud(one, PARTS[i], speed, p) });
+        }, { solids: deep ? [] : solids, floor: deep ? -Infinity : 0, onHit: (i, speed, p) => onThud(one, PARTS[i], speed, p) });
         if (off) doll.joints[PARTS.indexOf('head') - 1].on = false;
         doll.free = off; down = tries = 0;
         if (way) knock(part, way, power * 1.6, at);
