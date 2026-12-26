@@ -4,18 +4,18 @@
 //   one.jaw = 0.4 (rad the mouth is open); body.wound(part, point, size); body.sever('fore_L', way, power); body.remove(); ... crowd.update(dt, { watch }) after puppets.update(dt), watch = Vector3 of the eyes they look for, see face.js
 // crowd.tape = how all of them are drawn, one of the `extras` of a replay (replay.js), and tape.where(moment, body) = [x, y, z] of its pelvis then, or null, tape.where(moment, body, 'head', [0, 0.1, -0.2]) = of a joint, or of a place that goes with it, in m of the figure without a turn (it looks to -Z). Until the next update() they stay as the replay left them
 // The model is one mesh that stands like the figure without a turn: joints where the figure has them, numbers of its parts (PARTS of puppet.js, then the jaw) in skinIndex, and these `extras`: jaw = where the jaw hangs, soft = { part: [first, count] of the index },
-// lod = indices of a rougher shape as text, for shadows, eyes = [middle of the left eyeball, of the right one], face = { shapes: SHAPES of face.js, far, count, data }: how the face moves, as text: numbers of `count` points, then for each of them and each shape its way (127 = far, m) and the change of its normal (127 = 2). Without `face` it is stiff. `rest` = { part: [x, y, z] of its joint } when it does not stand like the figures of puppet.js, see hound.js. An attribute _mark says what of it can be dyed and what are the eyes. tools/blender/zombies.py of MakeItQuick makes one
+// lod = indices of a rougher shape as text, for shadows, eyes = [middle of the left eyeball, of the right one], face = { shapes: SHAPES of face.js, far, count, data }: how the face moves, as text: numbers of `count` points, then for each of them and each shape its way (127 = far, m) and the change of its normal (127 = 2). Without `face` it is stiff. hair = { long, middle, round }: long hair that hangs down whichever way the head is turned, _mark.z = how far below its roots a point is, 1 = `long` m, middle and round = the egg of the skull it lies around. `rest` = { part: [x, y, z] of its joint } when it does not stand like the figures of puppet.js, see hound.js. An attribute _mark says what of it can be dyed and what are the eyes. tools/blender/zombies.py of MakeItQuick makes one
 import * as THREE from 'three';
 import { SHAPES, createFace } from './face.js';
 import { restOf } from './hound.js';
 import { PARTS } from './puppet.js';
 import { bytes } from './read.js';
 
-const JAW = PARTS.length, BONES = JAW + 1, WOUNDS = 10, FACE = BONES * 3 + WOUNDS + 3, MOODS = Math.ceil(SHAPES.length / 4), WIDE = FACE + MOODS + 1;   // texels of one body: three for each bone, wounds, then [parts that are off, wounds, light of the eyes, 0], dye, tone, how much of each shape of the face, where the eyes look
+const JAW = PARTS.length, BONES = JAW + 1, WOUNDS = 10, FACE = BONES * 3 + WOUNDS + 3, MOODS = Math.ceil(SHAPES.length / 4), HANG = FACE + MOODS + 1, WIDE = HANG + 1;   // texels of one body: three for each bone, wounds, then [parts that are off, wounds, light of the eyes, 0], dye, tone, how much of each shape of the face, where the eyes look, which way long hair hangs
 const PIECES = 6, STAY = 12;                                             // pieces of one model that may lie around, s until they sink
 const FLAT = [0.86, 0.02, 0.86], CUT = [0.02, 0.86, 0.86], TINY = [0.03, 0.03, 0.03], SMALL = [0.55, 0.02, 0.3];              // SMALL = for legs that do not hang straight down. What is left of a limb is pressed into a lid over the stump, and the rest of a body into nothing behind a piece
 export const UNDER = { chest: ['chest', 'head', 'arm_L', 'fore_L', 'hand_L', 'arm_R', 'fore_R', 'hand_R'], head: ['head'], ...Object.fromEntries(['L', 'R'].flatMap(s => [['arm', 'fore', 'hand'], ['thigh', 'shin', 'foot']].flatMap(l => l.map((n, i) => [`${n}_${s}`, l.slice(i).map(k => `${k}_${s}`)])))) };
-const { min, max, random, PI } = Math;
+const { min, max, random, PI, hypot, sqrt } = Math;
 
 const BEND = `
   uniform highp sampler2D bones;
@@ -55,6 +55,19 @@ const FACES = `
     vec2 a = position.x < 0.0 ? looks.xy : looks.zw;
     vec3 middle = position.x < 0.0 ? eyeL : eyeR;
     faced = look(position - middle, a) + middle; objectNormal = look(objectNormal, a);
+  }
+`;
+// Long hair hangs down and swings, `hang` = down as the head sees it. It goes around the skull, not through it
+const HAIRS = `
+  uniform vec4 hairs;
+  uniform vec3 skull;
+  vec3 hung(vec3 p, float far) {
+    if (far < 0.004) return p;
+    vec3 hang = texelFetch(bones, ivec2(${HANG}, gl_InstanceID), 0).xyz;
+    p += (hang + vec3(0.0, 1.0, 0.0)) * hairs.x * far;
+    vec3 d = (p - skull) / hairs.yzw;
+    float out_ = length(d), layer = 1.0 + 0.12 * fract(far * 7.0);
+    return out_ < layer ? skull + d / max(out_, 0.05) * layer * hairs.yzw : p;
   }
 `;
 const FLESH = `
@@ -98,14 +111,15 @@ export function createCrowd(scene, models, { rest, most = 24, floor = () => 0 } 
   function createKind(name, model) {
     let from = null;
     model.root.traverse(o => { if (o.isMesh) from = o; });
-    const { jaw, soft, lod, eyes, face } = from.userData, own = restOf(model) ?? rest, joints = PARTS.map(p => own[p]), { geometry } = from, rows = most + PIECES, data = new Float32Array(WIDE * rows * 4), bones = new THREE.DataTexture(data, WIDE, rows, THREE.RGBAFormat, THREE.FloatType);
+    const { jaw, soft, lod, eyes, face, hair } = from.userData, own = restOf(model) ?? rest, joints = PARTS.map(p => own[p]), { geometry } = from, rows = most + PIECES, data = new Float32Array(WIDE * rows * 4), bones = new THREE.DataTexture(data, WIDE, rows, THREE.RGBAFormat, THREE.FloatType);
     geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1.35);   // around the pelvis, however it is bent
     const moves = face && movesOf(name, geometry, face);
     const patch = (s, painted) => {
       const faced = painted && !!moves;   // nobody sees a face in a shadow
       s.uniforms.bones = { value: bones };
       if (faced) Object.assign(s.uniforms, { faces: { value: moves }, faceFar: { value: face.far }, eyeL: { value: new THREE.Vector3(...eyes[0]) }, eyeR: { value: new THREE.Vector3(...eyes[1]) } });
-      s.vertexShader = (painted ? 'attribute vec4 _mark;\nvarying vec4 vMark;\n' : '') + BEND + (faced ? FACES : '') + s.vertexShader.replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${faced ? FACED : ''}${painted ? SKINNED : ''}\nobjectNormal = ${painted ? 'mat3(bent) * objectNormal' : 'objectNormal'};`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${faced ? 'transformed = faced;' : ''}${painted ? '' : SKINNED}${PLACED}${painted ? 'vMark = _mark;' : ''}`);
+      if (hair) Object.assign(s.uniforms, { hairs: { value: new THREE.Vector4(hair.long, ...hair.round) }, skull: { value: new THREE.Vector3(...hair.middle) } });
+      s.vertexShader = (painted || hair ? 'attribute vec4 _mark;\n' : '') + (painted ? 'varying vec4 vMark;\n' : '') + BEND + (faced ? FACES : '') + (hair ? HAIRS : '') + s.vertexShader.replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${faced ? FACED : ''}${painted ? SKINNED : ''}\nobjectNormal = ${painted ? 'mat3(bent) * objectNormal' : 'objectNormal'};`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${faced ? 'transformed = faced;' : ''}${hair ? 'transformed = hung(transformed, _mark.z);' : ''}${painted ? '' : SKINNED}${PLACED}${painted ? 'vMark = _mark;' : ''}`);
     };
     const material = from.material.clone();
     material.onBeforeCompile = s => {
@@ -113,16 +127,16 @@ export function createCrowd(scene, models, { rest, most = 24, floor = () => 0 } 
       s.fragmentShader = FLESH + s.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>\n${PAINTED}`).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.42, max(raw, wet * 0.7));')
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vMark.y * state.z * diffuseColor.rgb;');
     };
-    material.customProgramCacheKey = () => moves ? 'crowd-face' : 'crowd';
+    material.customProgramCacheKey = () => 'crowd' + (moves ? '-face' : '') + (hair ? '-hair' : '');
     const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
     depth.onBeforeCompile = s => patch(s, false);
-    depth.customProgramCacheKey = () => 'crowd-depth';
+    depth.customProgramCacheKey = () => hair ? 'crowd-depth-hair' : 'crowd-depth';
     const mesh = new THREE.InstancedMesh(geometry, material, rows);
     mesh.name = name; mesh.count = 0; mesh.frustumCulled = false; mesh.castShadow = mesh.receiveShadow = true; mesh.raycast = () => {};
     mesh.customDepthMaterial = depth;
     if (lod) {
       const raw = bytes(lod), shape = new THREE.BufferGeometry();
-      for (const k of ['position', 'skinIndex', 'skinWeight']) shape.setAttribute(k, geometry.attributes[k]);
+      for (const k of ['position', 'skinIndex', 'skinWeight', ...hair ? ['_mark'] : []]) shape.setAttribute(k, geometry.attributes[k]);
       shape.setIndex(new THREE.BufferAttribute(new Uint16Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength)), 1));
       shape.boundingSphere = geometry.boundingSphere;
       mesh.userData.shade = shape;   // see shadows.js
@@ -136,7 +150,7 @@ export function createCrowd(scene, models, { rest, most = 24, floor = () => 0 } 
       g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3)); g.setIndex(new THREE.BufferAttribute(order, 1)); g.computeVertexNormals();
       return [p, g];
     }));
-    return { name, mesh, bones, moves, data, shapes, rest: own, joints, slant: own !== rest, jaw: new THREE.Vector3(...jaw), bodies: [] };
+    return { name, mesh, bones, moves, data, shapes, hair, rest: own, joints, slant: own !== rest, jaw: new THREE.Vector3(...jaw), bodies: [] };
   }
 
   // Its shapes as a picture: a column for each point that moves, two rows for each shape
@@ -160,13 +174,34 @@ export function createCrowd(scene, models, { rest, most = 24, floor = () => 0 } 
       data[o + k * 4 + 3] = e[k] * hx + e[k + 4] * hy + e[k + 8] * hz + e[k + 12] - (k ? k > 1 ? origin.z : origin.y : origin.x) - X * x - Y * y - Z * z;
     }
   }
-  function look({ data }, row, { mask, wounds, glow, dye, tone, face }) {
+  function look({ data }, row, { mask, wounds, glow, dye, tone, face, hang }) {
     let o = (row * WIDE + BONES * 3) * 4;
     wounds.forEach((d, i) => data.set(d, o + i * 4));
     o += WOUNDS * 4;
     data[o] = mask; data[o + 1] = wounds.length; data[o + 2] = glow; data[o + 3] = 0;
     data[o + 4] = dye.r; data[o + 5] = dye.g; data[o + 6] = dye.b; data[o + 8] = tone.r; data[o + 9] = tone.g; data[o + 10] = tone.b;
     data.set(face.moods, o + 12); data.set(face.eyes, o + 12 + MOODS * 4);
+    if (hang) data.set(hang.seen, o + 16 + MOODS * 4);
+  }
+  // Hair falls straight down in the world, late and swinging, and the head drags it along. seen = the same from the head
+  const createHang = () => ({ x: 0, y: -1, z: 0, vx: 0, vy: 0, vz: 0, seen: [0, -1, 0], from: null });
+  function swing(h, long, head, dt) {
+    v.setFromMatrixPosition(head);
+    const wind = h.from && dt > 0 ? 0.045 / dt : 0, ax = h.from ? (h.from.x - v.x) * wind : 0, az = h.from ? (h.from.z - v.z) * wind : 0, ay = h.from ? (h.from.y - v.y) * wind : 0;
+    (h.from ??= new THREE.Vector3()).copy(v);
+    for (let left = min(dt, 0.1); left > 0; left -= 1 / 120) {
+      const t = min(left, 1 / 120);
+      h.vx += (70 * (max(-0.8, min(0.8, ax)) - h.x) - 6 * h.vx) * t; h.vy += (70 * (-1 + max(-0.3, min(1.2, ay)) - h.y) - 6 * h.vy) * t; h.vz += (70 * (max(-0.8, min(0.8, az)) - h.z) - 6 * h.vz) * t;
+      h.x += h.vx * t; h.y += h.vy * t; h.z += h.vz * t;
+    }
+    const e = head.elements, size = hypot(e[4], e[5], e[6]), room = max(0.04, (h.from.y - floor(h.from.x, h.from.z)) / (long * size) - 0.05);
+    v.set(h.x, h.y, h.z);
+    if (v.lengthSq() > 1) v.normalize();   // it does not grow
+    if (-v.y > room) {   // on the ground it lies flat, away from the crown
+      const x = v.x + 0.6 * e[4] / size, z = v.z + 0.6 * e[6] / size, wide = hypot(x, z) || 1, far = 0.8 * sqrt(max(0, 1 - room * room));
+      v.set(x / wide * far, -room, z / wide * far);
+    }
+    v.applyMatrix4(n.extractRotation(head).invert()).toArray(h.seen);
   }
   const PARENT = Object.fromEntries(PARTS.map(p => { const [k, s] = p.split('_'), up = { chest: 'pelvis', head: 'chest', arm: 'chest', fore: 'arm', hand: 'fore', thigh: 'pelvis', shin: 'thigh', foot: 'shin' }[k]; return [p, up && (['arm', 'fore', 'thigh', 'shin'].includes(up) ? `${up}_${s}` : up)]; }));
   const jawed = (kind, matrix, angle, to) => { to.copy(matrix).multiply(n.makeTranslation(v.copy(kind.jaw).sub(kind.rest.head))).multiply(n.makeRotationX(-angle)); return to; };
@@ -275,7 +310,7 @@ export function createCrowd(scene, models, { rest, most = 24, floor = () => 0 } 
       if (kind.bodies.length >= most) return null;
       one.targets.forEach(o => { o.geometry = kind.shapes[o.userData.part]; });
       const { rest } = kind, body = {
-        one, name, glow, face: createFace(), mask: 0, wounds: [], off: one.gone, dye: new THREE.Color(dye), tone: new THREE.Color(tone),
+        one, name, glow, face: createFace(), hang: kind.hair && createHang(), mask: 0, wounds: [], off: one.gone, dye: new THREE.Color(dye), tone: new THREE.Color(tone),
         // point = in the world, size = radius of the hole, m
         wound(part, point, size = 0.03) {
           const i = number[part];
@@ -297,7 +332,7 @@ export function createCrowd(scene, models, { rest, most = 24, floor = () => 0 } 
             const along = v.set(0, far * 0.42 * s.x, 0).applyMatrix4(n.extractRotation(one.frames[part])).clone();
             const face = createFace();
             face.rest();
-            pieces.push({ kind, part, face, own: Object.fromEntries(lost.map(p => [p, back.clone().multiply(one.frames[p])])), at: middle, turn: new THREE.Quaternion(), along, thick: part === 'head' ? 0.1 : 0.055, speed, spin: new THREE.Vector3((random() - 0.5) * 16, (random() - 0.5) * 8, (random() - 0.5) * 16), sunk: 0, age: 0, quiet: 0, still: false, onLand,
+            pieces.push({ kind, part, face, hang: kind.hair && createHang(), own: Object.fromEntries(lost.map(p => [p, back.clone().multiply(one.frames[p])])), at: middle, turn: new THREE.Quaternion(), along, thick: part === 'head' ? 0.1 : 0.055, speed, spin: new THREE.Vector3((random() - 0.5) * 16, (random() - 0.5) * 8, (random() - 0.5) * 16), sunk: 0, age: 0, quiet: 0, still: false, onLand,
               mask: 0x7fff & ~lost.reduce((a, p) => a | 1 << number[p], 0), wounds: body.wounds.map(x => x.slice()), glow: 0, dye: body.dye.clone(), tone: body.tone.clone() });
           }
           for (const p of lost) { one.gone.add(p); body.mask |= 1 << number[p]; }
@@ -319,8 +354,8 @@ export function createCrowd(scene, models, { rest, most = 24, floor = () => 0 } 
         let row = 0;
         kind.seen = kind.bodies.length;
         if (sees) { const hidden = kind.bodies.filter(b => !sees(b.one)); if (hidden.length) { kind.seen -= hidden.length; kind.bodies = [...kind.bodies.filter(b => !hidden.includes(b)), ...hidden]; } }
-        for (const body of kind.bodies) draw(kind, row++, body);
-        for (const p of pieces) if (p.kind === kind) drawPiece(kind, row++, p);
+        for (const body of kind.bodies) { if (body.hang && !body.off.has('head')) swing(body.hang, kind.hair.long, body.one.frames.head, dt); draw(kind, row++, body); }
+        for (const p of pieces) if (p.kind === kind) { if (p.hang && p.own.head) swing(p.hang, kind.hair.long, m.compose(p.at, p.turn, ONE).multiply(p.own.head), dt); drawPiece(kind, row++, p); }
         const before = kind.mesh.count;
         kind.mesh.count = row;
         if (row || before) { kind.mesh.instanceMatrix.needsUpdate = kind.bones.needsUpdate = true; }

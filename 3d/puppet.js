@@ -23,6 +23,8 @@ const BLOW = 0.72, LANDS = 0.4;   // s: how long a strike takes, when it lands
 
 const ONE = new THREE.Quaternion(), v = new THREE.Vector3(), w = new THREE.Vector3(), X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3(), q = new THREE.Quaternion(), r = new THREE.Quaternion(), e = new THREE.Euler(), m = new THREE.Matrix4(), size = new THREE.Vector3();
 // Turn of a part whose bone goes from a to b and whose front looks to `front`
+export const OVER = 0.9;   // m from `position` of one that hangs from a ceiling up to that ceiling, times its scale
+const ROLL = 0.42;         // s it needs to turn over
 function along(to, a, b, front) {
   Y.subVectors(a, b).normalize();
   Z.copy(front).addScaledVector(Y, -front.dot(Y)).normalize().negate();
@@ -55,7 +57,7 @@ export function createPuppets(scene, model, { most = 24, solids = [], draw = tru
     const P = Object.fromEntries(PARTS.map(n => [n, new THREE.Vector3()])), Q = Object.fromEntries(PARTS.map(n => [n, new THREE.Quaternion()])), was = Object.fromEntries(PARTS.map(n => [n, { p: new THREE.Vector3(), q: new THREE.Quaternion() }]));
     const S = Object.fromEntries(['turn'].map(n => [n, spring(90, 11)])), root = new THREE.Quaternion(), foot = new THREE.Vector3(), knee = new THREE.Vector3(), bend = new THREE.Vector3();
     const lies = {}, old = { p: Object.fromEntries(PARTS.map(n => [n, new THREE.Vector3()])), q: Object.fromEntries(PARTS.map(n => [n, new THREE.Quaternion()])) };   // where the eyes are in a fall, the pose when it began or ended
-    let fading = 0.16, fallen = null, falls = 0, fade = 1, doll = null, phase = 0, step = 0, blow = -1, landed = false, blowing = null, moving = 0, haste = 0, near = 0, last = 1 / 60, habit = {}, steady = false, down = 0, tries = 0;   // s it lies, how many times it was helped down
+    let fading = 0.16, fallen = null, roll = 0, falls = 0, fade = 1, doll = null, phase = 0, step = 0, blow = -1, landed = false, blowing = null, moving = 0, haste = 0, near = 0, last = 1 / 60, habit = {}, steady = false, down = 0, tries = 0;   // s it lies, how many times it was helped down
     const body = createBody({ at, hip: HIP, upper: UPPER, lower: LOWER, ankle: ANKLE, eyes: EYES }), reached = Object.fromEntries(['R', 'L'].map(s => [s, { elbow: new THREE.Vector3(), wrist: new THREE.Vector3(), palm: new THREE.Vector3() }]));
     const undead = createUndead({ at, P, Q, along, hip: HIP, upper: UPPER, lower: LOWER, ankle: ANKLE, parentOf });
     const flinch = createFlinch(LIVELY), T = JOINTS.map(() => new THREE.Vector3()), N = JOINTS.map(() => new THREE.Vector3());   // where the points are by the animation, and with what blows did
@@ -65,6 +67,8 @@ export function createPuppets(scene, model, { most = 24, solids = [], draw = tru
       reach: 0,         // 0 to 1: arms stretched out in front, for one that is nearly there
       prey: null,       // Vector3 in the world: what one with a manner reaches for and gets hold of, see moves/undead.js
       hold: 0,          // 0 to 1: it holds that and does not let go
+      over: 0,          // 1 = it hangs from a ceiling, only with the manner 'spider': it turns over around its middle in a moment, and what it stands on is OVER * scale above `position` then
+      leaps: 0,         // 0 to 1: it is in the air and stretches out, for the same manner
       sunk: 0,          // metres under the floor, to hide one that lies there
       // How a person stands: { eyes: Vector3 where the eyes are in the world, pitch: how far up they look, lean: -1 left to 1 right, crouch, slide, aim, carry: 0 to 1, grip: m the right wrist is in front of the eyes, air: true off the ground, vy (m/s) and above (m over what is under the feet) meanwhile,
       // gait: from person.js, arms: null or { R: { elbow, wrist, palm }, L } in the world, before `shift` }. The body hangs under the eyes, the legs reach the ground from there, see moves/body.js
@@ -90,6 +94,8 @@ export function createPuppets(scene, model, { most = 24, solids = [], draw = tru
         if (doll || fallen) return;
         const name = fallOf(one.yaw, vx, vz);
         one.vx = vx; one.vz = vz; blow = -1; body.clear(); keep();
+        if (roll > 0.5) fading = 0.5;   // from a ceiling it turns over on its way down
+        roll = one.over = one.leaps = 0;
         fallen = { name, fall: FALLS[name], t: 0, n: ++falls, vary, yaw: one.yaw };
         one.posture = { eyes: new THREE.Vector3(), pitch: 0, gait: { phase: 0, moving: 0, vx: 0, vz: 0 }, tumble: fallen, arms: null };
       },
@@ -118,8 +124,8 @@ export function createPuppets(scene, model, { most = 24, solids = [], draw = tru
           if (kind !== 'thigh' && !steady) flinch.sweep(o, way.x * 0.2 * k, way.z * 0.2 * k);
         }
       },
-      // Lets go of everything. off = the head comes off
-      fall({ part = 'chest', way = null, power = 1, at = null, off = false } = {}) {
+      // Lets go of everything. off = the head comes off, deep = it goes over the edge of something high: nothing around stops it and there is no ground, the game takes it away when it is deep enough
+      fall({ part = 'chest', way = null, power = 1, at = null, off = false, deep = false } = {}) {
         if (doll) return;
         const k = one.scale;
         doll = createRagdoll({
@@ -129,7 +135,7 @@ export function createPuppets(scene, model, { most = 24, solids = [], draw = tru
             return { at: P[n], turn: Q[n], mass, middle: middle.map(x => x * k), heavy: heavy.map(x => x * k * k), balls: balls.map(x => x.map(x => x * k)), rods: rods.map(x => x.map(x => x * k)), v: to.sub(from).divideScalar(last).toArray().map(x => max(-7, min(7, x))), spin: [q.x, q.y, q.z].map(x => max(-14, min(14, x * spin))) };
           }),
           joints: tensionOf(part).map(j => ({ ...j, at: HANGS[j.to].map(x => x * k) })), apart: APART
-        }, { solids, onHit: (i, speed, p) => onThud(one, PARTS[i], speed, p) });
+        }, { solids: deep ? [] : solids, floor: deep ? -Infinity : 0, onHit: (i, speed, p) => onThud(one, PARTS[i], speed, p) });
         if (off) doll.joints[PARTS.indexOf('head') - 1].on = false;
         doll.free = off; down = tries = 0;
         if (way) knock(part, way, power * 1.6, at);
@@ -140,7 +146,7 @@ export function createPuppets(scene, model, { most = 24, solids = [], draw = tru
         if (dt <= 0) return;
         for (const n of PARTS) { was[n].p.copy(P[n]); was[n].q.copy(Q[n]); }
         last = dt;
-        if (doll) { if (!doll.asleep) { doll.update(dt); topple(dt); lie(); } } else { walk(dt); giveWay(dt); human(); }
+        if (doll) { if (!doll.asleep) { doll.update(dt); topple(dt); lie(); } } else { walk(dt); giveWay(dt); if (one.posture || one.manner?.gait !== 'spider') human(); }   // whose joints are broken has no such limits
         place();
       }
     };
@@ -155,7 +161,7 @@ export function createPuppets(scene, model, { most = 24, solids = [], draw = tru
     one.reset = ({ x = 0, y = 0, z = 0, yaw = 0, scale = 1, color = '#fff', blend = 0 } = {}) => {
       if (blend) for (const n of PARTS) { old.p[n].copy(P[n]); old.q[n].copy(Q[n]); }
       doll = fallen = blowing = null; fade = 1; blow = -1; undead.reset(); near = moving = haste = 0; phase = Math.random() * 6; step = Math.floor(phase / PI);
-      one.position.set(x, y, z); one.yaw = yaw; one.scale = scale; one.color.set(color); one.vx = one.vz = one.look = one.reach = one.hold = one.sunk = 0; one.data = {}; one.manner = one.prey = null; one.jaw = one.hits = one.struck = 0; one.climb = 1; one.gone.clear(); one.posture = one.brushed = null; one.raised.R.set(0, 0, 0); one.raised.L.set(0, 0, 0); body.clear();
+      one.position.set(x, y, z); one.yaw = yaw; one.scale = scale; one.color.set(color); one.vx = one.vz = one.look = one.reach = one.hold = one.sunk = one.over = one.leaps = roll = 0; one.data = {}; one.manner = one.prey = null; one.jaw = one.hits = one.struck = 0; one.climb = 1; one.gone.clear(); one.posture = one.brushed = null; one.raised.R.set(0, 0, 0); one.raised.L.set(0, 0, 0); body.clear();
       for (const s of Object.values(S)) s.x = s.v = 0;
       flinch.clear(); one.given = null;
       const rnd = k => (Math.random() * 2 - 1) * k;
@@ -174,6 +180,7 @@ export function createPuppets(scene, model, { most = 24, solids = [], draw = tru
       if (one.manner) {
         const time = blowing?.time ?? BLOW;
         if (blow >= 0) { blow += dt; if (!landed && blow >= (blowing?.lands ?? LANDS)) { landed = true; onLand(one); } if (blow > time) { blow = -1; blowing = null; } }
+        roll += max(-dt / ROLL, min(dt / ROLL, (one.manner.gait === 'spider' ? one.over : 0) - roll));
         undead.pose(one, dt, { habit, speed, gx, gz, blow: blow < 0 ? null : { name: blowing?.name ?? 'swipe', t: blow, time, lands: blowing?.lands ?? LANDS }, look: S.turn.x, step: foot => onStep(one, foot, speed) });
         toWorld(); settle(dt); return;
       }
@@ -238,6 +245,10 @@ export function createPuppets(scene, model, { most = 24, solids = [], draw = tru
     }
     function toWorld() {
       root.setFromAxisAngle(v.set(0, 1, 0), one.yaw);
+      if (roll > 0) {
+        r.setFromAxisAngle(v.set(0, 0, 1), soft(roll) * PI);
+        for (const n of PARTS) { P[n].y -= OVER / 2; P[n].applyQuaternion(r); P[n].y += OVER / 2; Q[n].premultiply(r); }
+      }
       for (const n of PARTS) { P[n].multiplyScalar(one.scale).applyQuaternion(root).add(one.position); Q[n].premultiply(root); }
     }
     // --- As a person stands: moves/body.js, and the arms as they really are

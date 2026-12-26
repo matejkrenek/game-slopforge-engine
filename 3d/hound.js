@@ -74,7 +74,7 @@ export function createHounds(model, { most = 12, solids = [], onStep = () => {},
         if (part === 'head') { S.headYaw.v -= (x * 11 + (random() - 0.5) * 4) * k; S.headPitch.v += (z * 7 - way.y * 6) * k; } else { S.headYaw.v += x * 4 * k; S.headPitch.v -= 2.4 * k; }
         if (n >= 0) lame[n] = min(1, lame[n] + 0.6 * k);
       },
-      fall({ part = 'chest', way = null, power = 1, at: from = null } = {}) {
+      fall({ part = 'chest', way = null, power = 1, at: from = null, deep = false } = {}) {
         if (doll) return;
         const k = one.scale;
         doll = createRagdoll({
@@ -86,7 +86,7 @@ export function createHounds(model, { most = 12, solids = [], onStep = () => {},
           }),
           joints: PARTS.slice(1).map((n, i) => { const [kind, s] = n.split('_'), [name, rate, first, fade, hold] = TENSION[kind]; return { name, side: s === 'L' ? -1 : 1, of: PARTS.indexOf(PARENT[n]), to: i + 1, at: (n === 'head' ? base : at[n]).toArray().map(x => x * k), rate, hold, fade: fade * (0.8 + random() * 0.4), first: part === 'head' ? rate : first }; }),
           apart: APART
-        }, { solids, onHit: (i, speed, p) => onThud(one, PARTS[i], speed, p) });
+        }, { solids: deep ? [] : solids, floor: deep ? -Infinity : 0, onHit: (i, speed, p) => onThud(one, PARTS[i], speed, p) });
         const s = random() < 0.5 ? -1 : 1;   // nobody dies standing on four stiff legs
         doll.push(1, [cos(one.yaw) * s * 16, 0, -sin(one.yaw) * s * 16], v.copy(P.chest).setY(P.chest.y + 0.12));
         for (const { parts: [, , end], o } of LEGS) doll.push(PARTS.indexOf(end), [-cos(one.yaw) * s * 1.4 - sin(one.yaw) * o * 0.5, 0, sin(one.yaw) * s * 1.4 - cos(one.yaw) * o * 0.5]);
