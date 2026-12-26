@@ -96,7 +96,7 @@ export { createWeaponPanel } from './weapon/panel.js';
 // Realistic 3D in first person (3d/)
 export { createStage3d } from './3d/stage.js';
 export { createPicture } from './3d/picture.js';
-export { DETAILS, graphics, QUALITY } from './3d/quality.js';
+export { DETAILS, FULL, graphics, QUALITY } from './3d/quality.js';
 export { createPerson } from './3d/person.js';
 export { FALLS, fallAt, fallOf } from './3d/falls.js';
 export { LYING, rollOf, sideOf } from './3d/lie.js';

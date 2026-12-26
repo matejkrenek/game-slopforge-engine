@@ -2,7 +2,7 @@
 // Things in the hand (layer HELD) are drawn over the world with a camera of their own, so they never cut into a wall and keep their proportions.
 // const picture = createPicture(canvas, { exposure: 1 }); picture.resize(w, h); picture.render(scene, camera, heldCamera)
 import * as THREE from 'three';
-import { QUALITY, mix } from './quality.js';
+import { QUALITY, mix, sharpness } from './quality.js';
 import { createReady } from './ready.js';
 import { createShadows } from './shadows.js';
 import { createDepth } from './depth.js';
@@ -239,7 +239,7 @@ export function createPicture(canvas, { quality = 'high', details, lighting = fa
   const final = shader(FINAL, { map: null, glow: null, bloom: look.bloom, vignette: look.vignette, grain: look.grain, sharpen: look.sharpen, time: 0, aspect: 1, daze: 0, rush: 0, dark: 0, shake: new THREE.Vector4(0, 0, 0, 1), scope: new THREE.Vector4(0, 1, 0, 0), reticle: 0 }, { toneMapped: true });
 
   const valuesOf = (id, details) => id === 'custom' ? mix(details) : QUALITY[id];
-  let level = valuesOf(quality) ? quality : 'high', q = valuesOf(level, details), W = 0, H = 0, targets = null, size = [0, 0, 1], frame = 0, blank = null, resting = null;   // blank = the empty picture of the hand, while nothing is in it, resting = what programs are prepared for while there are no targets, see rest()
+  let level = valuesOf(quality) ? quality : 'high', q = valuesOf(level, details), W = 0, H = 0, targets = null, size = [0, 0, 1], lines = 0, frame = 0, blank = null, resting = null;   // blank = the empty picture of the hand, while nothing is in it, resting = what programs are prepared for while there are no targets, see rest()
   const nothing = new THREE.Scene();
   const target = (w, h, more) => new THREE.WebGLRenderTarget(Math.max(1, Math.round(w)), Math.max(1, Math.round(h)), { type: THREE.HalfFloatType, depthBuffer: false, ...more });
   const drawn = (w, h) => target(w, h, { depthBuffer: true, samples: q.samples, depthTexture: new THREE.DepthTexture(Math.round(w), Math.round(h), THREE.UnsignedIntType) });
@@ -253,7 +253,7 @@ export function createPicture(canvas, { quality = 'high', details, lighting = fa
   }
   function make() {
     free();
-    const [w, h, dpr] = size, k = Math.min(dpr, q.dpr) * q.scale;
+    const [w, h, dpr] = size, k = sharpness(q, lines, h, dpr);
     W = Math.max(2, Math.round(w * k)); H = Math.max(2, Math.round(h * k));
     renderer.setPixelRatio(1);
     if (canvas.width !== W || canvas.height !== H) renderer.setSize(W, H, false);   // it would empty the canvas
@@ -304,6 +304,16 @@ export function createPicture(canvas, { quality = 'high', details, lighting = fa
     scope: null,   // the eye is in a scope: { open, angle, shadow: [right, up], reticle: 'cross' or 'chevrons' }, see `glass` in person.js
     get quality() { return level; },
     get size() { return { w: W, h: H }; },
+    // All pixels the screen has for the picture
+    get full() { const [w, h, dpr] = size; return { w: Math.round(w * dpr), h: Math.round(h * dpr) }; },
+    // Rows of pixels it is drawn in, see `graphics` of quality.js
+    get lines() { return lines; },
+    set lines(rows) {
+      if (rows === lines) return;
+      const [, h, dpr] = size, was = sharpness(q, lines, h, dpr);
+      lines = rows;
+      if (h && !resting && sharpness(q, lines, h, dpr) !== was) make();
+    },
     // A level of quality.js, or 'custom' and its details
     setQuality(id, details) {
       const next = valuesOf(id, details);
