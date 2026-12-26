@@ -1,5 +1,5 @@
 // Fire, gas, sparks and smoke of a shot, and what a bullet knocks out of the things it hits.
-//   const gunfire = createGunfire(scene); gunfire.shot(muzzle, way, power); gunfire.hit(hit); gunfire.update(dt); ... gunfire.draw();
+//   const gunfire = createGunfire(scene); gunfire.shot(muzzle, way, power); gunfire.hit(hit); gunfire.burst(at, normal, power); gunfire.update(dt); ... gunfire.draw();
 import * as THREE from 'three';
 import { torchOf } from './beams.js';
 import { createParticles3d } from './particles.js';
@@ -109,6 +109,20 @@ export function createGunfire(scene, { brightness = 26, color = '#ffb066', floor
         emit({ at: off.clone().addScaledVector(back === way ? way : normal, back === way ? 0.012 : 0), speed: back.clone().multiplyScalar(rnd(0.6, 4) * power).add(ball(h.slow ? 0.7 : 1.4)), life: rnd(1.2, 3), size: [size * rnd(0.4, 1.2), size * rnd(0.4, 1)], color: shade, opacity: 1, shape: 'scrap', fade: 0.15, drag: h.slow ? 4.5 : 0.8, fall: h.slow ? 4.5 : 9.8, tumble: rnd(8, 30), spin: rnd(-9, 9), lit: true, floor: floor + 0.002, stir: h.slow ? 3 : 0, late });
       }
       for (let i = h.sparks ?? 0; i > 0; i--) emit({ at: off, speed: normal.clone().add(ball(0.9)).multiplyScalar(rnd(2, 11)), life: rnd(0.06, 0.3), size: [0.002, 0.001], color: [18, 9, 2.6], shape: 'spark', stretch: 0.006, drag: 3, fall: 9.8, late });
+    },
+    // Something explodes at a place, normal = away from the wall or the ground there. power 1 = a grenade: fire of about a metre, then grey smoke that stays for some seconds
+    burst(at, normal, power = 1) {
+      const life = Math.max(0.012, 0.1 * Math.min(1, this.pace)), big = Math.sqrt(power), from = at.clone().addScaledVector(normal, 0.12), out = k => ball(1).addScaledVector(normal, rnd(0.2, 1)).normalize().multiplyScalar(k);
+      fire.age = 0; fire.power = 34 * power; fire.life = life;
+      spot.copy(at).addScaledVector(normal, 0.6);
+      lamp.position.copy(spot); lamp.color.copy(tint); lamp.userData.fire = fire;
+      emit({ at: from, life: 0.07, size: [0.9 * big, 1.5 * big], color: [46, 33, 17], shape: 'dot', fade: 0.6 });
+      emit({ at: from, life: 0.09, size: [1.3 * big, 2.4 * big], color: [20, 10.5, 3.6], shape: 'star', fade: 0.8 });
+      for (let i = 0; i < 16; i++) emit({ at: from.clone().add(ball(0.12)), speed: out(rnd(2, 7) * big), life: rnd(0.14, 0.38), size: [0.3 * big, rnd(0.7, 1.3) * big], color: [13, 5.4, 1.3], opacity: 0, shape: 'flame', fade: 1.5, drag: 6, spin: rnd(-6, 6) });
+      for (let i = 0; i < 34; i++) emit({ at: from, speed: out(rnd(6, 26) * big), life: rnd(0.15, 0.7), size: [0.007, 0.002], color: [20, 9, 2.4], shape: 'spark', stretch: 0.012, fade: 0.6, drag: 2.2, fall: 9.8 });
+      for (let i = 0; i < 30; i++) emit({ at: from, speed: out(rnd(3, 12) * big), life: rnd(1, 2.6), size: [rnd(0.008, 0.026), rnd(0.006, 0.02)], color: [0.16, 0.15, 0.14], opacity: 1, shape: 'scrap', fade: 0.15, drag: 0.7, fall: 9.8, tumble: rnd(8, 30), spin: rnd(-9, 9), lit: true, floor: floor + 0.002 });
+      for (let i = 0; i < 12; i++) emit({ at: from, speed: out(rnd(3, 9) * big), life: rnd(0.4, 0.9), size: [0.2, rnd(0.8, 1.5) * big], color: [0.3, 0.29, 0.27], opacity: rnd(0.2, 0.4), fade: 1.2, drag: 5, stir: 0.4, spin: rnd(-1, 1), lit: true });
+      for (let i = 0; i < 18; i++) emit({ at: from.clone().add(ball(0.25)), speed: out(rnd(0.6, 3.4) * big), life: rnd(1.4, 3.4), size: [0.35 * big, rnd(1.2, 2.2) * big], color: [0.2, 0.195, 0.19], opacity: rnd(0.14, 0.3), rise: 0.12, fade: 1.6, drag: 3.2, fall: -0.12, stir: 0.5, spin: rnd(-0.6, 0.6), lit: true });
     },
     // Before the new effects of this frame. A flash is always seen in at least one picture
     update(dt) {

@@ -2,6 +2,7 @@
 //   const panes = createPanes(scene, { walls: person.walls });
 //   panes.add({ mesh, from, count, size: [2, 2.4, 0.012], frame, target, wall })      from, count = its corners in a merged mesh, frame = Matrix4 of its middle, target = what bullets hit, wall = the box that stops people
 //   gun.target(target, 'glass', { through: 0.96, mark: panes.hit });   panes.meet([person, ...], dt) in every frame before they move;   panes.update(dt) after it;   panes.clear() = all of them whole again
+//   panes.blast(at, reach, gun) breaks all that are near an explosion
 //   panes.burst(id, bite) breaks one, with its pieces and sound. A broken pane and its pieces stay until clear()
 //   panes.now = 12.5; panes.rewind(9); ... panes.resume();      now = any number that grows. Between rewind() and resume() only what broke before is broken, and what breaks then is whole again after it, for a replay
 //   panes.onBreak = bite => send(bite);   panes.apply(bite)      the same in the game of somebody else. panes.onBurst = ({ id, point, area }) => sound
@@ -88,6 +89,15 @@ export function createPanes(scene, { walls = [] } = {}) {
       const id = ids.get(object);
       if (id !== undefined && panes.counts(gun)) smash(id, point.toArray(), way.toArray(), min(7, 1.5 + speed / 90));
       return true;   // nothing is left to put a mark on
+    },
+    // Something exploded: every pane within `reach` m breaks. gun = as for counts()
+    blast(at, reach, gun) {
+      if (!panes.counts(gun)) return;
+      list.forEach((p, id) => {
+        if (p.broken) return;
+        const near = new THREE.Vector3().copy(at).clamp(p.wall.min, p.wall.max), far = near.distanceTo(at);
+        if (far < reach) smash(id, near.toArray(), near.clone().sub(at).normalize().toArray(), 7 - 5 * far / reach);
+      });
     },
     // Whoever comes quickly goes through, and so does a foot
     meet(people, dt) {
