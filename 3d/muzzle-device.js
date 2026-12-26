@@ -5,6 +5,7 @@
 // spec = { mass: kg, reach: m from the wrist to its middle, and what of this it does:
 //   keeps: share of the push of the gas forward it takes away, 1 = all goes to the sides, more = some of it goes back,
 //   up: share of the push of the gas it sends up, which holds the muzzle down, side: share of the gas that goes out on both sides, only seen,
+//   wide, flat: how many times further to the sides and up and down pellets go, for a mouth that is not round,
 //   spread: share of the scatter of bullets that is left, steady: share of the unsteadiness of the hands that is left,
 //   quiet: how much quieter it is, dB, less than 0 = louder. Only quiet ones have a crack, a louder first shot and are not heard from afar,
 //   flash, smoke: shares of the fire and of the gas in front that are left, back: how many times more gas comes out of the chamber,
@@ -22,7 +23,7 @@ const COOL = 75, SHOTS = 45; // s until a third of the heat is left, shots in a 
 export const soundSpeed = (celsius = 20) => 331.3 * sqrt(1 + celsius / 273.15);
 
 export function createMuzzleDevice(spec, { body, speed, air = 20 }) {
-  const { mass, reach, keeps = 0, up = 0, side = 0, spread = 1, steady = 1, quiet = 0, gain = 0, sag = 0, jet = 1, felt = {}, back = 1, warm = 40 } = spec, soft = quiet > 0, { flash = soft ? 0.05 : 1, smoke = soft ? 0.5 : 1 } = spec;
+  const { mass, reach, keeps = 0, up = 0, side = 0, spread = 1, wide = 1, flat = 1, steady = 1, quiet = 0, gain = 0, sag = 0, jet = 1, felt = {}, back = 1, warm = 40 } = spec, soft = quiet > 0, { flash = soft ? 0.05 : 1, smoke = soft ? 0.5 : 1 } = spec;
   // The push of a shot: the bullet, the powder that goes half as fast with it, and the gas that rushes out behind them
   const fast = speed * (1 + gain), push = (v, jet) => body.bullet * v + body.powder * (v / 2 + jet), open = push(speed, JET), impulse = push(fast, JET * (1 - keeps)) / open;
   // Gas that goes up pushes the muzzle down. It has a long arm, the shot itself only the height of the barrel over the wrist
@@ -33,7 +34,7 @@ export function createMuzzleDevice(spec, { body, speed, air = 20 }) {
   const crack = soft && fast > soundSpeed(air);
   let heat = 0, since = Infinity;
   return {
-    spec, speed: fast / speed, impulse, rise, shove, pace: felt.pace ?? 1, sag, spread, steady, crack, quiet: soft, air: soundSpeed(air),
+    spec, speed: fast / speed, impulse, rise, shove, pace: felt.pace ?? 1, sag, spread, wide, flat, steady, crack, quiet: soft, air: soundSpeed(air),
     heavy: 1 + mass / body.mass,     // how much more weight the hands have to turn, for hold() in person.js
     get heat() { return heat; },
     get fresh() { return since > warm; },

@@ -193,7 +193,7 @@ export async function createFirearm(stage, { model, round, mechanics, shooting, 
       // Something so close that the muzzle is already in it is hit too: the bullet starts at the eye
       const eye = muzzle.clone().addScaledVector(way, -way.dot(v.copy(muzzle).sub(person.camera.position)));
       const from = own?.past ? own.eye : bullets.between(eye, muzzle) ? eye : muzzle, pellets = shooting.pellets, narrow = firearm.help.spread, aside = pellets ? wide * Math.sqrt(-2 * Math.log(1 - Math.random())) : 0, around = Math.random() * Math.PI * 2;
-      if (pellets) for (const [right, up] of scatter(pellets.count, pellets.spread * narrow)) gunfire.streak(muzzle, bullets.fire(from, way, speed * rnd(0.03), { off: [right + aside * Math.cos(around), up + aside * Math.sin(around)], late, itself }).way);   // all of them go aside together
+      if (pellets) for (const [right, up] of scatter(pellets.count, pellets.spread * narrow)) gunfire.streak(muzzle, bullets.fire(from, way, speed * rnd(0.03), { off: [right * (can?.wide ?? 1) + aside * Math.cos(around), up * (can?.flat ?? 1) + aside * Math.sin(around)], late, itself }).way);   // all of them go aside together
       else bullets.fire(from, way, speed, { spread: wide, late, itself });
       gunfire.shot(muzzle, sight.way, shooting.fire ?? 1, shot ?? undefined);
       hot = 1;
