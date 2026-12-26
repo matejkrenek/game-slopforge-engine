@@ -9,8 +9,8 @@ export function settingsOf(root) {
   if (!existsSync(join(root, 'project.js'))) throw new Error(root + ' has no project.js');
   if (!existsSync(join(root, 'engine', 'engine.js')) && !existsSync(join(root, 'engine.js'))) throw new Error('The engine is missing, run: git submodule update --init');
   const { name: id, version } = read('package.json'), own = existsSync(join(root, 'export', 'export.json')) ? read('export', 'export.json') : {};
-  const title = readFileSync(join(root, 'index.html'), 'utf8').match(/<title>([^<]+)<\/title>/)?.[1].trim(), icon = join(root, 'export', 'icon.png');
-  const game = { name: title || id, description: '', url: '', copyright: '', background: '#000000', ...own, id, version, icon: existsSync(icon) ? icon : fileURLToPath(new URL('icon.png', import.meta.url)) };
+  const title = readFileSync(join(root, 'index.html'), 'utf8').match(/<title>([^<]+)<\/title>/)?.[1].trim(), icon = join(root, 'export', 'icon.png'), ico = join(root, 'export', 'icon.ico');
+  const game = { name: title || id, description: '', url: '', copyright: '', background: '#000000', ...own, id, version, icon: existsSync(icon) ? icon : fileURLToPath(new URL('icon.png', import.meta.url)), ico: existsSync(ico) ? ico : null };
   game.company ||= game.name;   // Windows wants somebody
   game.program ??= game.name.normalize('NFD').replace(/[^A-Za-z0-9]+/g, '') || 'Game';
   game.folder ??= game.name;

@@ -12,9 +12,9 @@ const HERE = fileURLToPath(new URL('.', import.meta.url)), PLATFORMS = ['win32',
 export const ELECTRON = JSON.parse(readFileSync(join(HERE, 'package.json'), 'utf8')).devDependencies.electron;
 
 // Makes the apps and returns their folders by platform. With run it starts the game right away instead
-export async function build(folder, platforms = PLATFORMS, { run = false } = {}) {
-  const root = resolve(folder), out = join(root, 'node_modules', '.desktop'), app = join(out, 'app'), site = join(app, 'site');   // inside the project, but never published
-  const { name, folder, program, company, copyright, background, version, icon, id } = settingsOf(root), made = {};
+export async function build(from, platforms = PLATFORMS, { run = false } = {}) {
+  const root = resolve(from), out = join(root, 'node_modules', '.desktop'), app = join(out, 'app'), site = join(app, 'site');   // inside the project, but never published
+  const { name, folder, program, company, copyright, background, version, icon, ico: small, id } = settingsOf(root), made = {};
 
   rmSync(app, { recursive: true, force: true });
   mkdirSync(app, { recursive: true });
@@ -30,7 +30,7 @@ export async function build(folder, platforms = PLATFORMS, { run = false } = {})
   }
   const { packager } = await import('@electron/packager'), { flipFuses, FuseV1Options: F, FuseVersion } = await import('@electron/fuses');
   const ico = join(out, 'icon.ico');
-  writeFileSync(ico, icoOf(icon));
+  writeFileSync(ico, icoOf({ icon, ico: small }));
   for (const platform of platforms) {
     const [packed] = await packager({
       dir: app, out: join(out, 'packed'), overwrite: true, platform, arch: 'x64', electronVersion: ELECTRON, asar: true, prune: false, quiet: true, icon: ico, name, executableName: program, appVersion: version, appCopyright: copyright,
@@ -50,8 +50,13 @@ export async function build(folder, platforms = PLATFORMS, { run = false } = {})
 // What Windows knows the program by: an update finds the old version by it, and its shortcut and window are one icon on the taskbar
 export const idOf = ({ id }) => 'slopforge.' + id.replace(/[^\w-]+/g, '-').replace(/^-/, '');
 
-// Windows wants an .ico, which can hold a PNG of 256 x 256
-export function icoOf(icon) {
+// Windows wants an .ico: the one of the game with small sizes drawn for themselves, or one made of the PNG of 256 x 256
+export function icoOf({ icon, ico }) {
+  if (ico) {
+    const own = readFileSync(ico), sizes = Array.from({ length: own.readUInt16LE(4) }, (_, i) => own[6 + 16 * i] || 256);
+    if (own.readUInt32LE(0) !== 0x10000 || !sizes.includes(256)) throw new Error(ico + ' has to be an .ico with a picture of 256 x 256');
+    return own;
+  }
   const png = readFileSync(icon);
   if (png.readUInt32BE(16) !== 256 || png.readUInt32BE(20) !== 256) throw new Error(icon + ' has to be 256 x 256');
   const head = Buffer.alloc(22);

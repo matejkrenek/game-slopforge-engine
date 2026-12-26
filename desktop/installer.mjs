@@ -17,7 +17,7 @@ export async function installers({ game, apps, files }) {
     const project = join(temp, 'project'), ico = join(temp, 'icon.ico');
     mkdirSync(project);
     writeFileSync(join(project, 'package.json'), JSON.stringify({ name: game.id, version: game.version, description: game.description || game.name, author: game.company, desktopName: game.program + '.desktop' }));
-    writeFileSync(ico, icoOf(game.icon));
+    writeFileSync(ico, icoOf(game));
     for (const [platform, file] of Object.entries(files)) {
       const output = join(temp, platform);
       await build({
