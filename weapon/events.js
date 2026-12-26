@@ -56,6 +56,10 @@ export const EVENTS = {
   'magazine-release': 'The catch let the magazine go. rounds',
   'magazine-slip': 'A magazine that never clicked in fell out',
   'magazine-out': 'The magazine left the grip. magazine, byHand. part = something else than the magazine fell, such as an empty speedloader',
+  // belt
+  'lid-open': 'The feed cover is up',
+  'lid-shut': 'The feed cover was slammed shut. laid = 1 when a belt lies under it',
+  'belt-laid': 'The end of the belt lies in the weapon. rounds',
   // rounds in a magazine out of the weapon
   'round-offer': 'A round lies on the follower. count = rounds already in',
   'round-press': 'The round is pressed deep enough to go under the lips. count',

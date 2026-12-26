@@ -26,13 +26,14 @@ export function valuesOf(spec, s) {
   const pressed = m && cover && !s.off.slide ? along(cover, s.slide.x) * Math.max(0, 1 - s.magazine.depth / 5) / pitch : 0;
   return {
     auto: s.auto ? 1 : 0,
-    slide: s.slide.x, handle: s.slide.byHand && !s.stop.held ? Math.max(0, s.slide.x) : 0,   // handle = a charging handle of its own: it goes back only with a hand, a shot leaves it where it is
+    slide: s.slide.x, handle: spec.slide.sear ? s.slide.handle ?? 0 : s.slide.byHand && (spec.slide.notch || !s.stop.held) ? Math.max(0, s.slide.x) : 0,   // handle = a charging handle of its own: it goes back only with a hand, a shot leaves it where it is. In its notch it stays back
     trigger: s.trigger.x, touch: s.trigger.touch, disconnect: s.trigger.connected ? 0 : 1,
     striker: s.striker.x, stop: s.stop.up, lock: s.takedown.down, catch: s.latch.catch,
     magazine: s.magazine?.depth ?? spec.magazine.length,
     pressed,
     column: m ? m.rounds.length + (hand?.press ?? 0) + m.rise + pressed : 0,   // height of the rounds over the follower, in rounds
     load: s.load?.at ?? (s.loaded ? 0 : spec.magazine.way ?? 0), lift: s.lift, raise: s.bolt?.fresh ? s.slide.x : 0,   // a tube: mm that are left to the shell in the hand, the lifter pushed by it, the slide while the lifter brings a shell up
+    lid: s.lid?.x ?? 0, belt: s.magazine?.laid ?? 1,                   // the feed cover, 1 = open, and the belt, 1 = it lies in the weapon
     grip: s.bolt || s.chamber ? 1 : 0                                 // the extractor holds something
   };
 }
@@ -40,12 +41,12 @@ export function valuesOf(spec, s) {
 // How much of its inside can be seen: 0 = nothing is open, 1 = the slide is back, 2 = something is away from it or out of its place
 export function openness(spec, s) {
   if (spec.cylinder) return s.crane.x || s.rod.x || s.load ? 2 : 0;
-  if (!s.magazine || Math.abs(s.magazine.depth) > 0.05 || Object.values(s.off).some(Boolean)) return 2;
+  if (!s.magazine || Math.abs(s.magazine.depth) > 0.05 || Object.values(s.off).some(Boolean) || s.lid?.x > 0) return 2;
   return Math.abs(s.slide.x) > 0.05 ? 1 : 0;
 }
 
 // The same read from its parts, whoever moved them, such as a replay: const open = watchOpen(spec, nodes); open()
-const OPENS = { slide: 1, magazine: 2, crane: 2, rod: 2 };
+const OPENS = { slide: 1, magazine: 2, lid: 2, crane: 2, rod: 2 };
 export function watchOpen(spec, nodes) {
   const by = new Map(), watched = [];
   for (const m of spec.moves) by.set(m.part, [...by.get(m.part) ?? [], OPENS[m.by] ?? 0]);
@@ -65,7 +66,7 @@ export function poseOf(spec, s) {
   follow(spec.moves, v, of);
   // What is still inside the slide goes away with it: `with` = the part it lies in
   for (const [unit, parts] of Object.entries(spec.units)) if (s.off.slide || s.off[unit]) for (const p of parts) { of(p).off = true; if (!s.off[unit]) of(p).with = spec.units.slide[0]; }
-  if (s.magazine) column(spec, s.magazine.mag.state, of, v.pressed);
+  if (s.magazine) column(spec, s.magazine.mag.state, of, v.pressed, v.belt);
   of(spec.magazine.part).visible = !!s.magazine;
   const chamber = of('round_chamber'), feed = of('round_feed');
   round(chamber, s.chamber);
@@ -96,7 +97,7 @@ function poseRevolver(spec, s) {
 export function magazinePose(spec, m) {
   const pose = {}, of = part => pose[part] ??= { pos: [0, 0, 0], rot: [0, 0, 0], scale: [1, 1, 1], visible: true };
   follow(spec.moves.filter(x => x.by === 'column'), { column: m.rounds.length + (m.hand?.press ?? 0) + m.rise }, of);
-  column(spec, m, of);
+  column(spec, m, of, 0, 0);
   return pose;
 }
 
@@ -114,14 +115,20 @@ function follow(moves, v, of) {
 const round = (p, r) => { p.visible = !!r; p.kind = r?.kind ?? ''; };
 
 // Rounds in the magazine, 01 is the top one. After one is gone the rest rises from one place lower
-function column(spec, m, of, pressed = 0) {
-  const n = m.rounds.length, down = m.rise + (m.hand?.press ?? 0) + pressed;
-  for (let i = 1; i <= spec.magazine.rounds; i++) {
+// A belt: only `shown` of its rounds are in the model, the rest is in the box. laid = 1 when it lies in the weapon, 0 = it hangs out of the box, on the way its end goes over `arch` (right, up, back in mm)
+function column(spec, m, of, pressed = 0, laid = 1) {
+  const n = m.rounds.length, down = m.rise + (m.hand?.press ?? 0) + pressed, { belt, shown = spec.magazine.rounds } = spec.magazine;
+  for (let i = 1; i <= shown; i++) {
     const p = of(spec.magazine.round(i));
     p.visible = i <= n;
     p.kind = p.visible ? m.rounds[n - i].kind : '';
+    if (belt && laid < 1) {
+      const k = 1 - laid * laid * (3 - 2 * laid), high = Math.sin(Math.PI * k) * (1 - (i - 1) / shown);
+      Object.assign(p, { to: belt.loose(i), way: k, over: belt.arch.map(x => x * high * MM) });
+      continue;
+    }
     // In a curved magazine a round goes to the place of the next one instead of straight down
-    if (spec.magazine.curved) { p.to = i < spec.magazine.rounds ? spec.magazine.round(i + 1) : ''; p.way = Math.min(1, down); }
+    if (spec.magazine.curved) { p.to = i < shown ? spec.magazine.round(i + 1) : ''; p.way = Math.min(1, down); }
     else if (spec.magazine.tube) p.pos[2] = -down * spec.magazine.pitch * MM;   // one behind another, the tube goes to the muzzle
     else p.pos[1] = -down * spec.magazine.pitch * MM;
   }
@@ -153,5 +160,6 @@ export function applyPose(nodes, pose) {
     o.scale.x *= p.scale[0]; o.scale.y *= p.scale[1]; o.scale.z *= p.scale[2];
     const next = p.to && p.way && nodes[p.to] && restOf(nodes[p.to]);
     if (next) { o.position.lerp(next.position, p.way); o.quaternion.slerp(next.quaternion, p.way); o.scale.lerp(next.scale, p.way); }
+    if (p.over) o.position.add(rest.turned.fromArray(p.over));
   }
 }
