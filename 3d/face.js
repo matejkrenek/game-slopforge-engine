@@ -47,9 +47,9 @@ export function createFace() {
       if (hits !== one.hits) { if (hits !== null) { hurt = 0; pain = clamp(0.55 + 0.35 * one.struck, 0.6, 1); } hits = one.hits; }
       hurt += dt; blinks += dt; twitches += dt;
       const { swing } = one, name = swing?.name, L = swing?.lands ?? 1, T = swing?.time ?? 1, t = swing?.t ?? 0, on = swing ? soft(t / (L * 0.4)) * soft((T - t) / (T - L) / 0.7) : 0, out = swing ? on * soft((t - L * 0.62) / (L * 0.38)) : 0, back = on - out;
-      const spits = name === 'spit' ? 1 : 0, bites = name === 'grab' ? 1 : 0, screams = name === 'scream' ? 1 : 0, beats = on * (1 - max(spits, bites, screams));
+      const spits = name === 'spit' ? 1 : 0, bites = name === 'grab' || name === 'bite' ? 1 : 0, screams = name === 'scream' ? 1 : 0, beats = on * (1 - max(spits, bites, screams));
       const ache = pain * swell(hurt, 0.04, 0.3, HURT), run = one.manner?.gait === 'run' ? 0.55 : 0, calm = 1 - max(rage, on);
-      rage += (max(one.reach, run) - rage) * (1 - exp(-dt * 4));
+      rage += (max(one.reach, one.hold ?? 0, run) - rage) * (1 - exp(-dt * 4));
 
       // --- What it looks at: whoever is near for sure, from far it often forgets
       let yaw = 0, pitch = 0, sees = false;
