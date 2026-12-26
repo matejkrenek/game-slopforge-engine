@@ -5,6 +5,7 @@
 // `slide.stop` beyond `travel` when nothing holds it open
 // A pump-action shotgun too, its forend is the slide: `slide.manual` = no gas moves it, only a hand, `slide.release` = where a shell comes out of the tube onto the lifter,
 // `magazine.tube` = the magazine stays in the weapon and shells go into it one by one, by shell() and feed()
+// `slide.notch` = the empty magazine does not hold it open at `slide.stop`, only a hand that turns the charging handle up into a notch there: thumb(1), and thumb(-1) knocks it out of it
 // `slide.sear` = it shoots from an open bolt: the sear holds the slide back there, the trigger lets it go and the shot comes when it is closed. Nothing waits in the chamber then
 // `lid` = a feed cover over the way of the rounds, moved by lid(), `magazine.belt` = they come in a belt that has to be laid into the weapon by belt(). The slide takes a round only from a belt that is laid, under a cover that is shut
 import { createBus } from './events.js';
@@ -222,8 +223,8 @@ export function createPistol(spec, { bus = createBus(), random = Math.random, st
       m.state.rise = 1;
       say('round-strip', { round: s.bolt.round, left: m.count, ...hit(d.v, S.front) });
     }
-    // The empty follower or a thumb pushes the stop up into the slide
-    if (front(S.stop) && s.stop.thumb >= 0 && (s.stop.thumb > 0 || m && !m.count)) {
+    // The empty follower or a thumb pushes the stop up into the slide. With a notch only a hand does it
+    if (front(S.stop) && s.stop.thumb >= 0 && (s.stop.thumb > 0 || !S.notch && m && !m.count)) {
       s.stop.held = true;
       d.x = S.stop;
       say('slide-catch', { ...hit(d.v, S.front), byHand: d.byHand });
@@ -333,7 +334,7 @@ export function createPistol(spec, { bus = createBus(), random = Math.random, st
     moveMagazine(dt);
     if (M.tube) moveLoad(dt);
     if (spec.lid || M.belt) moveBelt(dt);
-    const up = s.stop.held || s.stop.thumb > 0 || mag() && !mag().count && s.slide.x > S.stop;
+    const up = s.stop.held || s.stop.thumb > 0 || !S.notch && mag() && !mag().count && s.slide.x > S.stop;
     s.stop.up = toward(s.stop.up, up ? 1 : 0, dt / 0.006);
     s.latch.catch = toward(s.latch.catch, s.latch.press ? 1 : 0, dt / 0.02);
     s.takedown.down = toward(s.takedown.down, s.takedown.hand ?? (s.takedown.press || s.takedown.open ? 1 : 0), dt / (D.turn ?? 0.02));
@@ -367,7 +368,7 @@ export function createPistol(spec, { bus = createBus(), random = Math.random, st
     // Slide stop: 1 = push up, -1 = press down, 0 = leave
     thumb(way) {
       s.stop.thumb = way;
-      if (way < 0 && s.stop.held) { s.stop.held = false; s.slide.x = Math.min(s.slide.x, S.stop - 0.01); s.slide.byHand = false; say('slide-drop', { force: 0.4, precision: 1 }); }
+      if (way < 0 && s.stop.held) { s.stop.held = false; s.slide.x = Math.min(s.slide.x, S.stop - 0.01); s.slide.byHand &&= !!S.notch; say('slide-drop', { force: 0.4, precision: 1 }); }
       else if (way > 0 && !s.off.slide && Math.abs(s.slide.x - S.stop) < 1.5) { s.stop.held = true; say('slide-catch', { byHand: true, force: 0.2 }); }
     },
 
