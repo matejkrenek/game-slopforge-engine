@@ -22,6 +22,9 @@ function pictureOf(url) {
 // Ends when the picture of the spots is there, so that a camouflage is right from its first moment
 export function loadSpots(url) { pictureOf(url); return loading.get(String(url)); }
 
+// Whether dye() with these colours makes another program for the material
+export const redyes = (material, color) => Array.isArray(color) && !dyed.has(material);
+
 export function dye(material, color, spots = null) {
   const many = Array.isArray(color), at = (to, c) => to.set(c).multiplyScalar(1 / WHITE);
   if (!many) { if (color === null) material.color.set('#fff'); else at(material.color, color); if (!dyed.has(material)) return; }

@@ -16,9 +16,10 @@
 //   Hands are those of first person with their gloves, the mesh `sleeve` of the arms is replaced by the sleeves of the body
 // parts = a model for puppet.js inside of it, it is not drawn: bullets hit it and it falls
 import * as THREE from 'three';
-import { dye, loadSpots } from './dye.js';
+import { dye, loadSpots, redyes } from './dye.js';
 import { createEyes } from './eyes.js';
 import { createContact, follow } from './contact.js';
+import { copyOf } from './fabric.js';
 import { createGirdle } from './girdle.js';
 import { limit, strain } from './joints.js';
 import { closeRims } from './lid.js';
@@ -590,14 +591,27 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
     if (arms) for (const [, side] of SIDES) for (const o of arms[side].meshes) if (o.name === 'sleeve') o.visible = !inHead;   // the arms of the body are there
   }
   const PICTURES = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap'];
+  const LOOK = [...PICTURES, 'roughness', 'metalness', 'side'], programOf = m => m.side + PICTURES.map(k => +!!m[k]).join('');
+  // Other pictures than those it had, or its first camouflage, may need another program. It is made here, otherwise the next picture of the page would wait for it
+  async function ahead(it, name, material) {
+    const { material: mat } = it.mesh, [color, at = spots[name]] = it.color, spotted = redyes(mat, color) && at;
+    if (!picture || !scene.environment || programOf(mat) === programOf(material) && !spotted) return;
+    const next = copyOf(mat);
+    for (const k of LOOK) next[k] = material[k];
+    if (mat.emissiveMap) next.emissiveMap = material.map;
+    next.onBeforeCompile = mat.onBeforeCompile; next.customProgramCacheKey = mat.customProgramCacheKey;
+    if (spotted) dye(next, color, at);
+    it.next?.dispose(); it.next = next;   // the program lives as long as something has it
+    await picture.compile(Object.create(it.mesh, { material: { value: next } }), person.camera, scene);
+  }
   function put(it, name, geometry, material) {
-    const { material: mat } = it.mesh, was = mat.side + PICTURES.map(k => +!!mat[k]).join('');   // it stays, blood and colours are drawn in it
+    const { material: mat } = it.mesh, was = programOf(mat);   // it stays, blood and colours are drawn in it
     if (it.mesh.geometry !== geometry) dressed = false;
     it.mesh.geometry = geometry;
     if (it.seen) show(it);
-    for (const k of [...PICTURES, 'roughness', 'metalness', 'side']) mat[k] = material[k];
+    for (const k of LOOK) mat[k] = material[k];
     if (mat.emissiveMap) mat.emissiveMap = material.map;
-    if (was !== mat.side + PICTURES.map(k => +!!mat[k]).join('')) mat.needsUpdate = true;   // only then it is another program
+    if (was !== programOf(mat)) mat.needsUpdate = true;   // only then it is another program
     it.there = true;
     if (it.color.length) figure.paint(name, ...it.color);
     if (it.seen) picture?.compile(it.seen, person.camera, scene).catch(console.error);   // so that the first look down does not hitch
@@ -611,13 +625,18 @@ export async function createFigure(actor, { model, parts, tint = {}, spots = {},
         if (Array.isArray(color) && at) await loadSpots(at);
         if (gone()) return false;
         const shape = fit(geometry, skeleton, it.mesh.skeleton), draft = !piece.whole && piece.draft();
-        if (draft) put(it, name, shape, { ...material, ...draft });
+        if (draft) { await ahead(it, name, { ...material, ...draft }); if (gone()) return false; put(it, name, shape, { ...material, ...draft }); }
         const pictures = await piece.pictures();
         for (const t of new Set(Object.values(pictures))) { if (gone()) return false; if (t) await picture?.ready?.(t); }
+        await ahead(it, name, { ...material, ...pictures });
         if (gone()) return false;
         put(it, name, shape, { ...material, ...pictures });
       } catch (e) { piece.close(); throw e; }
-    } else put(it, name, it.first.geometry, it.first.material);
+    } else {
+      await ahead(it, name, it.first.material);
+      if (gone()) return false;
+      put(it, name, it.first.geometry, it.first.material);
+    }
     it.piece?.close(); it.piece = piece;
     return true;
   }

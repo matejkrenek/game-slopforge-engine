@@ -2,7 +2,10 @@
 // const wall = makeSurface({ metres: 2, seed: 'wall', paint(p) { p.color = ...; p.height = ...; p.rough = ...; } })
 import * as THREE from 'three';
 import { hash } from '../world/helpers.js';
+import { breath, later, pace } from '../lib/pace.js';
 import { closeUp, makeGrain } from './close.js';
+
+export { breath, later, pace };
 
 // Soft noise 0 to 1 that repeats after `cells` in both directions. x, y are 0 to 1 over the picture
 export function tiled(seed, cells, rows = cells) {
@@ -20,19 +23,6 @@ export function tiled(seed, cells, rows = cells) {
 export function rough(seed, cells, rows = cells, octaves = 4, gain = 0.5) {
   const list = Array.from({ length: octaves }, (_, i) => tiled(seed + i, cells * 2 ** i, rows * 2 ** i)), all = list.reduce((s, _, i) => s + gain ** i, 0);
   return (x, y) => { let s = 0, w = 1; for (let i = 0; i < octaves; i++) { s += list[i](x, y) * w; w *= gain; } return s / all; };
-}
-
-// Lets the page draw a picture and take clicks before the work goes on. A hidden page draws nothing, so it does not wait for that long
-export const breath = () => new Promise(done => { const late = setTimeout(done, 100); requestAnimationFrame(() => { clearTimeout(late); setTimeout(done); }); });
-// The same for long work in many steps: const rest = pace(); for (...) { ...; await rest(); }   it waits only when `spend` ms are over
-export function pace(spend = 7) { let from = performance.now(); return async () => { if (performance.now() - from < spend) return; await breath(); from = performance.now(); }; }
-
-// Work in many steps that nobody waits for: a function* that yields where a picture of the page may come. Without a page it is done at once
-let line = Promise.resolve();
-export function later(work) {
-  if (typeof requestAnimationFrame === 'undefined') { for (const _ of work); return; }
-  // One after another, so that they do not add up
-  line = line.then(async () => { await breath(); const rest = pace(2); while (!work.next().done) await rest(); }).catch(console.error);
 }
 
 let waiting = null;
@@ -53,6 +43,8 @@ export async function gradually(make, { spend = 7, calm = breath } = {}) {
   }
   return made;
 }
+// Work inside of make() of gradually() that cannot be cut, such as a picture drawn on a canvas: each one comes alone between two pictures of the page. Anywhere else it is done at once
+export function alone(work) { if (waiting) waiting.push((function* () { work(); yield breath(); })()); else work(); }
 
 // How sharp a picture stays when it is seen from the side. Colours need it the most, nobody sees it on bumps and least on roughness, and every step costs reading of the picture. kind = 0 colours, 1 bumps, 2 roughness
 const sharpOf = (sharp, kind) => Math.max(1, sharp >> kind);

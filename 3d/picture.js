@@ -222,7 +222,7 @@ export function createPicture(canvas, { quality = 'high', details, lighting = fa
   renderer.shadowMap.autoUpdate = false;          // once a frame, see render()
   // The player casts no shadow on the world, only on what is in the hands: the world and the hands have shadow maps of their own, drawn one after the other
   const shadows = createShadows(renderer), depth = createDepth(renderer), ready = createReady(renderer), air = createAir(), lights = [];
-  let eye = null, passed = false;   // materials of the finished picture are prepared
+  let eye = null, passed = null;   // materials of the finished picture are prepared
   renderer.toneMapping = look.tone;
   renderer.info.autoReset = false;
 
@@ -264,8 +264,14 @@ export function createPicture(canvas, { quality = 'high', details, lighting = fa
       haze: q.air ? [0, 1].map(() => target(W / 4, H / 4)) : [],
       glow: Array.from({ length: q.bloom }, (_, i) => target(W / 2 ** (i + 1), H / 2 ** (i + 1)))
     };
+    tuned();
+  }
+  // Steps of loops are a part of the program. Returns what is chosen now
+  function tuned() {
     const samples = Math.min(q.ao, look.aoSamples ?? q.ao);
     if (samples && ao.defines.SAMPLES !== samples) { ao.defines.SAMPLES = samples; ao.needsUpdate = true; }
+    air.steps(q.air);
+    return `${ao.defines.SAMPLES} ${air.materials[0].defines.STEPS}`;
   }
   const pass = (material, to, set) => {
     for (const k in set) material.uniforms[k].value = set[k];
@@ -403,8 +409,9 @@ export function createPicture(canvas, { quality = 'high', details, lighting = fa
       const from = whole ?? scene, to = targets?.world ?? resting;
       const shapes = (async () => { for (const work = shadows.shapes(meshes); ;) { let step; await ready.piece(() => { step = work.next(); }); if (step.done) return; } })();
       await Promise.all([ready.programs(pairs, camera, from, to), shapes]);
-      if (passed || !to) return;
-      passed = true;
+      const now = tuned();   // without it they would be made for other numbers and once more in the first picture, which waits for them
+      if (passed === now || !to) return;
+      passed = now;
       await ready.programs([[shadows.sheet, shadows.sheet.material], ...[far, ao, blur, join, down, up, ...air.materials].map(m => [full, m])], flat, sheet, to);
       await ready.programs([[full, final]], flat, sheet, null);
     },
