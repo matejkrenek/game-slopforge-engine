@@ -22,13 +22,14 @@ export const sharpness = (q, lines, h, dpr) => lines > 0 ? Math.min(dpr, lines /
 // What the player has chosen for the picture, one for all stages of the page and remembered in the browser:
 //   graphics.quality   'auto', a level, 'custom' (a mixture by `details`) or null = nothing chosen yet, the stage decides
 //   graphics.fps       the most frames per second, 0 = no limit
-//   graphics.film      whether a picture with `film` in its look is drawn as one, true until the player says otherwise
+//   graphics.film      whether a picture with `film` in its look has the colours of one, true until the player says otherwise
+//   graphics.grain     how strong the grain of the picture is, 1 = as its look says, 0 = none. The only one that is not remembered here, a game keeps it with its other sliders
 //   graphics.lines     rows of pixels the world is drawn in whatever the quality is, 0 = as the quality says, FULL = all the screen has
 export function createGraphics(store = globalThis.localStorage) {
   const read = key => { try { return store.getItem(key); } catch { return null; } }, write = (key, value) => { try { store.setItem(key, value); } catch {} };
   const known = id => id === 'auto' || id === 'custom' || Object.hasOwn(QUALITY, id), heard = new Set(), tell = () => { for (const f of heard) f(graphics); };
   const all = level => Object.fromEntries(Object.keys(DETAILS).map(detail => [detail, level]));
-  let quality = read('quality3d'), fps = Number(read('fps3d')), lines = Number(read('lines3d')), film = read('film3d') !== 'off', details = all('medium');
+  let quality = read('quality3d'), fps = Number(read('fps3d')), lines = Number(read('lines3d')), film = read('film3d') !== 'off', details = all('medium'), grain = 1;
   if (!known(quality)) quality = null;
   if (!(fps > 0 && fps < 1000)) fps = 0;
   if (!(lines >= 100 && lines <= FULL)) lines = 0;
@@ -38,6 +39,7 @@ export function createGraphics(store = globalThis.localStorage) {
     get fps() { return fps; },
     get lines() { return lines; },
     get film() { return film; },
+    get grain() { return grain; },
     // The level of every detail, now = the level that is drawn when the quality is automatic
     details: (now = 'high') => quality === 'custom' ? { ...details } : all(QUALITY[quality] ? quality : now),
     choose(id) { if (!known(id)) return; quality = id; write('quality3d', id); tell(); },
@@ -52,6 +54,7 @@ export function createGraphics(store = globalThis.localStorage) {
     limit(most) { fps = most > 0 ? most : 0; write('fps3d', String(fps)); tell(); },
     resolve(rows) { lines = rows >= 100 ? Math.min(rows, FULL) : 0; write('lines3d', String(lines)); tell(); },
     filmed(on) { film = !!on; write('film3d', film ? 'on' : 'off'); tell(); },
+    grained(much) { grain = much > 0 ? much : 0; tell(); },
     on(f) { heard.add(f); return () => heard.delete(f); }
   };
   return graphics;
