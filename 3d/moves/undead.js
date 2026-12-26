@@ -3,6 +3,7 @@
 //     stiff: 0 to 1 how straight the knees stay, droop: 0 to 1 how low the head hangs, neck: rad the head lies on a shoulder, without it chance says so, twist: rad one shoulder goes ahead of the other };
 //   one.prey = null or Vector3 in the world: what it reaches for (`one.reach`) and holds in a 'grab', for one that crawls what it gets hold of from the ground. Without it the arms only go to the front
 //   one.climb = 0 to 1 while it digs itself out, the game brings one.sunk to 0 meanwhile;  one.strike({ name: 'swipe' | 'grab' | 'slam' | 'spit' | 'scream', time, lands });  one.jaw comes out of it. A grab holds on from `lands` until shortly before `time`
+//   strike({ name: 'shriek', time, lands }): it breathes in until `lands`, the chest opens and the head goes back, then it screams with the whole body until `time`. strike({ name: 'choke' }): both hands go to its throat and it doubles up. one.halt() breaks either of them off
 //   one.over = 0 to 1, one.leaps = 0 to 1 for the gait 'spider': on all fours with the joints bent the wrong way, over a floor on its belly with the head first, or under a ceiling (over = 1) on its back with the feet first and the head hanging down. strike({ name: 'dangle' }) there: its hands let go and it reaches down. leaps = it is in the air and stretches out for one.prey. See `over` in puppet.js
 //   one.hold = 0 to 1: it has got hold of one.prey and hangs on it, for as long as the game says, best 0.6 m away. Meanwhile strike({ name: 'bite' }) goes for the neck and strike({ name: 'pull' }) tears whoever it holds down
 // Everything is seen from the figure here: right, up, back, and turns as in puppet.js: a limb goes to the front by plus, the trunk by minus
@@ -86,7 +87,7 @@ export function createUndead({ at, P, Q, along, hip, upper, lower, ankle, parent
   function count(step, late, stepped) { const now = phase / (2 * PI), n = floor(now) + floor(now - late); if (n !== round) { const good = floor(now) !== floor((phase - step) / (2 * PI)); round = n; stepped(good); } }
 
   function walk(one, dt, { habit, speed, gx, gz, blow, look, step: stepped }) {
-    const m = one.manner, limp = abs(m.limp ?? 0), bad = (m.limp ?? 0) < 0 ? -1 : 1, wild = m.wild ?? 0.2, climb = one.climb ?? 1, sway = m.sway ?? 0.5, stiff = m.stiff ?? 0.5, droop = (m.droop ?? 0.3) * (1 - 0.6 * near) * (1 - (one.hold ?? 0)), side = habit.hand;
+    const m = one.manner, limp = abs(m.limp ?? 0), bad = (m.limp ?? 0) < 0 ? -1 : 1, wild = m.wild ?? 0.2, climb = one.climb ?? 1, sway = m.sway ?? 0.5, stiff = m.stiff ?? 0.5, side = habit.hand;
     runs += ((m.gait === 'run' ? 1 : 0) - runs) * ease(dt, 9);
     const run = runs, lame = limp * (1 - run);
     moving += (min(1, speed / (m.gait === 'run' ? 1.6 : 0.5)) - moving) * ease(dt, 7);
@@ -96,7 +97,10 @@ export function createUndead({ at, P, Q, along, hip, upper, lower, ankle, parent
     count(pace, late, good => { const k = moving * (good ? 0.7 : 0.7 + 0.8 * lame); S.nod.v -= 1.5 * k * (1 - run); S.pitch.v -= 0.35 * k * (1 - run); stepped((good ? -bad : bad) > 0 ? 0 : 1); });
     twitch(dt, wild);
     // How far each blow is: back = it gathers, out = it is where it goes
-    const n = blow?.name, t = blow?.t ?? 0, L = blow?.lands ?? 0.4, T = blow?.time ?? 1, is = x => n === x ? 1 : 0, swipe = is('swipe'), grab = is('grab'), slam = is('slam'), spit = is('spit'), scream = is('scream'), bites = is('bite'), pull = is('pull');
+    const n = blow?.name, t = blow?.t ?? 0, L = blow?.lands ?? 0.4, T = blow?.time ?? 1, is = x => n === x ? 1 : 0, swipe = is('swipe'), grab = is('grab'), slam = is('slam'), spit = is('spit'), scream = is('scream'), bites = is('bite'), pull = is('pull'), shriek = is('shriek');
+    // It breathes in, throws the scream out and stays in it. Whoever chokes heaves again and again
+    const draws = shriek * soft(t / L) * (1 - soft((t - L) / 0.14)), cries = shriek * soft((t - L + 0.05) / 0.14) * soft((T - t) / 0.55), thrown = cries * exp(-max(0, t - L) * 3.2), shakes = cries * (0.6 * sin(t * 43) + 0.4 * sin(t * 67 + 1)), chokes = is('choke') * soft(t / 0.16) * soft((T - t) / 0.5), heaves = chokes * max(0, sin(t * 8.5)) ** 2;
+    const droop = (m.droop ?? 0.3) * (1 - 0.6 * near) * (1 - (one.hold ?? 0)) * (1 - max(draws, cries, chokes));
     held0 += (min(1, one.hold ?? 0) - held0) * ease(dt, 14);
     const on = blow ? soft(t / (L * 0.4)) * soft((T - t) / (grab ? min(LETS, (T - L) * 0.7) : (T - L) * 0.7)) : 0, down = blow ? soft((t - L * 0.62) / (L * 0.38)) : 0, back = on * (1 - down), out = on * down;
     // Once it holds somebody it pulls and shakes, and bites again and again
@@ -123,26 +127,26 @@ export function createUndead({ at, P, Q, along, hip, upper, lower, ankle, parent
     y = -Math.log(y / weight) / SOFT;
     // The trunk falls onto the dead leg and is thrown to the front to haul it
     // Who holds somebody stands up straight, face to face
-    const lean = mix(m.hunch ?? 0.2, 0.1, held0) + run * 0.12 * moving + 0.17 * haul + 0.07 * near * (1 - held0) + out * (0.42 * slam + 0.26 * swipe + 0.3 * grab + 0.34 * spit) - back * (0.38 * slam + 0.14 * swipe + 0.2 * grab + 0.42 * spit) - on * scream * 0.32 + tug * 0.08 + bites * (0.15 * out - 0.1 * back) + tears * 0.55;
+    const lean = mix(m.hunch ?? 0.2, 0.1, held0) + run * 0.12 * moving + 0.17 * haul + 0.07 * near * (1 - held0) + out * (0.42 * slam + 0.26 * swipe + 0.3 * grab + 0.34 * spit) - back * (0.38 * slam + 0.14 * swipe + 0.2 * grab + 0.42 * spit) - on * scream * 0.32 + tug * 0.08 + bites * (0.15 * out - 0.1 * back) + tears * 0.55 - 0.34 * draws - 0.1 * cries + 0.42 * thrown + 0.42 * chokes + 0.24 * heaves;
     const quick = hip - 0.035 - 0.05 * lean - 0.08 * moving - (1 - abs(sin(phase))) * 0.05 * moving + abs(sin(phase)) * 0.045 * moving;   // it runs with bent knees and leaves the ground
-    y = mix(y - 0.004 - 0.014 * max(0, lean) - 0.028 * falls + 0.012 * held0, quick, run) - out * 0.05 * slam - 0.16 * tears;
+    y = mix(y - 0.004 - 0.014 * max(0, lean) - 0.028 * falls + 0.012 * held0, quick, run) - out * 0.05 * slam - 0.16 * tears - 0.05 * cries - 0.07 * chokes - 0.03 * heaves;
     const surge = -(0.012 + 0.03 * lame) * sin(a - 2 * PI * 0.72) * moving * (1 - run), aside = -bad * over * (0.02 + 0.02 * sway + 0.02 * lame) * moving * (1 - run * 0.6), idle = drift(time * 1.2, seed) * mix(0.07, 0.015, moving) * sway;
     P.pelvis.set(aside + idle - limp * bad * 0.03 * (1 - moving), y, surge - 0.02 * lean - 0.05 * out * (grab + swipe) + 0.03 * tug + 0.1 * tears);
     const swing = cos(a) * -bad * moving, tilt = follow(S.roll, bad * (over * (0.05 * sway + 0.07 * lame) * moving - 0.15 * falls + 0.06 * haul) * (1 - run) + (drift(time * 0.7, seed + 2) * 0.05 - idle * 1.6) * sway, dt), bow = follow(S.pitch, lean + drift(time * 0.9, seed + 11) * 0.07 * (1 - moving), dt), hike = bad * (0.05 * lame * moving + 0.07 * haul + 0.05 * falls);
     Q.pelvis.setFromEuler(e.set(-bow * 0.38, swing * (0.1 + 0.12 * run) - bad * 0.12 * lame * moving, hike + tilt * 0.25 + (1 - run) * bad * over * -0.025 * moving, 'YXZ'));
     const twist = (m.twist ?? habit.bent * 0.35) * (1 - near) * (1 - run);
-    turn('chest', -bow * 0.62 - habit.lean + 0.02 * drift(time * 13, seed + 3) * wild, -swing * (0.17 + 0.19 * run) + bad * 0.12 * lame * moving + twist + drift(time * 0.8, seed + 1) * 0.1 * sway + swipe * side * (-0.42 * back + 0.5 * out) + S.jerkY.x * 0.14 + tug * 0.12, tilt * 0.75 - hike + S.jerkZ.x * 0.12);
+    turn('chest', -bow * 0.62 - habit.lean + 0.02 * drift(time * 13, seed + 3) * wild, -swing * (0.17 + 0.19 * run) + bad * 0.12 * lame * moving + twist + drift(time * 0.8, seed + 1) * 0.1 * sway + swipe * side * (-0.42 * back + 0.5 * out) + S.jerkY.x * 0.14 + tug * 0.12 + 0.07 * cries * sin(t * 2.6), tilt * 0.75 - hike + S.jerkZ.x * 0.12 + 0.012 * shakes);
     // The head hangs and rolls after the steps, the eyes stay on whoever it is after
     const neck = (m.neck ?? habit.tilt * 1.9) * (1 - 0.35 * near);
     S.nod.step(dt); follow(S.loll, neck - tilt * 0.7 + drift(time * 0.6, seed + 5) * 0.1, dt);
-    turn('head', bow * (1 - 0.35 * droop) + habit.lean + one.look - 0.34 * droop + S.nod.x + 0.1 * near * (1 - held0) - back * 0.1 * slam - out * 0.3 * spit - out * 0.12 * grab + back * 0.25 * grab - snap * 0.22 + bites * (0.34 * back - 0.06 * out) + on * scream * 0.42 + back * spit * 0.35,
-      swing * 0.1 - twist * 0.8 + look + drift(time * 0.9, seed + 4) * 0.22 * (1 - near) + S.jerkY.x + got * 0.2 * sin(since * 23) + clings * 0.05 * tug + bites * out * (0.12 * sin(t * 26) - side * 0.3), S.loll.x + S.jerkZ.x + got * side * 0.3 + clings * bad * -0.22 + bites * out * side * 0.4);
+    turn('head', bow * (1 - 0.35 * droop) + habit.lean + one.look - 0.34 * droop + S.nod.x + 0.1 * near * (1 - held0) - back * 0.1 * slam - out * 0.3 * spit - out * 0.12 * grab + back * 0.25 * grab - snap * 0.22 + bites * (0.34 * back - 0.06 * out) + on * scream * 0.42 + back * spit * 0.35 + 0.3 * draws + 0.22 * cries - 0.2 * thrown + 0.03 * shakes - 0.1 * chokes - 0.3 * heaves,
+      swing * 0.1 - twist * 0.8 + look + drift(time * 0.9, seed + 4) * 0.22 * (1 - near) + S.jerkY.x + got * 0.2 * sin(since * 23) + clings * 0.05 * tug + bites * out * (0.12 * sin(t * 26) - side * 0.3) + 0.05 * shakes, S.loll.x + S.jerkZ.x + got * side * 0.3 + clings * bad * -0.22 + bites * out * side * 0.4);
 
     // --- Arms
     sees(one, 1.42);
     for (const [s, o] of SIDES) {
       const mine = side === o ? 1 : 0, dead = o === bad ? 1 : 0, loose = drift(time * 1.2, seed + 6 + o), held = min(1, (m.reach ?? 0.3) * (dead ? 0.6 : 1.3)), forth = cos(a) * (dead ? 1 : -1) * moving, closes = max(out * grab, held0);
-      raised[s].set(0, 0.018 * near - 0.022 * dead * limp * (1 - near) + 0.03 * back * grab - 0.05 * tears, -0.05 * max(near, held0) - 0.02 * closes);
+      raised[s].set(0, 0.018 * near - 0.022 * dead * limp * (1 - near) + 0.03 * back * grab - 0.05 * tears + 0.05 * draws + 0.02 * cries + 0.03 * chokes, -0.05 * max(near, held0) - 0.02 * closes + 0.03 * cries);
       // They hang straight down whatever the trunk does, and swing
       const hang = follow(S[s], forth * 0.13 - surge * 1.5 + loose * 0.05, dt), away = follow(S['out' + s], (m.wide ?? 0.12) + habit.wide * 0.5 - o * tilt * 1.1, dt);
       let up = bow + hang + held * 0.72 + loose * 0.1 * held, bent = 0.2 + max(0, hang) * 0.7 + held * 0.95 + habit.bent * 0.35 * o + loose * 0.14, wide = max(0.05, away), wrist = 0.2 - held * 0.95 + loose * 0.2;
@@ -154,6 +158,9 @@ export function createUndead({ at, P, Q, along, hip, upper, lower, ankle, parent
       up = mix(up, 2.95, back * slam); bent = mix(bent, 0.75, back * slam); wide = mix(wide, 0.12, back * slam);
       up = mix(up, 0.85 + lean * 0.5, out * slam); bent = mix(bent, 0.12, out * slam); wide = mix(wide, -0.12, out * slam);
       up = mix(up, -0.35, on * (scream + spit * 0.8)); bent = mix(bent, 0.75, on * (scream + spit * 0.8)); wide = mix(wide, 0.55, on * (scream + spit * 0.8));
+      const spread = drift(time * 5, seed + 9 + o) * 0.08;
+      up = mix(up, 0.3 + spread, draws); bent = mix(bent, 0.95, draws); wide = mix(wide, 0.42, draws); wrist = mix(wrist, -0.55, draws);
+      up = mix(up, -0.5 + spread + 0.6 * thrown + 0.03 * shakes, cries); bent = mix(bent, 0.4 + 0.04 * shakes, cries); wide = mix(wide, 0.95 + spread + 0.08 * o * sin(t * 2.1), cries); wrist = mix(wrist, -0.7, cries);
       if (climb < 1) {   // hands first, then they push the ground away
         const high = 1 - soft((climb - 0.42) / 0.3), claw = sin(time * 7 + o * 1.4) * 0.22 * (1 - climb);
         up = mix(up, mix(0.35, 2.9 + claw, high), 1 - soft((climb - 0.85) / 0.15)); bent = mix(bent, mix(0.5, 0.45 - claw, high), 1 - soft((climb - 0.85) / 0.15)); wide = mix(wide, mix(0.55, 0.12, high), 1 - soft((climb - 0.85) / 0.15));
@@ -162,7 +169,7 @@ export function createUndead({ at, P, Q, along, hip, upper, lower, ankle, parent
       turn('fore_' + s, max(0.05, bent), 0, 0);
       turn('hand_' + s, wrist, 0, 0);
       // Out for whom it is after: one hand claws ahead while the other comes back. Then wide open, and both close on them and do not let go
-      const goes = max(near * (1 - on * (swipe + slam + spit + scream)), grips) * (climb < 1 ? 0 : 1);
+      const goes = max(near * (1 - on * (swipe + slam + spit + scream) - max(draws, cries, chokes)), grips) * (climb < 1 ? 0 : 1);
       if (goes > 0.002) {
         const claw = sin(time * (2.6 + wild * 2) + (o > 0 ? 0 : 2.3) + seed), shoulder = P['arm_' + s];
         goal.copy(prey); goal.x += o * SIDE * 0.9; goal.y += 0.05 * claw + 0.06 * loose; v.subVectors(goal, shoulder);
@@ -176,10 +183,15 @@ export function createUndead({ at, P, Q, along, hip, upper, lower, ankle, parent
         palm.set(-o * mix(0.15, 0.42, closes), mix(mix(-0.2 - 0.4 * claw, 0.7, back * grab), -0.22, closes), -1);
         reachFor(s, o, goes);
       }
+      if (chokes > 0.002) {   // around its own throat
+        goal.set(o * 0.05, -0.045 - 0.03 * mine, -0.1).applyQuaternion(Q.chest).add(P.head); goal.addScaledVector(v.set(o, -0.4, -0.3), 0.05);
+        palm.set(-o * 0.85, 0.5, 0.25);
+        reachFor(s, o, chokes);
+      }
     }
     for (const [s] of SIDES) { const f = feet[s]; foot.set(f.x, f.y, f.z); leg(s, f.out, f.pitch, f.yaw); }
     const chew = 0.14 + 0.1 * drift(time * 3, seed + 7) + 0.1 * droop + near * 0.18;
-    return max(chew * (1 - got) + 0.16 * clings, on * (0.32 * swipe + grab * (0.62 * (1 - got) + 0.5 * (got - snap)) + bites * 0.68 * (1 - soft((t - L) / 0.09) * 0.95) + 0.5 * tears + 0.5 * slam + 0.62 * spit * out + 0.2 * spit * back + 0.62 * scream), climb < 1 ? 0.4 : 0);
+    return max(chew * (1 - got) + 0.16 * clings, on * (0.32 * swipe + grab * (0.62 * (1 - got) + 0.5 * (got - snap)) + bites * 0.68 * (1 - soft((t - L) / 0.09) * 0.95) + 0.5 * tears + 0.5 * slam + 0.62 * spit * out + 0.2 * spit * back + 0.62 * scream), 0.34 * draws, cries * (0.98 + 0.05 * shakes), chokes * (0.35 + 0.4 * heaves / max(chokes, 0.01)), climb < 1 ? 0.4 : 0);
   }
 
   // On its chest: a hand goes far out, slaps down and hauls the body after it, so it comes on in jerks, winding like a lizard. A leg that is still whole pushes, stumps only twitch
@@ -191,14 +203,14 @@ export function createUndead({ at, P, Q, along, hip, upper, lower, ankle, parent
     phase += pace;
     count(pace, 0.5, first => { S.nod.v -= 1.3 * moving; stepped(first ? 0 : 1); });
     twitch(dt, wild);
-    const L = blow?.lands ?? 0.4, T = blow?.time ?? 1, t = blow?.t ?? 0, on = blow ? soft(t / (L * 0.5)) * soft((T - t) / ((T - L) * 0.6)) : 0, out = blow ? on * soft((t - L * 0.6) / (L * 0.4)) : 0, back = on - out, holds = out * soft((t - L) / 0.1), tug = holds * sin(max(0, t - L) * 14);
+    const L = blow?.lands ?? 0.4, T = blow?.time ?? 1, t = blow?.t ?? 0, on = blow ? soft(t / (L * 0.5)) * soft((T - t) / ((T - L) * 0.6)) : 0, voice = blow?.name === 'shriek' ? 1 : blow?.name === 'choke' ? 0.5 : 0, cries = voice * soft((t - L + 0.05) / 0.14) * soft((T - t) / 0.55), draws = voice * soft(t / L) * (1 - soft((t - L) / 0.14)), hits = voice ? 0 : on, out = blow ? hits * soft((t - L * 0.6) / (L * 0.4)) : 0, back = hits - out, holds = out * soft((t - L) / 0.1), tug = holds * sin(max(0, t - L) * 14);
     const c = part(phase / (2 * PI)), a = c * 2 * PI, wind = cos(a) * moving + drift(time * 0.9, seed + 12) * 0.45 * (1 - moving), pull = (hump(c, 0.14, 0.22) + hump(c, 0.64, 0.22)) * moving, surge = -0.034 * sin(2 * a - 4 * PI * 0.15) * moving, breath = drift(time * 1.7, seed + 8) * 0.03;
     // wind = 1 when the right hand is far out: that shoulder goes ahead and down, the hips the other way
     P.pelvis.set(-wind * 0.05, 0.13 + 0.012 * abs(wind), 0.5 + surge);
     Q.pelvis.setFromEuler(e.set(-1.45, -wind * 0.1, -wind * 0.2, 'YXZ'));
-    turn('chest', 0.36 + 0.17 * pull + breath + 0.24 * on - 0.1 * holds, wind * 0.2 + side * 0.12 * back, wind * 0.44 + side * (0.12 * back + 0.26 * out) + tug * 0.08);
+    turn('chest', 0.36 + 0.17 * pull + breath + 0.24 * hits - 0.1 * holds + 0.16 * draws + 0.3 * cries, wind * 0.2 + side * 0.12 * back, wind * 0.44 + side * (0.12 * back + 0.26 * out) + tug * 0.08);
     S.nod.step(dt); follow(S.loll, (m.neck ?? habit.tilt * 1.9) + wind * 0.12, dt);
-    turn('head', 0.9 - 0.15 * pull + one.look * 0.4 + S.nod.x + drift(time * 1.4, seed) * 0.08 - 0.2 * holds, -S.loll.x * 0.5 + look * 0.6, -wind * 0.32 - side * 0.2 * out + drift(time * 1.1, seed + 4) * 0.2 + S.loll.x * 0.5 + S.jerkY.x * 0.8 + tug * 0.12);
+    turn('head', 0.9 - 0.15 * pull + one.look * 0.4 + S.nod.x + drift(time * 1.4, seed) * 0.08 - 0.2 * holds + 0.12 * cries, -S.loll.x * 0.5 + look * 0.6, -wind * 0.32 - side * 0.2 * out + drift(time * 1.1, seed + 4) * 0.2 + S.loll.x * 0.5 + S.jerkY.x * 0.8 + tug * 0.12);
     sees(one, 0.4);
     if (!one.prey) prey.set(0, 0.32, -1);
     for (const [s, o] of SIDES) {
@@ -209,7 +221,7 @@ export function createUndead({ at, P, Q, along, hip, upper, lower, ankle, parent
       hand.set(o * (0.25 + 0.13 * (pulls ? k * k : lift + (1 - f) * (1 - lift))), 0.05 + 0.17 * lift, mix(front + range * 0.55 + o * 0.08, front + range * (pulls ? k : 1 - f), moving));
       goal.set(o * 0.32, 0.5, -0.34); hand.lerp(goal, back * strike);
       goal.copy(prey); goal.z += GRIP; goal.x += tug * 0.03; goal.z += 0.05 * tug; hand.lerp(goal, out * strike);
-      const up = max(lift, on * strike);
+      const up = max(lift, hits * strike);
       pole.set(o * 0.85, 0.75, 0.4);
       palm.set(o * -0.12, mix(-0.12, 0.35, up * (1 - out * strike)) - 0.15 * out * strike, -1);
       arm(s, 0, 1);
@@ -219,7 +231,7 @@ export function createUndead({ at, P, Q, along, hip, upper, lower, ankle, parent
       leg(s, o * (mix(0.4, 1.2, whole) + 1.6 * up2), -1.2, -o * (0.5 + 0.5 * up2), 1 - whole);
       P['shin_' + s].y = max(P['shin_' + s].y, 0.07);   // knees touch the ground
     }
-    return max(0.24 + 0.12 * drift(time * 3, seed + 7) + pull * 0.12 + near * 0.15, back * 0.6 + holds * (0.35 + 0.2 * sin(max(0, t - L) * 18)));
+    return max(0.24 + 0.12 * drift(time * 3, seed + 7) + pull * 0.12 + near * 0.15, back * 0.6, 0.3 * draws, 0.98 * cries, holds * (0.35 + 0.2 * sin(max(0, t - L) * 18)));
   }
 
   // On all fours like a spider, knees and elbows higher than the back. The floor it stands on is y = 0 even when that is a ceiling: `under` = 1 then, it lies on its back and the feet go first. Two limbs across from each other step at once
