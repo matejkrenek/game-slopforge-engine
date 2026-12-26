@@ -25,7 +25,7 @@ const HITS = {
 // Lamps for weapons that come into the scene later. The number of lights is a part of every program of the graphics card, so with these there from the start nothing has to be made again when createGunfire takes one
 export function spareLamps(scene, count) {
   torchOf(scene);
-  const lamps = scene.userData.lamps ??= [];
+  const lamps = scene.userData.flashLamps ??= [];
   for (let i = 0; i < count; i++) { const lamp = new THREE.PointLight('#ffffff', 0, 0, 2); lamps.push(lamp); scene.add(lamp); }
 }
 
@@ -34,7 +34,7 @@ export function spareLamps(scene, count) {
 const flashes = new WeakMap();
 export function flashOf(person, scene, outside = false) {
   if (outside) person = scene;
-  if (!flashes.has(person)) { const lamp = scene.userData.lamps?.pop() ?? new THREE.PointLight('#ffffff', 0, 0, 2); scene.add(lamp); flashes.set(person, lamp); }
+  if (!flashes.has(person)) { const lamp = scene.userData.flashLamps?.pop() ?? new THREE.PointLight('#ffffff', 0, 0, 2); scene.add(lamp); flashes.set(person, lamp); }
   return flashes.get(person);
 }
 
@@ -43,7 +43,7 @@ export function createGunfire(scene, { brightness = 26, color = '#ffb066', floor
   const rnd = (a, b) => a + random() * (b - a), ball = k => new THREE.Vector3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(k);
   const particles = createParticles3d(scene, { random, ...options }), emit = particles.emit;
   // Always in the scene: a new light would mean new shaders and a hitch at the first shot
-  const lamp = shared ?? scene.userData.lamps?.pop() ?? new THREE.PointLight(color, 0, 0, 2), spot = new THREE.Vector3(), fire = { age: 1, power: 0, life: FLASH }, tint = new THREE.Color(color);
+  const lamp = shared ?? scene.userData.flashLamps?.pop() ?? new THREE.PointLight(color, 0, 0, 2), spot = new THREE.Vector3(), fire = { age: 1, power: 0, life: FLASH }, tint = new THREE.Color(color);
   lamp.userData.held = 0.025;   // the weapon and the hands shade the arms behind them
   if (!shared) scene.add(lamp);
   let heat = 0, quiet = 1, wisps = 0;
