@@ -14,7 +14,7 @@ import * as THREE from 'three';
 import { spring } from '../spring.js';
 
 const { sin, cos, min, max, abs, sqrt, PI, exp, hypot, floor, random } = Math, soft = k => { k = max(0, min(1, k)); return k * k * (3 - 2 * k); }, mix = (a, b, k) => a + (b - a) * k, ease = (dt, rate) => 1 - exp(-dt * rate), part = x => x - floor(x);
-const LATE = 0.07, BALL = 0.135, GRIP = 0.12, SIDE = 0.19, LETS = 0.32, SOFT = 15, ROOM = 0.3;   // share of a round the dead leg lands later, m from the ankle to the ball of the foot, m from the wrist to the middle of the palm, m each hand is beside the middle of what it holds, s it needs to let go, how sharply the hips go over from one leg to the other, m an arm keeps between the shoulder and the wrist when it holds somebody who is very near: it goes around them then
+const LATE = 0.07, BALL = 0.135, GRIP = 0.12, SIDE = 0.19, LETS = 0.32, SOFT = 15, ROOM = 0.3, PALM = 0.075;   // share of a round the dead leg lands later, m from the ankle to the ball of the foot, m from the wrist to the middle of the palm, m each hand is beside the middle of what it holds, s it needs to let go, how sharply the hips go over from one leg to the other, m an arm keeps between the shoulder and the wrist when it holds somebody who is very near: it goes around them then
 // 1 at `at` of the round, 0 at `wide` before and after it
 const hump = (c, at, wide) => { const d = abs(c - at - Math.round(c - at)) / wide; return d < 1 ? 0.5 + 0.5 * cos(PI * d) : 0; };
 // A slow random way between -1 and 1
@@ -25,7 +25,7 @@ const follow = (s, to, dt) => { s.x -= to; s.step(dt); s.x += to; return s.x; };
 export function createUndead({ at, P, Q, along, hip, upper, lower, ankle, parentOf }) {
   const v = new THREE.Vector3(), q = new THREE.Quaternion(), e = new THREE.Euler(), foot = new THREE.Vector3(), knee = new THREE.Vector3(), bend = new THREE.Vector3(), hand = new THREE.Vector3(), elbow = new THREE.Vector3(), front = new THREE.Vector3(), pole = new THREE.Vector3(), prey = new THREE.Vector3(), goal = new THREE.Vector3(), palm = new THREE.Vector3(), thumb = new THREE.Vector3();
   const UPPER = -at.fore_R.y, LOWER = -at.hand_R.y, SIDES = [['R', 1], ['L', -1]], HANG = at.thigh_R.x;
-  const S = { roll: spring(70, 9), pitch: spring(80, 10), nod: spring(120, 7), loll: spring(60, 6), jerkY: spring(420, 26), jerkZ: spring(420, 26), R: spring(30, 2.6), L: spring(30, 2.6), outR: spring(40, 4), outL: spring(40, 4) };
+  const S = { roll: spring(70, 9), pitch: spring(80, 10), nod: spring(120, 7), loll: spring(60, 6), jerkY: spring(420, 26), jerkZ: spring(420, 26), R: spring(30, 2.6), L: spring(30, 2.6), outR: spring(40, 4), outL: spring(40, 4), sink: spring(260, 19), dip: spring(170, 13), hips: spring(320, 30), ribs: spring(320, 30), hipsRoll: spring(200, 20), ribsRoll: spring(200, 20) };
   const feet = { R: { x: 0, y: 0, z: 0, pitch: 0, yaw: 0, out: 0 }, L: { x: 0, y: 0, z: 0, pitch: 0, yaw: 0, out: 0 } }, raised = { R: new THREE.Vector3(), L: new THREE.Vector3() };
   let phase = 0, round = 0, moving = 0, under = 0, flies = 0, near = 0, held0 = 0, runs = 0, spin = 0, facing = null, time = 0, seed = 0, was = null, jaw = 0.1, jerk = { y: 0, z: 0, next: 2, until: 0 };
   const turn = (name, x, y, z) => { const p = parentOf(name); P[name].copy(at[name]); if (name === 'arm_R' || name === 'arm_L') P[name].add(raised[name.at(-1)]); P[name].applyQuaternion(Q[p]).add(P[p]); Q[name].copy(Q[p]).multiply(q.setFromEuler(e.set(x, y, z, 'YXZ'))); };
@@ -234,55 +234,97 @@ export function createUndead({ at, P, Q, along, hip, upper, lower, ankle, parent
     return max(0.24 + 0.12 * drift(time * 3, seed + 7) + pull * 0.12 + near * 0.15, back * 0.6, 0.3 * draws, 0.98 * cries, holds * (0.35 + 0.2 * sin(max(0, t - L) * 18)));
   }
 
-  // On all fours like a spider, knees and elbows higher than the back. The floor it stands on is y = 0 even when that is a ceiling: `under` = 1 then, it lies on its back and the feet go first. Two limbs across from each other step at once
+  // On all fours like a spider, the back bent through, knees and elbows higher than it. The floor it stands on is y = 0 even when that is a ceiling: `under` = 1 then, it is bent over backwards and the feet go first.
+  // Every limb keeps the place it took in the world until it is its turn, then it is thrown to where the body will be in the middle of the next step. The hips and the shoulders follow the limbs, so the trunk winds like that of a lizard, and sinks when a limb lands
+  const LIMBS = [['R', 1, true, 0], ['L', -1, false, 0.07], ['L', -1, true, 0.5], ['R', 1, false, 0.57]].map(([s, o, front, at]) => ({ s, o, front, at, x: 0, z: 0, fromX: 0, fromZ: 0, t: -1, time: 0.15, high: 0.1, offX: 0, offZ: 0, lx: 0, lz: 0, lift: 0 }));
+  const AIR = 0.44;   // share of a round each limb is in the air
+  let planted = false, cock = 0, cocks = 1, fidgets = 1;
   function spider(one, dt, { habit, speed, gx, gz, blow, look, step: stepped }) {
-    const m = one.manner, wild = m.wild ?? 0.6, stride = 0.44 * habit.beat * sqrt(max(0.4, speed / 3)), side = habit.hand;
+    const m = one.manner, wild = m.wild ?? 0.6, side = habit.hand, before = under;
     moving += (min(1, speed / 0.5) - moving) * ease(dt, 10);
     under += ((one.over ?? 0) - under) * ease(dt, 9); flies += ((one.leaps ?? 0) - flies) * ease(dt, 14);
     near += (one.reach - near) * ease(dt, 5);
-    const pace = (speed + min(0.6, spin * 0.3) * (1 - moving)) * dt / stride * PI;
-    phase += pace;
-    count(pace, 0.5, first => stepped(first ? 0 : 1));
+    const up = under > 0.5, flip = up ? -1 : 1, size = one.scale, ys = sin(one.yaw), yc = cos(one.yaw), stride = 1.22 * habit.beat * sqrt(max(0.3, speed / 3.2)), round_ = stride / max(speed, 0.2);   // m and s of one round
+    const seenX = (x, z) => ((x - one.position.x) * yc - (z - one.position.z) * ys) / size * flip, seenZ = (x, z) => ((x - one.position.x) * ys + (z - one.position.z) * yc) / size;
+    const placeX = (x, z) => one.position.x + (x * flip * yc + z * ys) * size, placeZ = (x, z) => one.position.z + (z * yc - x * flip * ys) * size;
     twitch(dt, wild);
-    const n = blow?.name, L = blow?.lands ?? 0.4, T = blow?.time ?? 1, t = blow?.t ?? 0, on = blow ? soft(t / (L * 0.5)) * soft((T - t) / ((T - L) * 0.6)) : 0, dangle = n === 'dangle' ? blow ? soft(t / (L * 0.55)) : 0 : 0, hits = n === 'dangle' ? 0 : 1, out = hits * on * soft((t - L * 0.55) / (L * 0.45)), back = hits * on - out;
-    const c = part(phase / (2 * PI)), a = c * 2 * PI, wind = cos(a) * moving, breath = drift(time * 1.6, seed + 8) * 0.02, shake = dangle * sin(time * 31) * (0.5 + 0.5 * drift(time * 5, seed)), ground = 1 - flies;
-    const tilt = mix(mix(mix(-1.36, 1.14, under), 0.1, dangle), -0.7, flies) + breath + 0.05 * abs(sin(a)) * moving + 0.3 * back - 0.12 * out;
+    const n = blow?.name, L = blow?.lands ?? 0.4, T = blow?.time ?? 1, t = blow?.t ?? 0, on = blow ? soft(t / (L * 0.5)) * soft((T - t) / ((T - L) * 0.6)) : 0, dangle = n === 'dangle' ? soft(t / (L * 0.55)) : 0, hits = n === 'dangle' ? 0 : 1, out = hits * on * soft((t - L * 0.55) / (L * 0.45)), back = hits * on - out;
+    // --- The limbs first
+    const last = phase, restX = l => l.o * (l.front ? mix(0.33, 0.36, under) : mix(0.33, 0.35, under)), restZ = l => l.front ? mix(-0.36, 0.44, under) : mix(0.36, -0.42, under);
+    if (speed > 0.25) phase += dt / round_ * 2 * PI;
+    if (!planted || flies > 0.6 || (before > 0.5) !== up) {
+      for (const l of LIMBS) { l.x = placeX(restX(l), restZ(l)); l.z = placeZ(restX(l), restZ(l)); l.t = -1; l.lift = 0; }
+      planted = true;
+    }
+    fidgets -= dt;
+    const airborne = () => LIMBS.filter(l => l.t >= 0).length, vx = speed * gx * flip, vz = speed * gz;
+    let lands = 0;
+    for (const l of LIMBS) {
+      const u0 = part(last / (2 * PI) - l.at), u1 = part(phase / (2 * PI) - l.at), x = seenX(l.x, l.z), z = seenZ(l.x, l.z), off = hypot(x - restX(l) - l.offX, z - restZ(l) - l.offZ), its = speed > 0.25 && u1 < u0;
+      // It is its turn, the body has turned or gone away from it, or it cannot keep still
+      const bored = speed < 0.25 && fidgets < 0 && random() < 0.3;
+      if (l.t < 0 && (its || off > 0.52 || speed < 0.25 && off > 0.13 && airborne() < 2 || bored)) {
+        l.t = 0; l.fromX = l.x; l.fromZ = l.z; l.time = speed > 0.25 ? max(0.1, min(0.3, round_ * AIR * (0.9 + 0.2 * random()))) : 0.16 + 0.1 * random();
+        l.high = (l.front ? 0.13 : 0.10) * (0.75 + 0.6 * random()); l.offX = (random() - 0.4) * 0.09 * l.o; l.offZ = (random() - 0.5) * 0.1;
+        if (bored) fidgets = 0.5 + 1.8 * random();
+      }
+      if (l.t >= 0) {
+        l.t += dt / l.time;
+        const ahead = max(0, 1 - l.t) * l.time + (speed > 0.25 ? round_ * (1 - AIR) / 2 : 0), tx = restX(l) + l.offX + vx * ahead, tz = restZ(l) + l.offZ + vz * ahead, k = min(1, l.t), g = soft(k ** 0.85);
+        const wx = placeX(tx, tz), wz = placeZ(tx, tz);
+        l.x = l.fromX + (wx - l.fromX) * g; l.z = l.fromZ + (wz - l.fromZ) * g; l.lift = l.high * sin(PI * k ** 0.7) * min(1.6, 0.6 + off * 1.2);
+        if (l.t >= 1) { l.t = -1; l.lift = 0; lands++; S.sink.v -= (0.22 + 0.3 * moving) * (l.front ? 1.2 : 0.8); S.dip.v += l.o * (0.5 + 0.9 * moving) * (l.front ? 1 : -0.7); if (flies < 0.3) stepped(l.front ? 0 : 1); }
+      }
+      l.lx = seenX(l.x, l.z); l.lz = seenZ(l.x, l.z);
+    }
+    S.sink.step(dt); S.dip.step(dt);
+    const [hR, fL, hL, fR] = LIMBS, reach = (a, b) => max(-0.5, min(0.5, (b.lz - restZ(b)) - (a.lz - restZ(a))));
+    const hips = follow(S.hips, reach(fR, fL) * 0.5, dt), ribs = follow(S.ribs, reach(hR, hL) * 0.3, dt), hipsRoll = follow(S.hipsRoll, (fL.lift - fR.lift) * 1.1, dt), ribsRoll = follow(S.ribsRoll, (hL.lift - hR.lift) * 1.3, dt);
+    const breath = drift(time * 1.6, seed + 8) * 0.03 + 0.025 * sin(time * 5.2), shake = dangle * sin(time * 31) * (0.5 + 0.5 * drift(time * 5, seed)), sways = dangle * 0.12 * sin(time * 3.1), ground = 1 - flies, aside = (fR.lx + fL.lx + hR.lx + hL.lx) / 4, along_ = (fR.lz + fL.lz + hR.lz + hL.lz) / 4 - (restZ(fR) + restZ(hR)) / 2;
     // The hips, and the trunk leans from there: over a floor to the front, under a ceiling to the back
-    P.pelvis.set(-wind * 0.035, mix(mix(0.37, 0.25, under), 0.42, dangle) + 0.02 * abs(cos(a)) * moving + 0.25 * flies + 0.06 * back, mix(mix(0.3, -0.14, under), -0.05, dangle));
-    Q.pelvis.setFromEuler(e.set(tilt, -wind * 0.16, wind * 0.12, 'YXZ'));
-    const bent = mix(mix(0.06, -0.1, under), 0.12, dangle) + 0.2 * flies;
-    turn('chest', bent, wind * 0.3 + S.jerkY.x * 0.2 + side * (0.3 * out - 0.2 * back), -wind * 0.22 + S.jerkZ.x * 0.15);
-    S.nod.step(dt); follow(S.loll, (m.neck ?? habit.tilt * 2.4) + drift(time * 0.8, seed + 5) * 0.25, dt);
-    turn('head', max(-1.15, min(1.35, one.look * (1 - 2 * under) - tilt - bent)) + S.nod.x + 0.12 * shake, look - wind * 0.12 + drift(time * 1.1, seed + 4) * 0.25 * (1 - near) + S.jerkY.x * 1.1 + 0.35 * shake, S.loll.x * (1 - 0.5 * near) + S.jerkZ.x * 1.2 + 0.2 * shake);
+    const tilt = mix(mix(mix(-1.74, 1.02, under), 0.12, dangle), -0.7, flies) + breath * 0.5 + 0.35 * back - 0.1 * out + sways;
+    P.pelvis.set((aside * 0.3) * ground, mix(mix(0.47, 0.31, under), 0.44, dangle) + S.sink.x * (1 - 0.5 * dangle) + 0.25 * flies + 0.05 * back, mix(mix(0.3, -0.14, under), -0.05, dangle) + max(-0.08, min(0.08, along_ * 0.35)) * ground);
+    // Around its own length the trunk of one on all fours turns by z and winds to the sides by y of the world
+    Q.pelvis.setFromEuler(e.set(0, hips * ground, (hipsRoll + S.dip.x * 0.5) * ground, 'YXZ')).multiply(q.setFromEuler(e.set(tilt, 0, 0)));
+    const bent = mix(mix(0.40, 0.18, under), 0.14, dangle) - 0.12 * flies + breath + 0.25 * back - 0.2 * out + 0.12 * S.jerkY.x;
+    // The chest turns against the hips. Seen from a trunk that lies, to the side is z and around itself is y
+    const wind = (ribs - hips) * ground + side * (0.35 * out - 0.25 * back), rolls = (ribsRoll - hipsRoll + S.dip.x) * ground, lies = sin(tilt + bent * 0.5), stands = cos(tilt + bent * 0.5);
+    turn('chest', bent, wind * stands + rolls * lies + S.jerkY.x * 0.2, rolls * stands - wind * lies + S.jerkZ.x * 0.15);
+    // The head is held still over it and cocked, then it snaps to the other side
+    if ((cocks -= dt) < 0) { cocks = 0.5 + 2.2 * random(); cock = (random() < 0.5 ? -1 : 1) * (0.15 + 0.6 * random()); }
+    S.nod.step(dt); follow(S.loll, (m.neck ?? habit.tilt * 2.4) * 0.4 + cock, dt);
+    const level = tilt + bent, wants = one.look * (1 - 2 * under) + (up ? 0.1 : 0.12);
+    turn('head', 0, 0, 0);
+    Q.head.setFromEuler(e.set(max(level - 1.2, min(level + 1.5, wants)) + S.nod.x + 0.12 * shake - 0.15 * out, look + ribs * 0.4 + S.jerkY.x * 1.1 + 0.35 * shake + drift(time * 1.1, seed + 4) * 0.2 * (1 - near), S.loll.x * (1 - 0.35 * near) + S.jerkZ.x * 1.2 + 0.2 * shake, 'YXZ'));
     sees(one, 1.1);
-    if (under > 0.5) { prey.x = -prey.x; prey.y = 0.9 - prey.y; }   // it hangs upside down
-    for (const [s, o] of SIDES) {
-      raised[s].set(0, 0.03 * o * wind, 0);
-      const strike = o === side ? 1 : 0.15, limb = shift => { const u = part(phase / (2 * PI) + shift), k = (u - 0.5) * 2; return u < 0.5 ? { far: 0.5 - u * 2, lift: 0 } : { far: soft(k) - 0.5, lift: sin(PI * k ** 0.8) }; };
-      // A hand
-      let { far, lift } = limb(o > 0 ? 0 : 0.5);
-      far *= stride * moving; lift *= max(moving, min(1, spin * 0.5));
-      hand.set(o * (mix(0.34, 0.38, under) + 0.07 * lift) + gx * far, 0.06 + 0.13 * lift, mix(-0.3, 0.42, under) + gz * far + 0.05 * o * (1 - moving));
-      goal.set(o * 0.34, 0.85, -0.2); hand.lerp(goal, back * strike);
-      goal.copy(prey); goal.x += o * 0.1; hand.lerp(goal, out * strike);
-      const shoulder = v.copy(at['arm_' + s]).applyQuaternion(Q.chest).add(P.chest), free = max(dangle, flies);
-      if (free > 0) { elbow.copy(shoulder); goal.copy(prey); goal.x += o * SIDE; goal.sub(elbow); const d = goal.length(); goal.multiplyScalar(min(UPPER + LOWER, d) * (0.9 + 0.08 * sin(time * 9 + o)) / d).add(elbow); hand.lerp(goal, free); }
-      pole.set(o * 0.9, mix(0.95, 0.75, under), mix(0.5, 0.35, under)).lerp(v.set(o, 0.1, 0.3), free);
-      const flat = max(out * strike, free);
-      palm.set(o * mix(0.25, 0.75, under), 0, mix(-1, 0.7, under)).normalize().lerp(v.set(0, under > 0.5 ? 1 : -0.1, -1), flat);
-      arm(s, 0, 1, under > 0.5 ? o * 0.9 * (1 - flat) - o * flat : -o);
+    if (up) { prey.x = -prey.x; prey.y = 0.9 - prey.y; }   // it hangs upside down
+    for (const l of LIMBS) {
+      const { s, o } = l;
+      if (l.front) {
+        const strike = o === side ? 1 : 0.15, free = max(dangle, flies), rise = l.lift / 0.13;
+        raised[s].set(0, 0.035 * rise * moving, 0);
+        hand.set(l.lx, PALM + l.lift, l.lz);
+        goal.set(o * 0.34, 0.85, -0.2); hand.lerp(goal, back * strike);
+        goal.copy(prey); goal.x += o * 0.1; hand.lerp(goal, out * strike);
+        const shoulder = v.copy(at['arm_' + s]).applyQuaternion(Q.chest).add(P.chest);
+        if (free > 0) { elbow.copy(shoulder); goal.copy(prey); goal.x += o * SIDE; goal.sub(elbow); const d = goal.length(); goal.multiplyScalar(min(UPPER + LOWER, d) * (0.88 + 0.1 * sin(time * 9 + o * 1.4)) / d).add(elbow); hand.lerp(goal, free); }
+        // The elbow stands out over the hand
+        pole.set(o * 0.95, mix(0.9, 0.55, under), mix(0.55, 0.3, under)).lerp(v.set(o, 0.1, 0.3), free);
+        const flat = max(out * strike, free), droops = min(1, rise * 0.8);
+        palm.set(o * mix(0.42, 0.6, under), mix(-0.1, -0.1, under) - 0.75 * droops, mix(-1, 0.8, under)).normalize().lerp(v.set(0, up ? 1 : -0.1, -1), flat);
+        arm(s, 0, 1, up ? o * 0.9 * (1 - flat) - o * flat : -o);
+        continue;
+      }
       // A foot, on its toes, the knee is up beside the body
-      ({ far, lift } = limb(o > 0 ? 0.5 : 0));
-      far *= stride * moving; lift *= max(moving, min(1, spin * 0.5));
-      const f = 'foot_' + s, thigh = 'thigh_' + s, shin = 'shin_' + s;
-      foot.set(o * (0.34 + 0.05 * lift) + gx * far, ankle + 0.04 + 0.12 * lift, mix(0.42, -0.42, under) + gz * far - 0.06 * o * (1 - moving));
+      const f = 'foot_' + s, thigh = 'thigh_' + s, shin = 'shin_' + s, rise = l.lift / 0.1;
+      foot.set(l.lx, ankle + mix(0.05, 0.02, under) + l.lift, l.lz);
       goal.set(o * 0.24, 0.25, 0.75); foot.lerp(goal, flies);
       P[thigh].copy(at[thigh]).applyQuaternion(Q.pelvis).add(P.pelvis);
-      two(P[thigh], foot, pole.set(o * 0.75, 1, mix(-0.35, 0.1, under)), upper, lower, knee);
+      two(P[thigh], foot, pole.set(o * 0.85, 1, mix(-0.45, 0.1, under)), upper, lower, knee);
       front.copy(bend);
       along(Q[thigh], P[thigh], knee, front); P[shin].copy(knee);
       along(Q[shin], knee, foot, front); P[f].copy(foot);
-      Q[f].setFromEuler(e.set(-0.42 * ground - 1.1 * flies - 0.3 * lift, -o * 0.55, 0, 'YXZ'));
+      Q[f].setFromEuler(e.set(-mix(0.5, 0.22, under) * ground - 1.1 * flies - 0.5 * rise * ground, -o * 0.6, 0, 'YXZ'));
     }
     return max(0.2 + 0.14 * drift(time * 3, seed + 7) + near * 0.15, 0.75 * dangle, 0.7 * flies, 0.6 * on * hits);
   }
@@ -290,7 +332,7 @@ export function createUndead({ at, P, Q, along, hip, upper, lower, ankle, parent
   return {
     raised,
     reset() {
-      under = flies = 0;
+      under = flies = 0; planted = false; cocks = random(); fidgets = random() * 2;
       phase = random() * 6; round = floor(phase / (2 * PI)) + floor(phase / (2 * PI) - 0.5); moving = near = held0 = runs = spin = 0; facing = null; time = random() * 100; seed = random() * 50; was = null; jaw = 0.1;
       jerk = { y: 0, z: 0, next: random() * 4, until: 0 };
       for (const s of Object.values(S)) s.x = s.v = 0;
@@ -304,7 +346,7 @@ export function createUndead({ at, P, Q, along, hip, upper, lower, ankle, parent
       spin += (min(4, abs(by - Math.round(by / (2 * PI)) * 2 * PI) / dt) - spin) * ease(dt, 8);
       if (was === null) { runs = gait === 'run' ? 1 : 0; S.pitch.x = one.manner.hunch ?? 0.2; }
       if (was && was !== gait && (was === 'crawl' || gait === 'crawl')) one.blend(0.5); else if (was && was !== gait && (was === 'spider' || gait === 'spider')) one.blend(0.35);
-      if (was !== 'spider' && gait === 'spider') under = one.over ?? 0;
+      if (was !== 'spider' && gait === 'spider') { under = one.over ?? 0; planted = false; }
       was = gait;
       const open = gait === 'crawl' ? crawl(one, dt, s) : gait === 'spider' ? spider(one, dt, s) : walk(one, dt, s);
       one.raised.R.copy(raised.R); one.raised.L.copy(raised.L);
