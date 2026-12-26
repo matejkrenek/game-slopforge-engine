@@ -68,15 +68,18 @@ void main() {
 }`;
 const material = (vertexShader, fragmentShader, uniforms) => new THREE.ShaderMaterial({ ...COMMON, vertexShader, fragmentShader, uniforms: Object.fromEntries(Object.entries({ colour: new THREE.Color(), power: 1, high: 1080, ...uniforms }).map(([k, value]) => [k, { value }])) });
 
-// The light of all torches in a scene. Ask for it before the materials of the scene are made
+// The light of all torches in a scene. Ask for it before the materials of the scene are made.
+// Somebody in a group of his own, who comes into scenes that are drawn already (createDouble with a group for its scene), brings no light there: all programs of that scene would be made again and the page would stand for seconds.
+// He shares the one of the scene his group is in, before it is in any only the glare of his torch is seen
 const torches = new WeakMap();
 export function torchOf(scene) {
+  while (scene.parent) scene = scene.parent;
   let torch = torches.get(scene);
   if (torch) return torch;
   const lamp = new THREE.SpotLight('#ffffff', 0, 0, 0.36, 0.9, 1), wishes = new Map();
   lamp.userData.air = 0.12; lamp.userData.held = 0;   // it stands in front of the hands and shines away from them
   // It gets weaker with distance itself and not with its square: eyes get used to what is near, a real one would burn it out
-  scene.add(lamp, lamp.target);
+  if (scene.isScene) scene.add(lamp, lamp.target);
   function shine() {
     let best = null;
     for (const w of wishes.values()) if (!best || w.rank > best.rank) best = w;
