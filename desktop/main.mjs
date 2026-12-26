@@ -36,8 +36,8 @@ for (const what of ['read', 'write', 'remove']) ipcMain.on(what, answer(saves[wh
 
 // --- The page ---
 const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', ogg: 'audio/ogg', mp3: 'audio/mpeg', wav: 'audio/wav', mp4: 'audio/mp4', glb: 'model/gltf-binary', json: 'application/json', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', woff2: 'font/woff2' };
-// Everything comes from the folder of the game, nothing from the internet
-const POLICY = "default-src 'self' blob: data:; script-src 'self' 'unsafe-inline' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'";
+// Everything comes from the folder of the game, nothing from the internet. Only games with friends (net/) reach the server of PeerJS, where the players meet
+const POLICY = "default-src 'self' blob: data:; connect-src 'self' blob: data: https://0.peerjs.com wss://0.peerjs.com; script-src 'self' 'unsafe-inline' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'";
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, codeCache: true } }]);
 async function serve(request) {
   const url = new URL(request.url), path = join(SITE, decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname));

@@ -58,7 +58,7 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           compression-level: 0
-          retention-days: 14
+          retention-days: 1
 
   # Players begin with the files as they are: the installer installs, the game runs, a newer one goes over it and uninstalling leaves saved games
   windows:
@@ -111,7 +111,7 @@ jobs:
         with:
           name: picture-windows
           path: ${{ runner.temp }}/windows.png
-          retention-days: 14
+          retention-days: 1
 
   linux:
     needs: [plan, make]
@@ -131,4 +131,4 @@ jobs:
         with:
           name: picture-linux
           path: ${{ runner.temp }}/linux.png
-          retention-days: 14
+          retention-days: 1
