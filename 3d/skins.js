@@ -1,7 +1,7 @@
 // Which gloves the player wears, remembered in this browser and the same in every view.
-//   const skin = openSkin(skins, one => arms.wear(one.model)); skin.pick('rubber'); skin.next(); skin.close();
+//   const skin = openSkin(skins, one => arms.wear(one.model && one)); skin.pick('rubber'); skin.next(); skin.close();
 //   skin.only('rubber')   these hands alone wear it and nothing is remembered, for somebody else than the player, such as a friend in multiplayer. null = as the player again
-// skins = [{ id, name, model: address, none = the gloves the arms came with }], the first one is worn until another is picked. onSkin gets the whole entry, after every change
+// skins = [{ id, name, model: address, none = the gloves the arms came with, map: another picture of colours for it }], the first one is worn until another is picked. onSkin gets the whole entry, after every change
 const KEY = 'skin', open = new Set();
 
 export function openSkin(skins, onSkin = () => {}) {

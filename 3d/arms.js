@@ -4,6 +4,7 @@
 // `at` is the wrist and `turn` the hand in the space of arms.root: an unturned hand has its fingers to -Z and its back up. Metres; fingers in degrees added to the resting hand:
 // three joints from the knuckle to the tip, more = closed, spread = to the thumb, roll = around the finger. The same numbers mean the same shape on both hands.
 //   await arms.wear(url) puts on other gloves: a model with the same skeleton, its meshes come instead of those with the same name, the rest stays. Nothing = back to what the model has
+//                      { model, map } = with another picture of colours on the mesh `glove`, so skins of one cut share the model. A sleeve in the model of a glove is left out
 //   await arms.dress('sleeve', url) puts on another piece beside the gloves: only the mesh of that name from a model whose bones are called as those here, they may stand elsewhere. { model, map } = with another picture of colours. null = the first one
 //   arms.paint('skin', '#c08a6a') colours the meshes of that name on both arms, also those of gloves put on later. null = as they were made. A name that is not worn is no error.
 //   The meshes have to be light and grey for it, see dye.js. arms.paint('sleeve', [four colours], url of the spots) is camouflage
@@ -13,7 +14,7 @@
 import * as THREE from 'three';
 import { copyOf, dressed, flesh } from './fabric.js';
 import { closeRims } from './lid.js';
-import { loadModel, loadShape, pieceOf } from './models.js';
+import { loadModel, loadPicture, loadShape, pieceOf } from './models.js';
 import { keyOf, openPiece } from './pieces.js';
 import { glide } from './spring.js';
 import { dye } from './dye.js';
@@ -191,6 +192,15 @@ function materialsOf(root) {
   });
 }
 
+// The same with another picture of colours, also one for both hands and everybody
+const coloured = new WeakMap();
+async function colouredOf(material, map) {
+  if (!coloured.has(material)) coloured.set(material, new Map());
+  const texture = await loadPicture(map), all = coloured.get(material);
+  if (!all.has(map)) all.set(map, Object.assign(copyOf(material), { map: texture, side: THREE.DoubleSide }));
+  return all.get(map);
+}
+
 // shoulder = where the right one is, elbow = the way the right elbow points, wrist = degrees it bends at most: to the palm or back, and to the sides
 export async function createArms(url, { shoulder = [0.19, -0.2, 0.18], elbow = [0.45, -1, 0.1], wrist = [10, 24], outside = false, picture = null, seen = () => true, ready = null } = {}) {
   const files = await Promise.all([loadModel(url), loadModel(url)]), root = new THREE.Group();
@@ -217,17 +227,18 @@ export async function createArms(url, { shoulder = [0.19, -0.2, 0.18], elbow = [
   function close() { if (!outside) for (const arm of [right, left]) for (const o of arm.meshes) if (o.name === 'sleeve') closeRims(o, SHOULDER); }
   close();
   function paint(name, color, spots = null) { paints.set(name, { color, spots }); painted(); }
-  // only = the name of the one mesh that is wanted, pictures = instead of those of the model
-  async function dressed(url, only, pictures) {
+  // only = the name of the one mesh that is wanted, pictures = instead of those of the model, map = other colours of a glove
+  async function dressed(url, { only, pictures, map } = {}) {
     let models;
     if (only) { const { clone } = await import('three/addons/utils/SkeletonUtils.js'), { scene } = await loadShape(url); models = [{ root: clone(scene) }, { root: clone(scene) }]; }
     else models = await Promise.all([loadModel(url), loadModel(url)]);
     for (const f of models) materialsOf(f.root);
+    if (map) for (const f of models) { const list = []; f.root.traverse(o => { if (o.isSkinnedMesh && o.name === 'glove') list.push(o); }); for (const o of list) o.material = await colouredOf(o.material, String(map)); }
     mirrored(models[1].root);
     return [right, left].map((arm, i) => {
       const list = [];
       models[i].root.updateMatrixWorld(true);
-      models[i].root.traverse(o => { if (o.isSkinnedMesh && (!only || o.name === only)) list.push(o); });
+      models[i].root.traverse(o => { if (o.isSkinnedMesh && (only ? o.name === only : o.name !== 'sleeve')) list.push(o); });
       for (const o of list) {
         if (pictures) { o.material = Object.assign(o.material.clone(), pictures); o.castShadow = o.receiveShadow = true; }
         const { bones, boneInverses } = o.skeleton;
@@ -237,10 +248,10 @@ export async function createArms(url, { shoulder = [0.19, -0.2, 0.18], elbow = [
       return list;
     });
   }
-  async function wear(url) {
-    const turn = ++wanted;
-    if (url && !sets.has(url)) { const set = dressed(url); sets.set(url, set); set.catch(() => sets.delete(url)); }
-    const set = url ? await sets.get(url) : [[], []];
+  async function wear(piece) {
+    const turn = ++wanted, { model, map } = pieceOf(piece), key = keyOf(piece);
+    if (key && !sets.has(key)) { const set = dressed(model, { map }); sets.set(key, set); set.catch(() => sets.delete(key)); }
+    const set = key ? await sets.get(key) : [[], []];
     if (picture && seen()) for (const t of new Set(set.flat().flatMap(o => Object.values(o.material)).filter(v => v?.isTexture))) { if (turn !== wanted) return false; await picture.ready(t); }
     if (turn !== wanted) return false;
     if (seen()) { tint(set.flat()); await ready?.(set.flat()); }
@@ -271,7 +282,7 @@ export async function createArms(url, { shoulder = [0.19, -0.2, 0.18], elbow = [
   async function change(it, name, piece, turn) {
     const open = piece ? openPiece(piece) : null;
     try {
-      const pictures = open && (await open.shape(name), await open.pictures()), set = open && await dressed(pieceOf(piece).model, name, pictures);
+      const pictures = open && (await open.shape(name), await open.pictures()), set = open && await dressed(pieceOf(piece).model, { only: name, pictures });
       if (set && it.wanted === turn && seen()) await ready?.(set.flat());
       if (it.wanted !== turn) { open?.close(); return false; }
       if (set) pieces.set(name, set); else pieces.delete(name);
