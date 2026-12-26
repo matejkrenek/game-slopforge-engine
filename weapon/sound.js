@@ -12,7 +12,7 @@ export function soundValues(e, spec) {
   const v = {};
   for (const [k, x] of Object.entries(e)) if (['number', 'boolean', 'string'].includes(typeof x)) v[k] = x;
   if (e.round) v.round = e.round.kind;
-  v.load = (e.count ?? e.rounds ?? e.left ?? 0) / spec.magazine.rounds;
+  v.load = Math.min(1, (e.count ?? e.rounds ?? e.left ?? 0) / spec.magazine.rounds);
   return v;
 }
 // Values of the lasting sounds from weapon.feel()
