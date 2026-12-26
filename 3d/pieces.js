@@ -6,10 +6,11 @@
 //   await warmPiece(piece)                     downloads it and reads its shape. Pictures stay packed, so all of the pieces of a game may be warm
 //   await preparePiece(piece)                  also unpacks the pictures, for the one that is about to be chosen
 //   await warmModel(url), prepareModel(url)    the same for a whole model, such as a weapon or gloves. openLook(url) shows one, see below
+import { breath } from '../lib/pace.js';
 import { copyShape, loadShape, partsOf, pieceOf } from './models.js';
 import { fileOf, pictureOf, textureOf, unpack } from './pictures.js';
 
-const drafts = new Map();
+const CUT = 24, drafts = new Map();   // CUT = small copies cut out of their sheet between two pictures of the page
 export const keyOf = piece => { const { model, map } = pieceOf(piece); return model ? `${model} ${map ?? ''}` : ''; };
 
 // What wears a piece keeps it open until it has another one
@@ -99,6 +100,7 @@ export async function preparePiece(piece) {
 }
 export async function loadDrafts(url, { size, cells }) {
   const sheet = await unpack(await fileOf(url).blob());
-  await Promise.all(Object.entries(cells).map(async ([id, [x, y]]) => drafts.set(id, textureOf(await unpack(sheet, x, y, size, size), /[-_]colour$/.test(id)))));
+  // Hundreds of them at once would hold up the page
+  for (const all = Object.entries(cells); all.length; await breath()) await Promise.all(all.splice(0, CUT).map(async ([id, [x, y]]) => drafts.set(id, textureOf(await unpack(sheet, x, y, size, size), /[-_]colour$/.test(id)))));
   sheet.close();
 }
