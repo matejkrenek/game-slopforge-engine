@@ -20,6 +20,8 @@ const LEGS = [
 const PACES = [[0, 0.9], [1, 1.35], [2.5, 2.2], [6, 2.9], [9, 3.4]];   // steps of one leg a second at m/s
 const paceOf = v => { for (let i = 1; i < PACES.length; i++) { const [a, p] = PACES[i - 1], [b, q] = PACES[i]; if (v < b) return mix(p, q, (v - a) / (b - a)); } return PACES.at(-1)[1]; };
 export const FLOORED = 1.45;   // s from being thrown over until it stands again
+const STRAYS = 0.24;          // m a paw may be from where it should stand
+const UNDER = 0.12;          // m further under the body the back paws step when it goes than where they stand
 const DROP = 0.4;             // m the end of the trunk goes down that has no legs any more
 
 // Where the joints of a model are, null = it stands like a person and says nothing
@@ -37,13 +39,14 @@ export function createHounds(model, { most = 12, solids = [], onStep = () => {},
   const HEIGHT = rest.chest.y, BETWEEN = rest.thigh_R.z - rest.arm_R.z, SHARE = (rest.chest.z - rest.arm_R.z) / BETWEEN;   // share of what the hips do that the middle does
   const SIZES = LEGS.map(({ parts: [a, b, c] }) => ({ upper: rest[a].distanceTo(rest[b]), lower: rest[b].distanceTo(rest[c]), sole: rest[c].y, a: rest[b].clone().sub(rest[a]).normalize(), b: rest[c].clone().sub(rest[b]).normalize() }));
   const v = new THREE.Vector3(), w = new THREE.Vector3(), u = new THREE.Vector3(), q = new THREE.Quaternion(), r = new THREE.Quaternion(), e = new THREE.Euler(), size = new THREE.Vector3(), paw = new THREE.Vector3(), end = new THREE.Vector3(), knee = new THREE.Vector3(), pole = new THREE.Vector3(), way = new THREE.Vector3(), leg = new THREE.Quaternion(), level = new THREE.Quaternion();
-  const unseen = new THREE.MeshBasicMaterial({ visible: false }), nothing = new THREE.BufferGeometry();
+  const unseen = new THREE.MeshBasicMaterial({ visible: false }), little = new THREE.BoxGeometry(0.08, 0.08, 0.08);   // until a crowd says what shape they have
   let turn = 0;
 
   function create() {
     const P = Object.fromEntries(PARTS.map(n => [n, new THREE.Vector3()])), Q = Object.fromEntries(PARTS.map(n => [n, new THREE.Quaternion()])), was = Object.fromEntries(PARTS.map(n => [n, { p: new THREE.Vector3(), q: new THREE.Quaternion() }])), old = Object.fromEntries(PARTS.map(n => [n, { p: new THREE.Vector3(), q: new THREE.Quaternion() }]));
     const S = { x: spring(130, 13), z: spring(130, 13), sink: spring(150, 15), roll: spring(120, 11), pitch: spring(120, 11), yaw: spring(110, 12), headYaw: spring(150, 11), headPitch: spring(150, 11) }, root = new THREE.Quaternion(), neck = new THREE.Quaternion();
-    let doll = null, blow = -1, landed = false, blowing = null, fallen = null, phase = 0, pace = 0, moving = 0, turning = 0, before = 0, low = 0, growls = 0, lame = [0, 0, 0, 0], gaze = 0, lift = 0, time = 0, last = 1 / 60, fade = 1, fading = 0.2, habit = {}, steps = [];
+    let doll = null, blow = -1, landed = false, blowing = null, fallen = null, phase = 0, pace = 0, moving = 0, turning = 0, before = 0, low = 0, growls = 0, lame = [0, 0, 0, 0], gaze = 0, lift = 0, time = 0, last = 1 / 60, fade = 1, fading = 0.2, habit = {}, steps = [], restless = 0;
+    const paws = LEGS.map(() => ({ on: false, x: 0, z: 0, ex: 0, ez: 0 }));   // where each paw stands in the world, and how far that is from where it would be in an even step, seen from the dog
     const one = {
       mute: true,       // its mouth is moved here, see face.js for people
       parts: P, turns: Q, position: new THREE.Vector3(), yaw: 0, scale: 1, vx: 0, vz: 0, look: 0, reach: 0, prey: null, hold: 0, sunk: 0, posture: null, data: {}, climb: 1, gone: new Set(), hits: 0, struck: 0, manner: null, jaw: 0,
@@ -98,7 +101,7 @@ export function createHounds(model, { most = 12, solids = [], onStep = () => {},
         place();
       },
       reset({ x = 0, y = 0, z = 0, yaw = 0, scale = 1 } = {}) {
-        doll = fallen = blowing = null; blow = -1; pace = moving = turning = low = growls = gaze = lift = 0; lame = [0, 0, 0, 0]; before = yaw; fade = 1; phase = random(); time = random() * 9; steps = [];
+        doll = fallen = blowing = null; blow = -1; pace = moving = turning = low = growls = gaze = lift = 0; lame = [0, 0, 0, 0]; before = yaw; fade = 1; phase = random(); time = random() * 9; steps = []; restless = 0; for (const p of paws) { p.on = false; p.ex = p.ez = 0; }
         habit = { tilt: (random() - 0.5) * 0.12, beat: 0.94 + random() * 0.12, breath: 2.4 + random() };
         Object.assign(one, { yaw, scale, vx: 0, vz: 0, look: 0, reach: 0, prey: null, hold: 0, sunk: 0, data: {}, manner: null, jaw: 0, hits: 0, struck: 0, climb: 1 });
         one.position.set(x, y, z); one.gone.clear();
@@ -108,7 +111,7 @@ export function createHounds(model, { most = 12, solids = [], onStep = () => {},
         return one;
       }
     };
-    one.targets = PARTS.map(n => { const o = new THREE.Mesh(nothing, unseen); o.matrixAutoUpdate = false; o.userData = { part: n, puppet: one }; return o; });
+    one.targets = PARTS.map(n => { const o = new THREE.Mesh(little, unseen); o.matrixAutoUpdate = false; o.userData = { part: n, puppet: one }; return o; });
 
     function keep() { for (const n of PARTS) { old[n].p.copy(P[n]).sub(one.position); old[n].q.copy(Q[n]); } fade = 0; }
     function settle(dt) {
@@ -127,7 +130,7 @@ export function createHounds(model, { most = 12, solids = [], onStep = () => {},
       turning += (clamp(dt > 2e-3 ? spun / dt : 0, -5, 5) - turning) * near(9);
       pace += (speed - pace) * near(9); moving += (soft(speed / 0.5) - moving) * near(10);
       low += (clamp(one.manner?.hunch ?? 0) - low) * near(6); growls += (low * (1 - moving) * (blow < 0 ? 1 : 0) - growls) * near(5);
-      const steps_ = max(moving, clamp(abs(turning) * 0.5 - 0.1)), trot = soft((pace - 1.1) / 0.8), gallop = soft((pace - 3) / 1.1), duty = mix(mix(0.66, 0.46, trot), 0.28, gallop), beat = paceOf(max(pace, 0.7 * steps_)) * habit.beat / sqrt(one.scale);
+      const steps_ = max(moving, clamp(abs(turning) * 0.5 - 0.1), restless), trot = soft((pace - 1.1) / 0.8), gallop = soft((pace - 3) / 1.1), duty = mix(mix(0.66, 0.46, trot), 0.28, gallop), beat = paceOf(max(pace, 0.7 * steps_)) * habit.beat / sqrt(one.scale) * (1 + 0.55 * abs(turning) * (1 - moving));
       if (steps_ > 0.02) phase += beat * dt;
       const half = min(0.3, pace * duty / beat / 2) * moving, wave = 2 * PI * phase;
 
@@ -171,11 +174,11 @@ export function createHounds(model, { most = 12, solids = [], onStep = () => {},
 
       // The trunk hangs on the middle of the back
       const bob = -0.012 * trot * (1 - gallop) * cos(wave * 2) * steps_ + 0.045 * gallop * sin(wave - 0.6) + sin(time * habit.breath * 2.1) * 0.003, stiff = growls * 0.004 * sin(time * 71);
-      y = HEIGHT - 0.028 - 0.016 * trot - 0.13 * low * (1 - gallop) - squat - S.sink.x - mix(sinkB, sinkF, 1 - SHARE) + bob * (1 - drags[0]) + heave + stiff;
+      y = HEIGHT - 0.028 - 0.016 * trot - 0.11 * low * (1 - gallop) - squat - S.sink.x - mix(sinkB, sinkF, 1 - SHARE) + bob * (1 - drags[0]) + heave + stiff;
       y = mix(y, 0.17, over) + lift;
       nose += atan2(sinkB - sinkF, BETWEEN) + 0.12 * gallop * sin(wave - 1.9) - 0.03 * low + S.pitch.x;
       roll += -clamp(turning * pace * 0.035, -0.3, 0.3) + 0.03 * sin(wave) * steps_ * (1 - gallop) + S.roll.x;
-      const gather = 0.17 * gallop * cos(wave + 0.35) + tuck, bend = clamp(turning * 0.09, -0.35, 0.35) + S.yaw.x, sway = 0.05 * sin(wave) * steps_ * (1 - gallop);
+      const gather = 0.18 * gallop * cos(wave + 0.35) + tuck, bend = clamp(turning * 0.09, -0.35, 0.35) + S.yaw.x, sway = 0.05 * sin(wave) * steps_ * (1 - gallop);
       Q.chest.setFromEuler(e.set(nose - gather * 0.55, bend + sway + (fallen?.spin ?? 0) * over, roll, 'YXZ'));
       Q.pelvis.setFromEuler(e.set(nose + gather, -bend - sway, roll * (over || 1) + 0.04 * sin(wave) * steps_ * (1 - gallop), 'YXZ'));
       P.chest.set(S.x.x, y, rest.chest.z + z + S.z.x);
@@ -194,19 +197,41 @@ export function createHounds(model, { most = 12, solids = [], onStep = () => {},
       const pant = 0.1 + 0.07 * sin(time * 17) * (0.4 + 0.6 * moving) + 0.16 * gallop;
       one.jaw = max(jaw, mix(pant, 0.16 + 0.03 * sin(time * 57), growls), abs(S.headPitch.x) * 1.5);
 
-      // Legs: a paw stays where it stands while the body goes over it
-
+      // Legs: a paw stays where it stands in the world while the body goes over it and turns. In the air it comes back to an even step
+      let astray = 0;
       LEGS.forEach((l, i) => {
-        const [a, b, d] = l.parts, z_ = SIZES[i], share = l.off, apart = mix(mix(share[0], share[1], trot), share[2], gallop), x = phase - apart, step = Math.floor(x), n = x - step, stands = n < duty, k = stands ? n / duty : (n - duty) / (1 - duty), f = soft(k), forth = half * (stands ? 1 - 2 * k : 2 * f - 1), rise = stands ? 0 : sin(PI * k) * mix(mix(0.06, 0.08, trot), 0.15, gallop) * steps_;
+        const [a, b, d] = l.parts, z_ = SIZES[i], share = l.off, apart = mix(mix(share[0], share[1], trot), share[2], gallop), x = phase - apart, step = Math.floor(x), n = x - step, stands = n < duty, k = stands ? n / duty : (n - duty) / (1 - duty), f = soft(k), forth = half * (stands ? 1 - 2 * k : 2 * f - 1) + (stands ? 0 : gallop * (l.front ? 0.17 * sin(PI * k * k) : -0.25 * sin(PI * k) ** 2 * (1 - k))), rise = stands ? 0 : sin(PI * k) * mix(mix(0.06, 0.08, trot), 0.15, gallop) * steps_;
         if (steps[i] !== step) { if (steps[i] !== undefined && steps_ > 0.3 && !loose && !off[i] && !fallen) onStep(one, i, speed); steps[i] = step; }
         const up = l.front ? 'chest' : 'pelvis', hung = max(loose, off[i], (l.front ? drags[0] : drags[1])), aside = rest[d].x * (1 - 0.3 * gallop + 0.18 * low + 0.25 * squat);
         P[a].copy(at[a]).applyQuaternion(Q[up]).add(P[up]);
         if (l.front) P[a].z -= forth * 0.12 * (1 - hung);   // the shoulder blade goes with the leg
         // On the ground: the paw, and from there up to the wrist or the hock
-        const lean = atan2(forth, 0.55) * 0.85 - (stands ? 0 : sin(PI * k) * (l.front ? 1.15 : 0.7) * steps_ * mix(0.6, 1, max(trot, gallop))) - (l.front ? 0 : 0.25 * low + squat * 1.6);
-        paw.set(aside + gx * forth * on, rise, rest[d].z + z * (1 - on) + gz * forth);
-        leg.setFromEuler(e.set(lean, 0, 0));
+        let lean = atan2(forth, 0.55) * 0.85 - (stands ? 0 : sin(PI * k) * (l.front ? 1.15 : 0.7) * steps_ * mix(0.6, 1, max(trot, gallop))) - (l.front ? 0 : 0.25 * low + squat * 1.6);
+        paw.set(aside + gx * forth * on, rise, rest[d].z - (l.front ? 0 : UNDER * moving * (1 - low + 0.5 * gallop)) + z * (1 - on) + gz * forth);
+        const own = paws[i];
+        if (!stands) lean = mix(own.lean ?? lean, lean, soft(k / 0.4));   // from how it left the ground
+        if (hung > 0.5 || still) { own.on = false; own.ex = own.ez = 0; } else if (stands) {
+          if (own.on) {
+            const wx = (own.x - one.position.x) / one.scale, wz = (own.z - one.position.z) / one.scale;
+            own.ex = wx * c - wz * s - paw.x; own.ez = wx * s + wz * c - paw.z;
+            const off_ = hypot(own.ex, own.ez), most_ = off_ > 0.8 ? 0 : min(1, STRAYS / (off_ || 1));   // too far, or it was put elsewhere: it slips
+            own.ex *= most_; own.ez *= most_;
+          }
+          const px = paw.x + own.ex, pz = paw.z + own.ez;
+          own.x = one.position.x + (px * c + pz * s) * one.scale; own.z = one.position.z + (pz * c - px * s) * one.scale; own.on = true;
+          own.lx = own.ex; own.lz = own.ez;
+        } else { own.on = false; const ahead = turning * duty / beat / 2; own.ex = (own.lx ?? 0) * (1 - f) + paw.z * ahead * f; own.ez = (own.lz ?? 0) * (1 - f) - paw.x * ahead * f; }   // when it turns it reaches over to that side
+        paw.x += own.ex; paw.z += own.ez;
+        if (!off[i]) astray = max(astray, hypot(own.ex, own.ez));
+        const sideways = atan2(paw.x - P[a].x, P[a].y - paw.y) * (1 - hung);
+        leg.setFromEuler(e.set(lean, 0, sideways));
         end.set(0, z_.sole, 0).applyQuaternion(leg).add(paw);
+        // Too far for the leg: it goes up on the toes
+        if (stands && hung < 0.5) {
+          own.lean = lean;
+          const reach = (z_.upper + z_.lower) * 0.995, straight = atan2(P[a].z - paw.z, P[a].y - paw.y);
+          for (let j = 1; j <= 5 && end.distanceTo(P[a]) > reach; j++) { leg.setFromEuler(e.set(own.lean = mix(lean, straight, j / 5), 0, sideways)); end.set(0, z_.sole, 0).applyQuaternion(leg).add(paw); }
+        }
         // In the air, or lying: it hangs on the body
         if (hung > 0) {
           const [hx, hy, hz] = (l.front ? front : back) ?? [0, 0, 0], kicks = over * sin(time * (l.front ? 15 : 13) + i * 2) * 0.09, tucked = off[i] || (l.front ? drags[0] : drags[1]) ? 1 : 0;
@@ -227,6 +252,7 @@ export function createHounds(model, { most = 12, solids = [], onStep = () => {},
         turnTo(Q[b], Q[a], z_.b, u.subVectors(end, knee).normalize()); P[d].copy(end); Q[d].copy(leg);
 
       });
+      restless = speed < 0.3 && blow < 0 && !loose && low < 0.98 && astray > (restless ? 0.03 : 0.09) ? 0.6 : 0;   // it stands badly, so it steps until it stands well
       for (const { parts: [a, b, d], o, front } of LEGS) {
         limit(front ? 'dog-shoulder' : 'dog-hip', o, Q[front ? 'chest' : 'pelvis'], Q[a]); hang(b, a);
         limit(front ? 'dog-elbow' : 'dog-knee', o, Q[a], Q[b]); hang(d, b);

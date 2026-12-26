@@ -22,12 +22,12 @@ export const HUMAN = {
 export const DOG = {
   'dog-back': { mid: 0, front: 38, back: 38, out: 22, in: 22, turn: [-34, 34] },
   'dog-neck': { mid: 0, front: 65, back: 75, out: 40, in: 40, turn: [-70, 70] },
-  'dog-shoulder': { mid: 0, front: 62, back: 58, out: 24, in: 20, turn: [-18, 18] },
+  'dog-shoulder': { mid: 0, front: 62, back: 58, out: 30, in: 26, turn: [-18, 18] },
   'dog-elbow': { mid: 48, front: 66, back: 62, out: 6, in: 6, turn: [-12, 12] },
   'dog-wrist': { mid: -32, front: 66, back: 74, out: 10, in: 10, turn: [-10, 10] },
-  'dog-hip': { mid: 6, front: 66, back: 64, out: 30, in: 18, turn: [-20, 20] },
-  'dog-knee': { mid: -22, front: 52, back: 62, out: 6, in: 6, turn: [-10, 10] },
-  'dog-hock': { mid: 14, front: 62, back: 54, out: 8, in: 8, turn: [-10, 10] }
+  'dog-hip': { mid: 21, front: 79, back: 79, out: 32, in: 24, turn: [-20, 20] },
+  'dog-knee': { mid: -32, front: 62, back: 74, out: 6, in: 6, turn: [-10, 10] },
+  'dog-hock': { mid: 5, front: 71, back: 70, out: 8, in: 8, turn: [-10, 10] }
 };
 const UP = new Set(['back', 'neck']);   // their bone goes up, so a bow turns them the other way
 const J = Object.fromEntries(Object.entries({ ...HUMAN, ...DOG }).map(([n, j]) => { const mid = j.mid * RAD * (UP.has(n) ? -1 : 1), [a, b] = UP.has(n) ? [j.back, j.front] : [j.front, j.back]; return [n, { s: sin(mid / 2), c: cos(mid / 2), front: a * RAD, back: b * RAD, out: j.out * RAD, in: j.in * RAD, turnIn: j.turn[0] * RAD, turnOut: j.turn[1] * RAD }]; }));
