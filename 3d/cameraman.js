@@ -41,6 +41,20 @@ export function sees(walls, a, b) {
   return d < 1e-6 || free(walls, a, [(b[0] - a[0]) / d, (b[1] - a[1]) / d, (b[2] - a[2]) / d], d) >= d - 1e-6;
 }
 const rise = (e, a, up) => atan2(a[1] + up - e[1], hypot(a[0] - e[0], a[2] - e[2]));   // how high above the horizon it is seen, rad
+// How much of the view from e to a the others cover: 1 = somebody is in it or right before the camera
+const TALL = 0.8, STOUT = 0.36, FACES = 0.75;   // m of somebody over the middle, m to each side, m from the camera
+function covered(e, a, others) {
+  const x = a[0] - e[0], z = a[2] - e[2], far = x * x + z * z;
+  let most = 0;
+  for (const p of others) {
+    if (hypot(p[0] - e[0], p[2] - e[2]) < FACES && e[1] < p[1] + TALL + 0.2) return 1;
+    const k = far ? ((p[0] - e[0]) * x + (p[2] - e[2]) * z) / far : 0;
+    if (k <= 0 || k > 0.9 || e[1] + (a[1] - e[1]) * k > p[1] + TALL) continue;
+    const off = hypot(e[0] + x * k - p[0], e[2] + z * k - p[2]);
+    if (off < STOUT) most = max(most, 1 - 0.5 * off / STOUT);
+  }
+  return most;
+}
 const between = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
 const angle = (e, a, b) => { const u = a.map((v, i) => v - e[i]), w = b.map((v, i) => v - e[i]), d = hypot(...u) * hypot(...w); return d ? acos(max(-1, min(1, (u[0] * w[0] + u[1] * w[1] + u[2] * w[2]) / d))) : 0; };
 
@@ -49,24 +63,27 @@ export function createCameraman({ walls: all, floor: ground = 0, random = Math.r
     // far = [m, ...] and high = [m over who it films, ...] that are tried, drift = rad the camera goes around during the shot, fov = its angle of view in degrees, wide = how many times wider than high the picture is
     // liked(turn) = 0 to 1, how good a side is, seen from above: 0 = the other one is right behind the one it films, PI = the camera is on the side of the other one
     // avoid = yaw in the world of the shot before, so that a cut is really another view. stands = also cameras that stay in one place and only turn
-    shot({ who, other = null, step, far = [2.4, 3.4, 4.6], high = [-0.75, 0.05, 0.7], drift = 0.3, fov = 46, wide = 16 / 9, liked = () => 0.5, avoid = null, stands = false, calm = 0.22 }) {
+    // crowd = i => [[x, y, z], ...], the middles of others who may stand in the way at that place, in meters
+    shot({ who, other = null, step, far = [2.4, 3.4, 4.6], high = [-0.75, 0.05, 0.7], drift = 0.3, fov = 46, wide = 16 / 9, liked = () => 0.5, avoid = null, stands = false, calm = 0.22, crowd = null }) {
       const mid = smooth(who, step, calm), aside = other && smooth(other, step, calm), last = mid.length - 1, half = fov * PI / 360, across = Math.atan(Math.tan(half) * wide);
       const box = [0, 2].map(i => [min(...mid.map(p => p[i])) - 12, max(...mid.map(p => p[i])) + 12]), walls = [...all].filter(({ min: a, max: b }) => b.x > box[0][0] && a.x < box[0][1] && b.z > box[1][0] && a.z < box[1][1]);
       const some = []; for (let i = 0; i < last; i += EVERY) some.push(i); some.push(last);
       const line = i => aside ? atan2(aside[i][0] - mid[i][0], aside[i][2] - mid[i][2]) : 0, begin = line(last >> 1);
+      const others = {}; if (crowd) for (const i of some) others[i] = crowd(i);
       let best = null;
       const judge = (eyeOf, extra, make) => {
-        let seen = 0, both = 0, side = 0, close = 0, small = 0, cut = 0;
+        let seen = 0, both = 0, side = 0, close = 0, small = 0, cut = 0, hidden = 0;
         for (const i of some) {
           const e = eyeOf(i);
           if (!e) return;
           if (hypot(e[0] - mid[i][0], e[1] - mid[i][1], e[2] - mid[i][2]) < LEAST * 1.4 || aside && hypot(e[0] - aside[i][0], e[2] - aside[i][2]) < LEAST) close++;
           if (hypot(e[0] - mid[i][0], e[2] - mid[i][2]) > AFAR) small++;
           if (sees(walls, e, who[i])) seen++;
+          if (crowd) hidden += covered(e, mid[i], others[i]);
           if (rise(e, mid[i], HEAD) - rise(e, mid[i], 0) * 0.8 - (aside ? rise(e, aside[i], 0) * 0.2 : 0) > half * 0.75) cut++;
           if (aside) { if (angle(e, mid[i], aside[i]) < across * 1.1 && rise(e, aside[i], HEAD) - (rise(e, mid[i], 0) * 0.6 + rise(e, aside[i], 0) * 0.4) < half * 0.75 && sees(walls, e, other[i])) both++; const a = Math.abs(((atan2(e[0] - mid[i][0], e[2] - mid[i][2]) - line(i) + PI * 5) % (PI * 2)) - PI); side += liked(PI - a); }
         }
-        const n = some.length, score = 4 * (seen / n) ** 2 + 1.1 * both / n + 1.2 * side / n - 2.5 * close / n - 1.5 * (small + cut) / n + extra + random() * 0.35;
+        const n = some.length, score = 4 * (seen / n) ** 2 + 1.1 * both / n + 1.2 * side / n - 2.5 * close / n - 1.5 * (small + cut) / n - 2.2 * hidden / n + extra + random() * 0.35;
         if (!best || score > best.score) best = { score, make, seen: seen / n, both: both / n };
       };
       for (const way of [-1, 1]) for (let k = 0; k < 12; k++) for (const d of far) for (const h of high) {

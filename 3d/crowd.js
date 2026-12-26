@@ -2,6 +2,7 @@
 //   const puppets = createPuppets(scene, dummy, { draw: false }), crowd = createCrowd(scene, { man: await loadModel(url), ... }, { rest: puppets.rest, most: 24 });
 //   const body = crowd.add('man', one, { dye, tone, glow });   one = a figure of puppets, from now on it is hit in the shape of this body too
 //   one.jaw = 0.4 (rad the mouth is open); body.wound(part, point, size); body.sever('fore_L', way, power); body.remove(); ... crowd.update(dt, { watch }) after puppets.update(dt), watch = Vector3 of the eyes they look for, see face.js
+// crowd.tape = how all of them are drawn, one of the `extras` of a replay (replay.js), and tape.where(moment, body) = [x, y, z] of its pelvis then, or null. Until the next update() they stay as the replay left them
 // The model is one mesh that stands like the figure without a turn: joints where the figure has them, numbers of its parts (PARTS of puppet.js, then the jaw) in skinIndex, and these `extras`: jaw = where the jaw hangs, soft = { part: [first, count] of the index },
 // lod = indices of a rougher shape as text, for shadows, eyes = [middle of the left eyeball, of the right one], face = { shapes: SHAPES of face.js, far, count, data }: how the face moves, as text: numbers of `count` points, then for each of them and each shape its way (127 = far, m) and the change of its normal (127 = 2). Without `face` it is stiff. An attribute _mark says what of it can be dyed and what are the eyes. tools/blender/zombies.py of MakeItQuick makes one
 import * as THREE from 'three';
@@ -219,8 +220,43 @@ export function createCrowd(scene, models, { rest, most = 24, floor = () => 0 } 
     if (deep > 0 && p.speed.lengthSq() < 0.05 && spin < 1.2) { if ((p.quiet += dt) > 0.15) p.still = true; } else p.quiet = 0;
   }
 
+  // As the graphics card gets it, so a replay needs nothing of the figures. Wounds and what is off are those of the earlier moment
+  const TURNS = BONES * 3 * 4, LOOKS = FACE * 4, ROW = WIDE * 4, all = Object.values(kinds);
+  const larger = (a, n) => { if (a.length >= n) return a; const b = new Float32Array(Math.ceil(n * 1.5)); b.set(a); return b; };
+  const tape = {
+    take(into) {
+      into ??= all.map(() => ({ rows: 0, ids: [], places: new Float32Array(0), data: new Float32Array(0) }));
+      all.forEach((kind, n) => {
+        const to = into[n], rows = kind.mesh.count, places = kind.mesh.instanceMatrix.array;
+        let row = 0;
+        for (const body of kind.bodies) if (row < rows) to.ids[row++] = body;
+        for (const p of pieces) if (p.kind === kind && row < rows) to.ids[row++] = p;
+        to.rows = to.ids.length = row;
+        to.places = larger(to.places, row * 3); to.data = larger(to.data, row * ROW);
+        for (let i = 0; i < row; i++) for (let k = 0; k < 3; k++) to.places[i * 3 + k] = places[i * 16 + 12 + k];
+        to.data.set(kind.data.subarray(0, row * ROW));
+      });
+      return into;
+    },
+    copy: from => from.map(({ rows, ids, places, data }) => ({ rows, ids: ids.slice(), places: places.slice(0, rows * 3), data: data.slice(0, rows * ROW) })),
+    show(a, b, k) {
+      all.forEach((kind, n) => {
+        const from = a[n], to = b[n], { data, mesh } = kind;
+        for (let i = 0; i < from.rows; i++) {
+          const j = !k ? -1 : to.ids[i] === from.ids[i] ? i : to.ids.indexOf(from.ids[i]), o = i * ROW, u = j * ROW, A = from.data, B = to.data, P = from.places, Q = to.places, at = c => j < 0 ? P[i * 3 + c] : P[i * 3 + c] + (Q[j * 3 + c] - P[i * 3 + c]) * k;
+          for (let x = 0; x < ROW; x++) data[o + x] = j >= 0 && (x < TURNS || x >= LOOKS) ? A[o + x] + (B[u + x] - A[o + x]) * k : A[o + x];
+          mesh.setMatrixAt(i, m.makeTranslation(at(0), at(1), at(2)));
+        }
+        const before = mesh.count;
+        mesh.count = from.rows;
+        if (from.rows || before) mesh.instanceMatrix.needsUpdate = kind.bones.needsUpdate = true;
+      });
+    },
+    where(moment, body) { for (const { rows, ids, places } of moment ?? []) { const i = ids.indexOf(body); if (i >= 0 && i < rows) return [places[i * 3], places[i * 3 + 1], places[i * 3 + 2]]; } return null; }
+  };
+
   const crowd = {
-    list, pieces, kinds,
+    list, pieces, kinds, tape,
     get meshes() { return Object.values(kinds).map(k => k.mesh); },
     // null = there are too many of that model
     add(name, one, { dye = '#fff', tone = '#fff', glow = 0.25 } = {}) {
