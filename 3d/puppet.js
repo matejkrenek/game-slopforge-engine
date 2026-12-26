@@ -102,6 +102,8 @@ export function createPuppets(scene, model, { most = 24, solids = [], draw = tru
       get down() { return !!fallen; },
       // how = { name, time: s it takes, lands: s when it reaches }, only for one with a manner
       strike(how = null) { if (blow < 0 && !doll && !fallen) { blow = 0; landed = false; blowing = how; habit.hand = -habit.hand; } },
+      // It breaks that off, in the middle of it
+      halt() { if (blow >= 0) { one.blend(0.2); blow = -1; blowing = null; } },
       // What it is just doing with its arms and how far it is: { name, time, lands, t } or null
       get swing() { return blow < 0 || !blowing ? null : { ...blowing, t: blow }; },
       // The next pose comes out of the one it has now, over so many seconds
