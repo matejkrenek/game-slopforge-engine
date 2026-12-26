@@ -204,9 +204,9 @@ export function createPanes(scene, { walls = [] } = {}) {
   }
   // Everything at once: other pieces than now
   function lay(old) {
-    moving = true;
     crumbs.lay(...old.crumbs); shards.lay(...old.shards); holes.lay(...old.holes);
-    if (!mesh) return;
+    if (!mesh) return;   // a map without a pane
+    moving = true;
     mesh.count = crumbs.all.length;
     crumbs.all.forEach(put); changed(mesh.instanceMatrix, 0, crumbs.all.length, 16);
     shards.all.forEach(place); changed(flat.geometry.attributes.position, 0, shards.all.length, V * 3); flat.geometry.setDrawRange(0, max(1, shards.all.length) * I);
